@@ -8,20 +8,19 @@ import { createProject, type Project } from '../../src/core/model';
 import { colorContrast, editorThemes, type EditorTheme } from '../../src/renderer/editor-theme';
 import type { ReviewDesktopContext } from './review-desktop-context';
 import { reviewDialogs } from './review-native-dialog';
+import { openStoryMode } from './story-workspace';
 
-const codeTitle = '信任作品中的原生代码';
 const networkTitle = '读取网络共享素材';
 const slowTitle = '正在等候网络素材';
 const deniedShare = '\\\\vns-review.invalid\\not-approved';
 const fixtureShare = '\\\\vns-review.invalid\\local-fixture';
 const fixturePath = fixtureShare + '\\sample.png';
 const codePath = 'scripts/review-inert.rpy';
-const inert = 'label review_asset_security_fixture:\n    return\n';
+const inert = '旧版脚本兼容素材，仅供查阅。\n';
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
-type Dialogs = Awaited<ReturnType<typeof reviewDialogs>>;
 type NetworkEvent = { kind: 'open' | 'read' | 'stalled' | 'closed' | 'blocked'; file: string; offset?: number; length?: number; operation?: string };
-type RenpyEvent = { command: string; directory: string; pid?: number; closed: boolean; code?: number | null; signal?: NodeJS.Signals | null };
-type MainProbe = { network: NetworkEvent[]; renpy: RenpyEvent[]; stallBody: boolean };
+type GameEvent = { executable: string; directory: string; book: string; pid?: number; closed: boolean; code?: number | null; signal?: NodeJS.Signals | null };
+type MainProbe = { network: NetworkEvent[]; games: GameEvent[]; stallBody: boolean };
 export type ReviewAssetProbe = () => Promise<MainProbe>;
 type ProbeGlobal = typeof globalThis & { reviewAssetProbe?: MainProbe };
 
@@ -38,7 +37,7 @@ async function installReviewAssetProbe(app: ElectronApplication, fixture: Buffer
     const children = process.getBuiltinModule('node:child_process') as typeof import('node:child_process');
     const filesystem = process.getBuiltinModule('node:fs') as typeof import('node:fs');
     const { EventEmitter } = process.getBuiltinModule('node:events') as typeof import('node:events');
-    const state = (globalThis as ProbeGlobal).reviewAssetProbe = { network: [], renpy: [], stallBody: false } as MainProbe;
+    const state = (globalThis as ProbeGlobal).reviewAssetProbe = { network: [], games: [], stallBody: false } as MainProbe;
     const bytes = Buffer.from(image, 'base64');
     const normalized = (name: string) => name.replaceAll('/', '\\').replace(/^\\\\\?\\UNC\\/i, '\\\\').toLowerCase();
     const isUnc = (value: unknown): value is string => typeof value === 'string' && /^\\\\(?![?.]\\)/.test(normalized(value));
@@ -96,26 +95,16 @@ async function installReviewAssetProbe(app: ElectronApplication, fixture: Buffer
         return fake;
       }
       const child = Reflect.apply(target, receiver, parameters) as ReturnType<typeof children.spawn>;
-      if (args?.[0] && /[\\/]renpy\.py$/i.test(args[0])) {
-        const run: RenpyEvent = { command: args.at(-1)!, directory: args.at(-2)!, pid: child.pid, closed: false };
-        state.renpy.push(run);
+      const book = args?.at(-1);
+      if (args?.[0] === '--path' && args.at(-2) === '--' && book && normalized(book).endsWith('\\story.json')) {
+        const run: GameEvent = { executable, directory: args[1], book, pid: child.pid, closed: false };
+        state.games.push(run);
         child.once('close', (code, signal) => Object.assign(run, { closed: true, code, signal }));
       }
       return child;
     } });
   }, { fixturePath, image: fixture.toString('base64') });
   return () => app.evaluate(() => (globalThis as ProbeGlobal).reviewAssetProbe!);
-}
-
-async function fingerprint(dialogs: Dialogs, index: number, project: Project, relative: string, source: string, contents: string, button: string) {
-  await expect.poll(async () => (await dialogs.records()).length).toBe(index + 1);
-  const record = (await dialogs.records())[index];
-  assert.equal(record.title, codeTitle); assert.equal(record.selected, button); assert.ok(!record.unexpected);
-  assert.deepEqual(record.buttons, ['取消', '信任此精确指纹']);
-  for (const text of [project.name, `game/${relative}`, source, sha256(contents)]) assert.ok((record.detail ?? '').includes(text), `指纹提示缺少：${text}`);
-  const digest = /完整内容指纹：([0-9a-f]{64})/.exec(record.detail ?? '')?.[1];
-  assert.ok(digest);
-  return digest;
 }
 
 async function changeReviewTheme(page: Page, theme: EditorTheme) {
@@ -129,9 +118,9 @@ async function changeReviewTheme(page: Page, theme: EditorTheme) {
 
 async function playTextContrast(play: Locator) {
   const targets = {
-    '占位标题': '.play-placeholder > strong',
-    '占位正文': '.play-placeholder > p:first-of-type',
-    '重试说明': '.play-placeholder > p:last-of-type',
+    '试玩状态': '.play-session-heading > div > span',
+    '作品标题': '.play-session-heading h2',
+    '试玩说明': '.play-session-tip',
     '预览起点标题': '.play-watch > h3:first-child',
     '预览起点名称': '.play-origin > strong',
     '预览起点详情': '.play-origin > p',
@@ -162,84 +151,64 @@ async function playTextContrast(play: Locator) {
 export async function prepareReviewCodeAsset(project: Project, fixtureDirectory: string) {
   const source = path.join(fixtureDirectory, 'review-inert.rpy');
   await fs.writeFile(source, inert, { flag: 'wx' });
-  project.assets.push({ id: 'review_inert', name: '无副作用的隔离脚本', kind: 'script', path: codePath, externalPath: source });
+  project.assets.push({ id: 'review_inert', name: '旧版脚本兼容素材', kind: 'script', path: codePath, externalPath: source });
   return fs.realpath(source);
 }
 
 export async function checkReviewAssetSecurity(context: ReviewDesktopContext, source: string, registerProbe: (read: ReviewAssetProbe) => void) {
-  const { app, page, project, projectFile, profile, fixtureDirectory, check, capture, evidence } = context;
+  const { app, page, project, profile, fixtureDirectory, check, capture, evidence } = context;
   const dialogs = await reviewDialogs(context), png = fixturePng(), probe = await installReviewAssetProbe(app, png);
   registerProbe(probe);
-  evidence.injection = '原生弹窗调用的所属窗口、标题、选项和详细信息由 reviewDialogs 核对；仅替换按钮应答与隔离工程选择，不替换信任判断。固定 PNG 在网络读进程 IPC 边界应答，不打开 UNC；原生 SDK 子进程记录后原样启动。截图为真实编辑器画面，不是系统弹窗截图。';
+  evidence.injection = '核对原生弹窗参数，仅替换按钮应答和隔离工程选择。固定 PNG 在网络读进程 IPC 边界应答，不打开 UNC。记录 Godot 试玩子进程的启动和关闭。';
   const play = page.locator('.play-workspace');
-  const codeChoice = (button: string, hold = false) => ({ kind: 'message' as const, title: codeTitle, button, hold });
-  const verifyNoSdk = async (count: number) => assert.equal((await probe()).renpy.length, count);
-  const codeProofs: string[] = [];
-  evidence.codeFingerprints = codeProofs;
-
-  await check('拒绝原生代码指纹，授权等待中及拒绝后均未启动 SDK', async () => {
-    await dialogs.queue(codeChoice('取消', true));
-    await page.getByRole('button', { name: '试玩', exact: true }).click();
-    try {
-      codeProofs.push(await fingerprint(dialogs, 0, project, codePath, source, inert, '取消'));
-      await verifyNoSdk(0);
-    } finally { await dialogs.release().catch(() => undefined); }
-    await expect(play).toHaveAttribute('data-preview-state', 'failed');
-    await expect(play.locator('.play-placeholder')).toContainText('未信任此作品的原生代码指纹');
-    await verifyNoSdk(0);
-    await capture('01-拒绝原生代码');
+  await check('旧脚本仅保留为兼容素材，Godot 试玩不加载脚本', async () => {
+    const passage = project.nodes.find(node => node.kind === 'passage')!;
+    await openStoryMode(page, 'script');
+    await page.locator('#line-' + passage.lines[0].id + ' .dialogue-input').click();
+    await page.getByRole('button', { name: '作品设置', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
+    await settings.getByRole('button', { name: '试玩设置', exact: true }).click();
+    await settings.getByLabel('试玩方式', { exact: true }).selectOption('window');
+    await settings.getByRole('button', { name: '使用当前段落', exact: true }).click();
+    await settings.getByRole('button', { name: '开始试玩', exact: true }).click();
+    await expect(play).toHaveAttribute('data-preview-state', 'running', { timeout: 90_000 });
+    await expect(play.getByText('游戏正在独立窗口中运行')).toBeVisible();
+    const { games } = await probe();
+    assert.equal(games.length, 1);
+    const [game] = games;
+    assert.ok(game.pid && !game.closed);
+    const session = path.dirname(game.book);
+    assert.equal(await fs.realpath(path.dirname(session)), await fs.realpath(path.join(profile, 'temp')));
+    assert.match(path.basename(session), /^vns-godot-[a-z0-9]{6}$/i);
+    assert.equal(game.directory, path.join(session, 'player'));
+    const book = JSON.parse(await fs.readFile(game.book, 'utf8'));
+    assert.equal(book.entryId, passage.id);
+    assert.equal(book.nodes[passage.id].lines[0].text, passage.lines[0].text);
+    assert.ok(!Object.hasOwn(book.assets, 'review_inert'));
+    for (const directory of [session, game.directory]) {
+      assert.ok(!(await fs.readdir(directory)).some(name => /[.]rpyc?$/i.test(name)));
+    }
+    assert.equal(await fs.readFile(source, 'utf8'), inert);
+    assert.deepEqual(await dialogs.records(), []);
+    evidence.game = { executable: game.executable, pid: game.pid, sourceSha256: sha256(inert) };
+    await capture('01-Godot独立窗口试玩');
   });
-  await check('深浅主题的试玩占位和预览起点文字对比度至少 4.5:1', async () => {
+  await check('深浅主题的试玩状态和预览起点文字对比度至少 4.5:1', async () => {
+    if (!await play.locator('.play-watch').isVisible()) await play.getByRole('button', { name: '运行状态', exact: true }).click();
     await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'codexLight');
     const light = await playTextContrast(play);
     await changeReviewTheme(page, 'codexDark');
     const dark = await playTextContrast(play);
     evidence.playContrast = { codexLight: light, codexDark: dark };
-    await capture('01b-深色主题试玩占位');
+    await capture('01b-深色主题试玩状态');
     await changeReviewTheme(page, 'codexLight');
   });
-  await check('显式批准同一个精确指纹，安全夹具真实编译并启动试玩', async () => {
-    await play.getByLabel('试玩显示方式').selectOption('window');
-    await dialogs.queue(codeChoice('信任此精确指纹', true));
-    await page.getByRole('button', { name: '重试试玩', exact: true }).click();
-    try {
-      assert.equal(await fingerprint(dialogs, 1, project, codePath, source, inert, '信任此精确指纹'), codeProofs[0]);
-      await verifyNoSdk(0);
-    } finally { await dialogs.release().catch(() => undefined); }
-    await expect(play).toHaveAttribute('data-preview-state', 'running', { timeout: 90_000 });
-    await expect(play.getByText('游戏正在独立窗口中运行')).toBeVisible();
-    const runs = (await probe()).renpy;
-    assert.deepEqual(runs.map(run => run.command), ['compile', 'run']);
-    assert.ok(runs.every(run => run.pid && run.directory === runs[0].directory));
-    assert.equal(runs[0].code, 0);
-    const build = await fs.realpath(runs[0].directory), relative = path.relative(profile, build);
-    assert.ok(relative.startsWith('builds' + path.sep) && !path.isAbsolute(relative));
-    const copied = path.join(build, 'game', codePath);
-    assert.equal(sha256(await fs.readFile(copied)), sha256(inert));
-    assert.ok((await fs.stat(copied + 'c')).size > 0);
-    await capture('02-精确授权后真实试玩');
+  await check('停止试玩后 Godot 子进程退出', async () => {
     await play.locator('.play-stop').click();
     await expect(play).toHaveCount(0);
-    await expect.poll(async () => (await probe()).renpy.every(run => run.closed)).toBe(true);
-    evidence.approved = { fingerprint: codeProofs[0], sourceSha256: sha256(inert), build };
-  });
-  await check('分别改变源字节和最终游戏路径，均须重新核对指纹', async () => {
-    const restart = (input: Project) => page.evaluate(input => window.studio!.preview(input, { mode: 'window' }), input);
-    const saved = JSON.parse(await fs.readFile(projectFile, 'utf8')) as Project;
-    const updated = inert + '\n', moved = 'scripts/review-inert-moved.rpy';
-    await fs.writeFile(source, updated);
-    await dialogs.queue(codeChoice('取消'));
-    const denied = await restart(saved);
-    assert.equal(denied.ok, false); assert.match(JSON.stringify(denied.diagnostics), /未信任此作品的原生代码指纹/);
-    codeProofs.push(await fingerprint(dialogs, 2, project, codePath, source, updated, '取消'));
-    await verifyNoSdk(2);
-    await fs.writeFile(source, inert);
-    const relocated = { ...saved, assets: saved.assets.map(asset => asset.id === 'review_inert' ? { ...asset, path: moved } : asset) };
-    await dialogs.queue(codeChoice('取消'));
-    const deniedMove = await restart(relocated);
-    assert.equal(deniedMove.ok, false); assert.match(JSON.stringify(deniedMove.diagnostics), /未信任此作品的原生代码指纹/);
-    codeProofs.push(await fingerprint(dialogs, 3, project, moved, source, inert, '取消'));
-    assert.equal(new Set(codeProofs).size, 3); await verifyNoSdk(2);
+    await expect.poll(async () => (await probe()).games.map(game => game.closed), { timeout: 15_000 }).toEqual([true]);
+    assert.deepEqual(await dialogs.records(), []);
+    await capture('02-停止Godot试玩');
   });
 
   const network = createProject('网络素材授权隔离夹具');
@@ -276,12 +245,12 @@ export async function checkReviewAssetSecurity(context: ReviewDesktopContext, so
     await dialogs.queue({ kind: 'message', title: networkTitle, button: '不读取', hold: true });
     const pending = read(denied.path);
     try {
-      await sharePrompt(5, deniedShare, denied.externalPath, denied.name, '不读取');
+      await sharePrompt(1, deniedShare, denied.externalPath, denied.name, '不读取');
       assert.deepEqual((await probe()).network, []);
     } finally { await dialogs.release().catch(() => undefined); }
     assertDenied(await pending); assert.deepEqual((await probe()).network, []);
     assertDenied(await read(denied.path));
-    assert.equal((await dialogs.records()).length, 6);
+    assert.equal((await dialogs.records()).length, 2);
     assert.deepEqual((await probe()).network, []);
     await capture('03-拒绝网络来源后保持工程打开');
   });
@@ -289,7 +258,7 @@ export async function checkReviewAssetSecurity(context: ReviewDesktopContext, so
     await dialogs.queue({ kind: 'message', title: networkTitle, button: '允许读取此共享', hold: true });
     const pending = read(allowed.path, 'bytes=16-31');
     try {
-      await sharePrompt(6, fixtureShare, allowed.externalPath, allowed.name, '允许读取此共享');
+      await sharePrompt(2, fixtureShare, allowed.externalPath, allowed.name, '允许读取此共享');
       assert.deepEqual((await probe()).network, []);
     } finally { await dialogs.release().catch(() => undefined); }
     const result = await pending;
@@ -310,8 +279,8 @@ export async function checkReviewAssetSecurity(context: ReviewDesktopContext, so
     await dialogs.queue({ kind: 'message', title: slowTitle, button: '取消读取', hold: true });
     const pending = read(allowed.path, 'bytes=16-31');
     try {
-      await expect.poll(async () => (await dialogs.records()).length, { timeout: 7000 }).toBe(8);
-      const request = (await dialogs.records())[7];
+      await expect.poll(async () => (await dialogs.records()).length, { timeout: 7000 }).toBe(4);
+      const request = (await dialogs.records())[3];
       assert.equal(request.title, slowTitle); assert.ok(!request.unexpected);
       assert.deepEqual(request.buttons, ['取消读取', '继续等待']); assert.equal(request.selected, '取消读取');
       assert.equal(request.detail, fixturePath);
@@ -321,12 +290,12 @@ export async function checkReviewAssetSecurity(context: ReviewDesktopContext, so
     assert.ok(result.error && !/TimeoutError|AbortError/.test(result.error), '取消应使响应失败，而非等到探测超时。'); assert.deepEqual(result.bytes, []);
     await expect.poll(async () => (await probe()).network.slice(before).map(event => event.kind)).toEqual(['open', 'read', 'stalled', 'closed']);
     assertDenied(await read(allowed.path));
-    assert.equal((await dialogs.records()).length, 8);
+    assert.equal((await dialogs.records()).length, 4);
     await capture('05-取消慢读后保持工程打开');
   });
   const records = await dialogs.records();
   assert.ok(records.every(record => !record.unexpected));
-  assert.equal(records[4].title, '打开作品'); assert.equal(records[4].selected, networkFile);
+  assert.equal(records[0].title, '打开作品'); assert.equal(records[0].selected, networkFile);
   const networkEvents = (await probe()).network;
   assert.ok(networkEvents.every(event => event.kind !== 'blocked' && event.file === fixturePath));
   assert.equal(networkEvents.filter(event => event.kind === 'open').length, networkEvents.filter(event => event.kind === 'closed').length);

@@ -5,7 +5,6 @@ import { resolveUiHierarchy } from '../src/core/ui-hierarchy';
 import { projectUiObjectComponents, uiObjectStateSources } from '../src/core/ui-object-projection';
 import { insertUiObjectRecipe } from '../src/core/ui-object-recipes';
 import { addUiObjectComponent } from '../src/core/ui-objects';
-import { createScreens } from '../src/runtime/screens';
 
 function fixture() {
   const project = createProject(), parts = project.ui.components;
@@ -37,14 +36,8 @@ test('未开启跟随或拥有独立输入的子对象不借用父点击；无�
   const { project, parts, owner, child, click, row } = fixture();
   const source = () => uiObjectStateSources(projectUiObjectComponents(parts));
   assert.equal(source().get(child.id)?.id, click.id);
-  const compiled = createScreens(project);
-  const body = (id: string) => compiled.split(/\n(?=screen )/).find(block => block.startsWith(`screen vn_components_main_component_${id}(`))!;
-  assert.match(body(owner.id), /default _vn_local_object_state = VnUiObjectState\(\)/);
-  assert.match(body(click.id), /vn_skin_button:[\s\S]*vn_object_state _vn_object_state/);
-  assert.match(body(child.id), /vn_state_frame:[\s\S]*vn_object_state _vn_object_state/);
   child.inheritState = false;
   assert.equal(row('hover').state, 'idle'); assert.equal(source().size, 0);
-  assert.doesNotMatch(createScreens(project), /default _vn_local_object_state|_vn_active_object_state/);
   child.inheritState = true;
   const independent = addUiObjectComponent(project, 'ui:main', child.id, 'button', { name: '图标选项', action: 'preferences' });
   assert.equal(source().size, 0); assert.equal(row('pressed').state, 'idle');

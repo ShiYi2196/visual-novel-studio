@@ -1,39 +1,21 @@
-import { useContext, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Project, UiPageParameter, VariableValue } from '../core/model';
 import { uiPageInterface, validUiPageParameterValue } from '../core/ui-page-interface';
 import { gamePresetHotspotRect, gamePresetScalarDefault, gamePresetWidgetCompatible, parseGamePresetTableRows, serializeGamePresetTableRows, type GamePresetTableRow } from '../core/game-presets';
 import { errorMessage } from '../core/error-message';
 import { BlueprintValueInput } from './BlueprintValueInput';
 import { resolveGamePresetLayout, type GamePresetLayout, type GamePresetLayoutField, type GamePresetTableColumn } from '../core/game-preset-layout';
-import { AssetAudioPreview, UiAssetSelect } from './AssetPicker';
-import { AssetPathContext } from './AssetPathContext';
-import { browserBridge } from './browserBridge';
+import { GamePresetAssetField, useGamePresetAssetUrl } from './GamePresetAssetField';
 import type { AssetUrl } from './StageEditor';
-import { GamePresetHotspotCanvas } from './GamePresetHotspotCanvas';
+import { GamePresetHotspotCanvas } from './lazy-preset-editors';
 import { NumberInput } from './NumberInput';
 import { SharedColorInput } from './SharedColorPicker';
 import './game-presets.css';
 
 type Values = Record<string, VariableValue>;
 
-export function useGamePresetAssetUrl(project: Project): AssetUrl {
-  const resolvePath = useContext(AssetPathContext);
-  return assetId => { const asset = project.assets.find(item => item.id === assetId); return asset ? (resolvePath ?? (window.studio ?? browserBridge).assetUrl)(asset.path) : undefined; };
-}
-
 function ResourceSelect({ label, value, choices, onChange }: { label: string; value: VariableValue; choices: readonly { id: string; name: string }[]; onChange: (value: string) => void }) {
   return <select aria-label={label} value={String(value)} onChange={event => onChange(event.target.value)}><option value="">请选择</option>{value && !choices.some(item => item.id === value) && <option value={String(value)}>原选择已不存在 · {String(value)}</option>}{choices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>;
-}
-
-export function GamePresetAssetField({ project, label, value, kind, assetUrl, onChange }: {
-  project: Project; label: string; value: string; kind?: GamePresetLayoutField['assetKind']; assetUrl: AssetUrl; onChange: (value: string) => void;
-}) {
-  const asset = project.assets.find(item => item.id === value && (!kind || item.kind === kind));
-  const url = asset && assetUrl(asset.id);
-  return <div className="game-preset-asset"><UiAssetSelect project={project} kind={kind ?? 'all'} category="all" value={value} onChange={next => onChange(next ?? '')} assetUrl={assetUrl} label={label} empty="选择素材" />
-    {asset?.kind === 'image' && url && <img src={url} alt={asset.name} loading="lazy" />}
-    {asset?.kind === 'audio' && url && <AssetAudioPreview assetId={asset.id} src={url} label={`试听 ${asset.name}`} compact />}
-  </div>;
 }
 
 function SelectValue({ label, value, options = [], numeric = false, onChange }: { label: string; value: VariableValue; options?: GamePresetLayoutField['options']; numeric?: boolean; onChange: (value: VariableValue) => void }) {

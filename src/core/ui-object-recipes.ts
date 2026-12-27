@@ -5,7 +5,7 @@ import { uiPageTheme } from './ui-page-settings';
 import { uiSkinAsset, uiStateColor } from './ui';
 import { uiButtonTooltipFollowsText } from './ui-button-behavior-state';
 import { createUiComponent } from './ui-component-catalog';
-import { nextUiVolumeChannel, templatePage, uiSharedTemplateFontSize, uiVolumeChannels, volumeSliderGeometry } from './ui-component-templates';
+import { nextUiVolumeChannel, templatePage, uiSharedTemplateFontSize, uiVolumeChannels, volumeSliderGeometry } from './ui-object-authoring';
 import { addUiObjectComponent, insertUiObject } from './ui-objects';
 import { uiLayoutObservationProperties, uiLayoutPropertyFields } from './ui-layout';
 import { uiProperties, type UiProperty } from './ui-properties';
@@ -132,7 +132,7 @@ function volumeRowRecipe({ project, peers, patch }: RecipeContext): RecipeObject
     ...propertyPatch(objectControls), ...(Object.keys(objectStyle).length ? { style: objectStyle } : {}) }, children: [
     { patch: { x: .02, y: 0, width: .27, height: 1, name: '标题' }, members: [{ kind: 'text', patch: { name: '文字', text: patch.text ?? label,
       style: titleStyle, ...propertyPatch(titleControls) } }] },
-    { patch: { ...volumeSliderGeometry(true), name: '音量' }, members: [{ kind: 'preference', patch: { name: '音量滑条', text: '', preference: channel,
+    { patch: { ...volumeSliderGeometry, name: '音量' }, members: [{ kind: 'preference', patch: { name: '音量滑条', text: '', preference: channel,
       ...selectedFields(patch, ['preferenceCharacterId', 'disabled', 'enabledWhen', 'controlRange']), ...propertyPatch(sliderControls),
       nativeSlot: patch.nativeSlot ?? extraPreferenceSlot, slider: { showLabel: false, showPercentage: true, ...patch.slider } } }] },
   ] };

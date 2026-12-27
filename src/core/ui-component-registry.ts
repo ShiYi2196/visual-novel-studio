@@ -13,7 +13,7 @@ export function uiComponentEvents(project: Project, component: UiComponent): UiC
   return events;
 }
 
-export function uiComponentContract(project: Project, component: UiComponent) {
+export function uiComponentContract(project: Project, component: UiComponent, pageComponents?: readonly UiComponent[]) {
   const definition = uiComponentCatalog[component.kind];
   const properties = (Object.keys(uiProperties) as UiProperty[]).filter(property => uiPropertyApplies(component, property, project));
   const builtin = uiBuiltinAdapter(component.kind);
@@ -22,7 +22,7 @@ export function uiComponentContract(project: Project, component: UiComponent) {
     if (!behavior.builtin) return [];
     return [{
       id: behavior.id, type: behavior.builtin.type, description: uiBuiltinDescription(behavior.builtin.type), references: uiBuiltinReferenceFields(behavior.builtin),
-      problem: uiBuiltinFieldProblem(project, component, behavior.builtin, [component]),
+      problem: uiBuiltinFieldProblem(project, component, behavior.builtin, pageComponents),
     }];
   });
   return {

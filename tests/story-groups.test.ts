@@ -1,11 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectNode, newNode, projectSchema } from '../src/core/model';
-import { createStoryGroup, ungroupStoryGroup, addNodeToStoryGroup, pruneStoryGroups, storyGroupIndex, storyGroupNodeId } from '../src/core/story-groups';
+import { createStoryGroup, ungroupStoryGroup, addNodeToStoryGroup, storyGroupIndex, storyGroupNodeId } from '../src/core/story-groups';
 import { projectStoryGraph, storyNodeScope, storyScopeBreadcrumbs, validStoryScope } from '../src/core/story-graph';
-import { mutateProject } from '../src/core/project-mutation';
-import { applyTextScript, projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 import { storyFlowLayout } from '../src/core/story-flow';
 import { storyGroupsFixture } from './fixtures/story-groups';
 import { copyStoryModule, createStoryModule, insertStoryModule, removeStoryModule } from '../src/core/story-modules';
@@ -14,7 +11,6 @@ test('grouping preserves all story IDs, paths, scene membership, generated runti
   const before = storyGroupsFixture(), p = structuredClone(before);
   const group = createStoryGroup(p, { name: '车站支线', sceneId: 'station', nodeIds: ['choice', 'leave_story', 'stay_story'], groupIds: [] });
   assert.deepEqual(p.nodes, before.nodes); assert.deepEqual(p.scenes, before.scenes); assert.equal(p.entryId, before.entryId);
-  assert.deepEqual(compileProject(p).files, compileProject(before).files);
   const component = { id: 'player_map', name: '剧情回顾', text: '', kind: 'flowchart' as const, page: 'flowchart' as const, x: 0, y: 0, width: 1, height: 1 };
   assert.deepEqual(storyFlowLayout(p, component), storyFlowLayout(before, component));
   const view = projectStoryGraph(p, { kind: 'scene', sceneId: 'station' });
@@ -62,7 +58,6 @@ test('ungroup keeps internal edits and added nodes, reparents nested groups and 
   assert.equal(p.nodes.filter(node => node.kind === 'passage').find(node => node.id === 'leave_story')?.next, added.id);
   assert.ok(p.nodes.some(node => node.id === added.id));
   assert.equal(Math.min(...p.nodes.filter(node => before.storyGroups![0].nodeIds.includes(node.id)).map(node => node.x), inner.x), oldGroupPosition.x);
-  assert.deepEqual(compileProject(p).files, compileProject(before).files);
   assert.equal(validStoryScope(p, { kind: 'scene', sceneId: 'station', groupId: group.id }).kind, 'scene');
 });
 
@@ -104,18 +99,16 @@ test('entry, return-to-title, call-return and unconnected exits survive every pr
 test('story loops across group boundaries remain distinct from containment cycles', () => {
   const p = storyGroupsFixture();
   p.nodes = p.nodes.map(node => node.id === 'night' ? connectNode(node, 'next', 'choice') : node);
-  const before = compileProject(p).files;
   createStoryGroup(p, { name: '循环支线', sceneId: 'station', nodeIds: ['choice', 'stay_story'], groupIds: [] });
   const view = projectStoryGraph(p, { kind: 'scene', sceneId: 'station' });
   assert.ok(view.wires.some(wire => wire.id === 'night:next')); assert.ok(view.wires.some(wire => wire.id === 'stay_story:next'));
-  assert.equal(projectSchema.safeParse(p).success, true); assert.deepEqual(compileProject(p).files, before);
+  assert.equal(projectSchema.safeParse(p).success, true);
 });
 
 test('module insertion and pasted copies inherit the anchor group and removal preserves paths and ownership', () => {
   const p = storyGroupsFixture();
   const group = createStoryGroup(p, { name: '车站谈话', sceneId: 'station', nodeIds: ['stay_story'], groupIds: [] });
   const inner = createStoryGroup(p, { name: '片段', sceneId: 'station', parentId: group.id, nodeIds: ['stay_story'], groupIds: [] });
-  const before = compileProject(p).files;
   const added = createStoryModule('dialogue', 'station');
   insertStoryModule(p, added, 'station', 'stay_story', 'below');
   const pasted = copyStoryModule(added);
@@ -126,5 +119,4 @@ test('module insertion and pasted copies inherit the anchor group and removal pr
   removeStoryModule(p, pasted.id); removeStoryModule(p, added.id);
   assert.deepEqual(inner.nodeIds, ['stay_story']); assert.deepEqual(group.nodeIds, []);
   assert.equal(projectSchema.safeParse(p).success, true);
-  assert.deepEqual(compileProject(p).files, before);
 });

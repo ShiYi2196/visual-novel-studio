@@ -5,7 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
+import { requireProjectFormat, uiComponentRegionFormat } from '../src/core/project-format';
+import { templatePage } from '../src/core/ui-object-authoring';
+import { insertUiAuthoringObject } from '../src/core/ui-object-recipes';
 import { saveProject } from '../src/desktop/project-store';
+import { expectWorkbenchSaved, workbenchSaveState } from './lib/ui-design-controls';
+import { openDisclosureAncestors } from './lib/ui-disclosures';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
@@ -18,11 +23,6 @@ const profile = path.join(output, 'profile');
 const projectFile = path.join(output, 'project/project.vns.json');
 const sourceFile = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? '../我的视觉小说1/project.vns.json');
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
-const component = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({
-  id, name: id, text: id, kind: 'button', page: 'main', x: .12, y: .18, width: .12, height: .12,
-  style: { background: '#375d69', textColor: '#f5f7f7', fontSize: 24 }, ...patch,
-});
-const custom = (id: string, patch: Partial<UiComponent> = {}) => component(id, { page: 'custom', ...patch });
 const project = createProject('界面完整框选验收');
 project.id = 'ui_marquee_acceptance'; project.width = 1280; project.height = 720;
 project.resourceSettings = { importMode: 'copy', directory: 'assets', syncFolders: false };
@@ -33,62 +33,85 @@ project.variables = [
   { id: 'marquee_hidden', name: '由参数隐藏', type: 'boolean', initial: false, persistent: false },
   { id: 'marquee_text', name: '输入内容', type: 'string', initial: '输入框样例', persistent: false },
 ];
-project.ui.components = [
-  component('a'), component('b', { x: .37, y: .2, width: .14, height: .1 }),
-  component('c', { x: .74, y: .6, height: .13 }),
-  component('choices', { page: 'choice', kind: 'choiceList', name: '选项列表', x: .2, y: .2, width: .6, height: .4, list: { itemHeight: 90 } }),
-  component('choice_peer', { page: 'choice', x: .05, y: .76, width: .16, height: .1 }),
-  component('flow', { page: 'flowchart', kind: 'flowchart', x: .1, y: .1, width: .5, height: .65,
-    list: { layout: 'flow', flowShowControls: true, flowPositions: Object.fromEntries(project.nodes.map((node, index) => [node.id, { x: 70 + index * 700, y: 60 }])) } }),
-];
-project.ui.instances = [{ id: 'marquee_scheme', name: '同页替代方案', components: [component('a', { x: .3 })] }];
-project.ui.customPages = [
-  { id: 'marquee_restrictions', name: '可选范围与裁切', modal: true, components: [
-    custom('unlocked', { x: .1, y: .12 }),
-    custom('locked_parent', { kind: 'panel', x: .3, y: .12, width: .23, height: .25, editor: { locked: true } }),
-    custom('locked_child', { parentId: 'locked_parent', x: .1, y: .1, width: .3, height: .4 }),
-    custom('hidden', { x: .55, y: .12, editor: { hidden: true } }),
-    custom('hidden_parent', { kind: 'panel', x: .7, y: .12, width: .2, height: .2, editor: { hidden: true } }),
-    custom('hidden_child', { parentId: 'hidden_parent', x: .1, y: .1, width: .5, height: .5 }),
-    custom('parameter_hidden', { x: .1, y: .62, propertyControls: { visible: { mode: 'follow', parameterId: 'marquee_hidden' } } }),
-    custom('clip_parent', { kind: 'panel', x: .48, y: .45, width: .22, height: .28, layout: { version: 1, clip: true } }),
-    custom('clip_inside', { parentId: 'clip_parent', x: .1, y: .1, width: .3, height: .25 }),
-    custom('clip_partial', { parentId: 'clip_parent', x: .8, y: .5, width: .6, height: .2 }),
-    custom('clip_outside', { parentId: 'clip_parent', x: 1.4, y: .1, width: .2, height: .2 }),
-    custom('outside_canvas', { x: -.02, y: .1, width: .007, height: .1 }),
-  ] },
-  { id: 'marquee_affine', name: '旋转镜像父子', modal: true, components: [
-    custom('affine_parent', { kind: 'panel', x: .26, y: .18, width: .3, height: .45, layout: { version: 1, rotation: 22, scaleX: 1.1, scaleY: .85, paddingLeft: 10, paddingTop: 10 } }),
-    custom('affine_child', { parentId: 'affine_parent', x: .15, y: .2, width: .3, height: .25 }),
-    custom('mirrored', { x: .82, y: .62, width: .14, height: .13, layout: { version: 1, rotation: -18, scaleX: -1, scaleY: .85 } }),
-  ] },
-  { id: 'marquee_snapshot', name: '参数控制的绘制位置', modal: true, components: [
-    custom('linked', { x: .06, y: .18, width: .12, height: .1, propertyControls: { x: { mode: 'follow', parameterId: 'marquee_x' } } }),
-    custom('snapshot_peer', { x: .76, y: .65 }),
-  ] },
-  { id: 'marquee_overlap', name: '重叠控件轮选', modal: true, components: [
-    custom('under', { x: .3, y: .3, width: .25, height: .2 }),
-    custom('over', { x: .3, y: .3, width: .25, height: .2, style: { background: '#834e3f' } }),
-  ] },
-  { id: 'marquee_frame', name: '框架内起拖与输入控件', modal: true, components: [
-    custom('frame', { kind: 'panel', x: .08, y: .08, width: .82, height: .8 }),
-    custom('frame_child', { parentId: 'frame', x: .08, y: .1, width: .16, height: .12 }),
-    custom('frame_peer', { parentId: 'frame', x: .43, y: .4, width: .18, height: .12 }),
-    custom('frame_input', { kind: 'preference', parameterId: 'marquee_text', text: '输入内容', parentId: 'frame', x: .68, y: .68, width: .22, height: .12 }),
-  ] },
-  { id: 'marquee_background', name: '承托背景与普通相邻控件', modal: true, components: [
-    custom('backdrop', { kind: 'panel', x: 0, y: 0, width: 1, height: 1 }),
-    custom('small_image', { kind: 'image', x: .06, y: .06, width: .48, height: .48 }),
-    custom('front', { x: .2, y: .2, width: .12, height: .1 }),
-    custom('neighbor', { x: .7, y: .2, width: .12, height: .1 }),
-  ] },
-  { id: 'marquee_scroll', name: '滚动画布框选', modal: true, components: [
-    custom('scroll_top', { x: .12, y: .06, width: .12, height: .08 }),
-    custom('scroll_middle', { x: .12, y: .4, width: .12, height: .08 }),
-    custom('scroll_bottom', { x: .12, y: .85, width: .12, height: .08 }),
-    custom('scroll_right', { x: .8, y: .4, width: .1, height: .08 }),
-  ] },
-];
+const memberOwners = new Map<string, string>();
+function addObject(pageId: string, id: string, { kind = 'button', ...patch }: Partial<UiComponent> = {}) {
+  const owner = insertUiAuthoringObject(project, pageId, kind, {
+    name: id, text: kind === 'button' ? id : '', action: undefined, x: .12, y: .18, width: .12, height: .12, ...patch,
+    style: { background: '#375d69', textColor: '#f5f7f7', fontSize: 24, ...patch.style },
+  });
+  for (const member of templatePage(project, pageId)!.local) {
+    if (member.objectId !== owner.id) continue;
+    member.id = `${id}_${member.kind.toLowerCase()}`;
+    member.objectId = id;
+    memberOwners.set(member.id, id);
+  }
+  owner.id = id;
+  return owner;
+}
+function customPage(pageId: string, name: string) {
+  project.ui.customPages.push({ id: pageId, name, modal: true, components: [] });
+  return (id: string, patch: Partial<UiComponent>) => addObject(pageId, id, patch);
+}
+
+const mainButton = addObject('ui:main', 'a');
+addObject('ui:main', 'b', { x: .37, y: .2, width: .14, height: .1 });
+addObject('ui:main', 'c', { x: .74, y: .6, height: .13 });
+addObject('ui:choice', 'choices', { kind: 'choiceList', name: '选项列表', x: .2, y: .2, width: .6, height: .4, list: { itemHeight: 90 } });
+addObject('ui:choice', 'choice_peer', { x: .05, y: .76, width: .16, height: .1 });
+addObject('ui:flowchart', 'flow', { kind: 'flowchart', x: .1, y: .1, width: .5, height: .65,
+  list: { layout: 'flow', flowShowControls: true, flowPositions: Object.fromEntries(project.nodes.map((node, index) => [node.id, { x: 70 + index * 700, y: 60 }])) } });
+
+const panelImage = { kind: 'image', imageMode: 'color' } as const;
+const restriction = customPage('marquee_restrictions', '可选范围与裁切');
+restriction('unlocked', { x: .1, y: .12 });
+const lockedParent = restriction('locked_parent', { ...panelImage, x: .3, y: .12, width: .23, height: .25 });
+restriction('locked_child', { parentId: lockedParent.id, x: .1, y: .1, width: .3, height: .4 });
+lockedParent.editor = { locked: true };
+restriction('hidden', { x: .55, y: .12, editor: { hidden: true } });
+restriction('hidden_parent', { ...panelImage, x: .7, y: .12, width: .2, height: .2, editor: { hidden: true } });
+restriction('hidden_child', { parentId: 'hidden_parent', x: .1, y: .1, width: .5, height: .5 });
+restriction('parameter_hidden', { x: .1, y: .62, propertyControls: { visible: { mode: 'follow', parameterId: 'marquee_hidden' } } });
+restriction('clip_parent', { ...panelImage, x: .48, y: .45, width: .22, height: .28, layout: { version: 1, clip: true } });
+restriction('clip_inside', { parentId: 'clip_parent', x: .1, y: .1, width: .3, height: .25 });
+restriction('clip_partial', { parentId: 'clip_parent', x: .8, y: .5, width: .6, height: .2 });
+restriction('clip_outside', { parentId: 'clip_parent', x: 1.4, y: .1, width: .2, height: .2 });
+restriction('outside_canvas', { x: -.02, y: .1, width: .007, height: .1 });
+
+const affine = customPage('marquee_affine', '旋转镜像父子');
+affine('affine_parent', { ...panelImage, x: .26, y: .18, width: .3, height: .45, layout: { version: 1, rotation: 22, scaleX: 1.1, scaleY: .85, paddingLeft: 10, paddingTop: 10 } });
+affine('affine_child', { parentId: 'affine_parent', x: .15, y: .2, width: .3, height: .25 });
+affine('mirrored', { x: .82, y: .62, width: .14, height: .13, layout: { version: 1, rotation: -18, scaleX: -1, scaleY: .85 } });
+
+const snapshot = customPage('marquee_snapshot', '参数控制的绘制位置');
+snapshot('linked', { x: .06, y: .18, width: .12, height: .1, propertyControls: { x: { mode: 'follow', parameterId: 'marquee_x' } } });
+snapshot('snapshot_peer', { x: .76, y: .65 });
+
+const overlap = customPage('marquee_overlap', '重叠控件轮选');
+overlap('under', { x: .3, y: .3, width: .25, height: .2 });
+overlap('over', { x: .3, y: .3, width: .25, height: .2, style: { background: '#834e3f' } });
+for (const member of templatePage(project, 'marquee_overlap')!.local) {
+  if (member.objectId) member.region = { mode: 'custom', x: 0, y: 0, width: .8, height: 1 };
+}
+requireProjectFormat(project, uiComponentRegionFormat);
+
+const framed = customPage('marquee_frame', '框架内起拖与输入控件');
+framed('frame', { ...panelImage, x: .08, y: .08, width: .82, height: .8 });
+framed('frame_child', { parentId: 'frame', x: .08, y: .1, width: .16, height: .12 });
+framed('frame_peer', { parentId: 'frame', x: .43, y: .4, width: .18, height: .12 });
+framed('frame_input', { kind: 'preference', parameterId: 'marquee_text', text: '输入内容', parentId: 'frame', x: .68, y: .68, width: .22, height: .12 });
+
+const backgroundPage = customPage('marquee_background', '承托背景与普通相邻控件');
+backgroundPage('backdrop', { ...panelImage, x: 0, y: 0, width: 1, height: 1 });
+backgroundPage('small_image', { ...panelImage, x: .06, y: .06, width: .48, height: .48, style: { background: '#834e3f' } });
+backgroundPage('front', { x: .2, y: .2, width: .12, height: .1 });
+backgroundPage('neighbor', { x: .7, y: .2, width: .12, height: .1 });
+
+const scrollPage = customPage('marquee_scroll', '滚动画布框选');
+scrollPage('scroll_top', { x: .12, y: .06, width: .12, height: .08 });
+scrollPage('scroll_middle', { x: .12, y: .4, width: .12, height: .08 });
+scrollPage('scroll_bottom', { x: .12, y: .85, width: .12, height: .08 });
+scrollPage('scroll_right', { x: .8, y: .4, width: .1, height: .08 });
+project.ui.instances = [{ id: 'marquee_scheme', name: '同页替代方案', components: [{ ...mainButton, x: .3 }] }];
 
 type Point = { x: number; y: number };
 type Rect = Point & { width: number; height: number };
@@ -103,6 +126,8 @@ const button = (name: string) => page!.getByRole('button', { name, exact: true }
 const area = () => page!.getByLabel('界面设计画布', { exact: true });
 const canvas = () => page!.locator('.ui-canvas');
 const object = (id: string) => canvas().locator(`[data-component-id="${id}"]`);
+const choiceCaption = () => object('choices_choicelist').locator('[data-collection-part="caption"]').first();
+const inspectorMember = (id: string) => page!.locator(`.ui-inspector [data-ui-object-component="${id}"]`);
 const row = (id: string) => page!.locator(`[data-hierarchy-id="${id}"]`);
 const marquee = () => page!.locator('[data-ui-marquee]');
 const selected = () => canvas().locator('.ui-component.selected').evaluateAll(elements => elements.map(element => element.getAttribute('data-component-id')!).sort());
@@ -187,7 +212,7 @@ async function secondClick(point: Point) { await page!.mouse.move(point.x, point
 async function selectPair() { await row('b').locator('.ui-hierarchy-caption').click(); await row('a').locator('.ui-hierarchy-caption').click({ modifiers: ['Control'] }); await expectSelection(['a', 'b']); assert.equal(await primary(), 'a'); }
 async function clearSelection() { const point = await gamePoint(1210, 45); await page!.mouse.click(point.x, point.y); await expectSelection([]); }
 async function unchanged() {
-  await expect(button('保存界面')).toBeDisabled();
+  await expectWorkbenchSaved(page!);
   assert.equal(await fs.readFile(projectFile, 'utf8'), originalBytes, 'Selection and viewport gestures must not write the project.');
 }
 async function designState() {
@@ -219,9 +244,11 @@ async function expectDesignState(before: Awaited<ReturnType<typeof designState>>
 async function expectDelta(before: Awaited<ReturnType<typeof designState>>, ids: string[], delta: Point) {
   await expect(async () => {
     const after = await designState();
+    assert.deepEqual(after.map(item => item.id), before.map(item => item.id));
     for (const previous of before) {
       const current = after.find(item => item.id === previous.id)!;
-      near(current.x - previous.x, ids.includes(previous.id) ? delta.x : 0); near(current.y - previous.y, ids.includes(previous.id) ? delta.y : 0);
+      const moving = ids.includes(memberOwners.get(previous.id) ?? previous.id);
+      near(current.x - previous.x, moving ? delta.x : 0); near(current.y - previous.y, moving ? delta.y : 0);
       near(current.width, previous.width, .1); near(current.height, previous.height, .1);
     }
   }).toPass({ timeout: 5000 });
@@ -300,13 +327,13 @@ try {
     await page!.mouse.click(child.x, child.y); await expectSelection(['frame_child']); await expectDesignState(before);
     // Starting on the unselected parameter-input preview belongs to the canvas,
     // while typing in the actual inspector field keeps its normal text focus.
-    const input = center(await box(object('frame_input')));
+    const input = center(await box(object('frame_input_preference')));
     await begin(input, await gamePoint(150, 90)); await expect(marquee()).toHaveCount(1); await expectDesignState(before);
     await finish(); await expectSelection(['frame_child', 'frame_peer']); await unchanged();
     await row('frame').locator('.ui-hierarchy-caption').click();
     const name = page!.getByLabel('控件显示名称', { exact: true });
     await name.fill('框架临时名称'); await name.press('Tab'); await expect(marquee()).toHaveCount(0);
-    await expect(button('保存界面')).toBeEnabled(); await button('撤销').click(); await unchanged();
+    await expect(workbenchSaveState(page!)).toHaveAttribute('data-unsaved', 'true'); await button('撤销').click(); await unchanged();
     await openPage('main');
   });
 
@@ -360,6 +387,7 @@ try {
     await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '设计', exact: true }).click();
     await expect(marquee()).toHaveCount(0); await expect.poll(selected).not.toContain('c');
     await clearSelection(); await selectPair();
+    const baseScheme = await designState();
     // Open the popover by keyboard after capture, so native light-dismiss does
     // not close it on the initial blank-canvas pointerdown.
     await begin(await gamePoint(910, 390), await gamePoint(1150, 570));
@@ -371,13 +399,16 @@ try {
     await menu.getByLabel('选择界面实例', { exact: true }).selectOption('marquee_scheme');
     await expect(marquee()).toHaveCount(0); await finish();
     if (await menu.isVisible()) await button('关闭页面选项').click();
-    await expectSelection([]); await button('撤销').click(); await unchanged();
+    await expectSelection([]); await expectDelta(baseScheme, ['a'], { x: (.3 - mainButton.x) * project.width, y: 0 });
+    await undoTo(baseScheme);
   });
 
   await check('锁定与隐藏会继承到子控件；裁切只影响可见性，不缩小完整框选范围', async () => {
     await openPage('marquee_restrictions');
     await expect(object('locked_child')).toHaveClass(/locked/);
+    await expect(object('locked_child_button')).toHaveClass(/locked/);
     await expect(object('hidden')).toHaveCount(0); await expect(object('hidden_child')).toHaveCount(0); await expect(object('parameter_hidden')).toHaveCount(0);
+    await expect(object('hidden_child_image')).toHaveCount(0); await expect(object('parameter_hidden_image')).toHaveCount(0);
     await expect(object('clip_outside')).toBeHidden();
     // The left margin fully covers this off-canvas object's logical frame, but
     // an object wholly clipped by the game canvas must remain unselectable.
@@ -499,18 +530,45 @@ try {
     await finish(); await expectSelection(['under', 'over']); await unchanged();
   });
 
-  await check('普通同位置单击按层轮选；快速重复按钮点击不丢失，轻微抖动仍属同点', async () => {
-    await openPage('marquee_overlap'); await clearSelection(); const before = await designState(), point = center(await box(object('over')));
-    const events = await page!.evaluate(() => {
-      const seen: number[] = []; (window as unknown as { canvasClickDetails: number[] }).canvasClickDetails = seen;
-      document.addEventListener('click', event => { if ((event.target as Element)?.closest?.('[data-component-id]')) seen.push(event.detail); }, { capture: true });
-      return seen;
-    }); assert.deepEqual(events, []);
-    await page!.mouse.click(point.x, point.y, { clickCount: 1 }); await expectSelection(['over']);
-    await secondClick(point); await expectSelection(['under']);
-    await page!.mouse.click(point.x + 1, point.y + 1, { clickCount: 1 }); await expectSelection(['over']);
-    const details = await page!.evaluate(() => (window as unknown as { canvasClickDetails: number[] }).canvasClickDetails);
-    assert.deepEqual(details.slice(-3), [1, 2, 1]); evidence.nativeClickDetails = details.slice(-3);
+  await check('同点单击按对象轮选，根留白快速重复点击仍轮选，双击按钮进入成员', async () => {
+    await openPage('marquee_overlap'); await clearSelection();
+    const before = await designState(), bounds = await box(object('over')), buttonPoint = center(bounds);
+    const point = { x: bounds.x + bounds.width * .9, y: buttonPoint.y };
+    const receiver = await box(object('over_button'));
+    assert.ok(buttonPoint.x < receiver.x + receiver.width && point.x > receiver.x + receiver.width);
+    await page!.mouse.dblclick(buttonPoint.x, buttonPoint.y); await expectSelection(['over']);
+    await expect(page!.locator('.ui-inspector')).toHaveAttribute('data-ui-focused-member', 'over_button');
+    await area().focus(); await page!.keyboard.press('Escape'); await expectSelection(['over']);
+    await expect(page!.locator('.ui-inspector')).not.toHaveAttribute('data-ui-focused-member');
+    await clearSelection();
+    const clicks = await canvas().evaluateHandle(surface => {
+      const events: { detail: number; x: number; y: number; target: string; canvas: number[] }[] = [];
+      const record = (event: Event) => {
+        if (!(event instanceof MouseEvent) || !(event.target instanceof Element)) return;
+        const target = event.target.closest('[data-component-id]')?.getAttribute('data-component-id');
+        if (!target) return;
+        const rect = surface.getBoundingClientRect();
+        events.push({ detail: event.detail, x: event.clientX, y: event.clientY, target, canvas: [rect.left, rect.top, rect.width, rect.height] });
+      };
+      surface.addEventListener('click', record, true);
+      return { events, stop: () => surface.removeEventListener('click', record, true) };
+    });
+    const expectClick = async (id: string, details: number[]) => {
+      const events = await clicks.evaluate(trace => trace.events);
+      evidence.overlapClicks = events;
+      evidence.nativeClickDetails = events.map(event => event.detail);
+      assert.deepEqual(evidence.nativeClickDetails, details);
+      assert.equal(events.at(-1)?.target, 'over');
+      await expectSelection([id]);
+    };
+    try {
+      await page!.mouse.click(point.x, point.y, { clickCount: 1 }); await expectClick('over', [1]);
+      await secondClick(point); await expectClick('under', [1, 2]);
+      await page!.mouse.click(point.x + 1, point.y + 1, { clickCount: 1 }); await expectClick('over', [1, 2, 1]);
+    } finally {
+      await clicks.evaluate(trace => trace.stop());
+      await clicks.dispose();
+    }
     await screenshot('09-ordinary-overlap-selection'); await expectDesignState(before); await unchanged();
   });
 
@@ -518,6 +576,8 @@ try {
     await openPage('marquee_overlap'); await clearSelection();
     const point = center(await box(object('over'))), before = await designState(), surface = await box(canvas());
     await page!.mouse.click(point.x, point.y); await expectSelection(['over']);
+    await page!.mouse.click(point.x, point.y); await expectSelection(['under']);
+    await page!.mouse.click(point.x + 1, point.y + 1); await expectSelection(['over']);
     await page!.mouse.click(point.x, point.y); await expectSelection(['under']);
     if (await button('智能吸附').getAttribute('aria-pressed') === 'true') await button('智能吸附').click();
     await drag(point, { x: point.x + 36 * surface.width / project.width, y: point.y + 24 * surface.height / project.height });
@@ -570,15 +630,24 @@ try {
 
   await check('列表部件保持删除保护，空白退出的同次拖动不框选，下次拖动恢复', async () => {
     await openPage('choice'); await row('choices').locator('.ui-hierarchy-caption').click();
-    const caption = object('choices').locator('[data-collection-part="caption"]').first(), point = center(await box(caption));
-    await page!.mouse.dblclick(point.x, point.y); await expect(canvas()).toHaveAttribute('data-ui-editing-part', 'caption');
+    const list = inspectorMember('choices_choicelist');
+    const appearance = list.locator('[data-ui-inspector-group="member-choices_choicelist-collection-appearance"]');
+    await openDisclosureAncestors(appearance);
+    if (await appearance.getAttribute('open') === null) await appearance.locator(':scope > summary').click();
+    await appearance.getByLabel('编辑列表部件', { exact: true }).selectOption('caption');
+    await expect(canvas()).toHaveAttribute('data-ui-editing-part', 'caption');
+    await expect(page!.locator('.ui-inspector')).toHaveAttribute('data-ui-object-attachment', 'choices');
+    await expect(choiceCaption()).toHaveAttribute('data-collection-selected', 'true');
     const before = await designState();
     await area().focus(); await page!.keyboard.press('Delete'); await expectDesignState(before);
     await expect(canvas()).toHaveAttribute('data-ui-editing-part', 'caption'); await expect.poll(selected).toEqual(['choices']);
     await begin(await gamePoint(30, 50), await gamePoint(1190, 650)); await expect(marquee()).toHaveCount(0); await finish();
     await expect(canvas()).not.toHaveAttribute('data-ui-editing-part'); await expectSelection([]); await expectDesignState(before);
+    await row('choices').locator('.ui-hierarchy-caption').click(); await expectSelection(['choices']);
+    const point = center(await box(choiceCaption()));
     await page!.mouse.dblclick(point.x, point.y); await expect(canvas()).toHaveAttribute('data-ui-editing-part', 'caption');
     await area().focus(); await page!.keyboard.press('Escape'); await expect(canvas()).not.toHaveAttribute('data-ui-editing-part');
+    await expect(page!.locator('.ui-inspector')).not.toHaveAttribute('data-ui-focused-member');
     await expectSelection(['choices']);
     await drag(await gamePoint(30, 50), await gamePoint(1190, 650)); await expectSelection(['choices', 'choice_peer']);
     await screenshot('06-collection-scope-protection'); await unchanged();
@@ -591,45 +660,51 @@ try {
     await native.click(); await expect(canvas().locator('[data-component-id]')).toHaveCount(3);
     await expect(canvas().locator('.ui-component.text')).toHaveCount(1);
     await expect(native).toHaveCount(0);
-    await expect(button('保存界面')).toBeEnabled(); await button('撤销').click();
+    await expect(workbenchSaveState(page!)).toHaveAttribute('data-unsaved', 'true'); await button('撤销').click();
     await expect(canvas().locator('[data-component-id]')).toHaveCount(0); await expect(native).toBeVisible(); await unchanged();
   });
 
   await check('玩家剧情图中键平移、内部缩放和节点拖动保留自己的操作范围', async () => {
     await openPage('flowchart'); await row('flow').locator('.ui-hierarchy-caption').click();
-    const preview = object('flow').locator('.ui-story-flow-preview'), before = await designState(), region = await box(preview);
+    await expectSelection(['flow']);
+    await inspectorMember('flow_flowchart').getByRole('button', { name: /^管理显示的剧情/ }).click();
+    await expect(page!.locator('.ui-inspector')).toHaveAttribute('data-ui-flow-view', 'sources');
+    await expect.poll(selected).toEqual(['flow']);
+    const flow = object('flow_flowchart'), preview = flow.locator('.ui-story-flow-preview'), before = await designState(), region = await box(preview);
     assert.ok(await preview.evaluate(element => element.scrollWidth > element.clientWidth), 'The flow fixture must actually overflow.');
     const origin = { x: region.x + region.width * .8, y: region.y + region.height * .7 };
     await page!.mouse.move(origin.x, origin.y); await page!.mouse.down({ button: 'middle' }); await page!.mouse.move(origin.x - 80, origin.y - 10, { steps: 5 });
     await expect(marquee()).toHaveCount(0); await page!.mouse.up({ button: 'middle' });
     await expect.poll(() => preview.evaluate(element => element.scrollLeft)).toBeGreaterThan(0); await expectDesignState(before);
     const width = await preview.locator(':scope > div').evaluate(element => element.getBoundingClientRect().width);
-    await button('放大流程图').click(); await expect.poll(() => preview.locator(':scope > div').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThan(width);
+    await flow.getByRole('button', { name: '放大流程图', exact: true }).click(); await expect.poll(() => preview.locator(':scope > div').evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThan(width);
     await expect(marquee()).toHaveCount(0); await expectDesignState(before); await unchanged();
     await preview.evaluate(element => { element.scrollLeft = 0; element.scrollTop = 0; }); await settle();
-    const node = object('flow').locator('[data-flow-node]').first(); await node.scrollIntoViewIfNeeded();
+    const node = flow.locator('[data-flow-node]').first(); await node.scrollIntoViewIfNeeded();
     const nodeBox = await box(node), from = center(nodeBox);
     await begin(from, { x: from.x + 35, y: from.y + 15 }); await expect(marquee()).toHaveCount(0); await finish();
-    await expect(button('保存界面')).toBeEnabled(); await expectDesignState(before);
+    await expect(workbenchSaveState(page!)).toHaveAttribute('data-unsaved', 'true'); await expectDesignState(before);
     await button('撤销').click(); await expect.poll(async () => (await box(node)).x).toBeCloseTo(nodeBox.x, 1); await unchanged();
   });
 
   await check('未选剧情图滚动条起拖只框选，直接双击未选集合仍进入部件', async () => {
     await openPage('flowchart'); await clearSelection();
-    const before = await designState(), preview = object('flow').locator('.ui-story-flow-preview');
+    const before = await designState(), flow = object('flow_flowchart'), preview = flow.locator('.ui-story-flow-preview');
     const scroll = await preview.evaluate(element => ({ x: element.scrollLeft, y: element.scrollTop }));
-    const rail = object('flow').getByRole('scrollbar').first(), origin = center(await box(rail));
+    const rail = flow.getByRole('scrollbar').first(), origin = center(await box(rail));
     await begin(origin, { x: origin.x + 60, y: origin.y - 40 });
     await expect(marquee()).toHaveCount(1); await expectDesignState(before);
     assert.deepEqual(await preview.evaluate(element => ({ x: element.scrollLeft, y: element.scrollTop })), scroll);
     await finish(); await expectSelection([]); await unchanged();
     await openPage('choice'); await clearSelection();
-    const caption = object('choices').locator('[data-collection-part="caption"]').first(), point = center(await box(caption));
+    const point = center(await box(choiceCaption()));
     await page!.mouse.dblclick(point.x, point.y); await expect(canvas()).toHaveAttribute('data-ui-editing-part', 'caption');
     // Internal editing replaces the layout toolbar (and its selection count).
     // Check the same selected object directly, as the existing part-scope case.
     await expect.poll(selected).toEqual(['choices']); await expect(marquee()).toHaveCount(0); await unchanged();
-    await area().focus(); await page!.keyboard.press('Escape'); await expect(canvas()).not.toHaveAttribute('data-ui-editing-part');
+    await button('画布返回整个控件').click(); await expect(canvas()).not.toHaveAttribute('data-ui-editing-part');
+    await expect(page!.locator('.ui-inspector')).not.toHaveAttribute('data-ui-focused-member');
+    await expectSelection(['choices']);
   });
 
   await check('框选状态不进入工程文件，关闭重开后无残留框或选区', async () => {

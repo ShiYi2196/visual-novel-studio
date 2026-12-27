@@ -1,0 +1,14 @@
+.export-game-icon { display: grid; gap: 10px; min-inline-size: 0; margin-block: 14px; }
+.export-icon-choice, .export-icon-editor, .export-icon-background { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-inline-size: 0; }
+.export-icon-choice { font-size: 12px; color: var(--editor-panel-text); }
+.export-icon-choice .ui-asset-field { flex: 1 1 12rem; min-inline-size: 0; }
+.export-icon-choice .ui-asset-thumbnail { width: 100%; min-width: 0; justify-content: flex-start; height: 30px; font-size: 12px; }
+.export-icon-choice .ui-asset-thumbnail > span { min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.export-icon-choice .ui-asset-thumbnail > svg { flex: none; }
+.export-icon-preview { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 84px; height: 84px; border: 1px solid var(--editor-border); border-radius: 5px; overflow: hidden; color: var(--editor-panel-muted); }
+.export-icon-preview canvas { display: block; width: 100%; height: 100%; background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.export-icon-controls { flex: 1 1 22rem; display: grid; min-inline-size: 0; gap: 8px; }
+.export-icon-controls .field { margin: 0; min-inline-size: 0; }
+.export-icon-transform { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 6px; }
+.export-icon-background > .field { flex: 1 1 10rem; }
+.export-icon-background > .shared-color-input { flex: 0 1 8rem; min-width: 0; }

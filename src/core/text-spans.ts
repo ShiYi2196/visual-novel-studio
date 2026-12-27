@@ -1,5 +1,4 @@
-import type { Project, TextPause, TextPresentationStyle, TextSpan, TextSpanStyle } from './model';
-import { animationSpec, entranceAnimations, fullAnimation } from './text-animation';
+import type { Project, TextPause, TextSpan, TextSpanStyle } from './model';
 import { argumentTokens } from './text-arguments';
 
 /** The part-line effects of one dialogue line. */
@@ -94,7 +93,7 @@ export function writeLineMarks(line: Pick<MarkedLine, 'textSpans' | 'textPauses'
   if (fitted.pauses.length) line.textPauses = fitted.pauses; else delete line.textPauses;
 }
 
-export interface TextCharacterMark { style?: TextSpanStyle; pause: number; /** Native glyph ordinal, including the zero-width glyphs used for pauses. */ glyphIndex: number }
+export interface TextCharacterMark { style?: TextSpanStyle; pause: number; glyphIndex: number }
 
 /** Per visible character (line breaks skipped): its effect and the wait before it. */
 export function textCharacterMarks(text: string, marks: TextMarks = {}) {
@@ -107,7 +106,7 @@ export function textCharacterMarks(text: string, marks: TextMarks = {}) {
     waiting += pause;
     if (pause > 0) glyphIndex++;
     if (character === '\n') {
-      if (!paragraphHasText) glyphIndex++; // Native empty paragraphs keep one zero-width layout glyph.
+      if (!paragraphHasText) glyphIndex++;
       paragraphHasText = false;
       return;
     }
@@ -117,61 +116,7 @@ export function textCharacterMarks(text: string, marks: TextMarks = {}) {
   return { characters: result, trailing: waiting + (pauses.get(characters.length) ?? 0) };
 }
 
-const escapeRenpy = (text: string) => text.replaceAll('[', '[[').replaceAll('{', '{{');
 const number = (value: number) => String(+value.toFixed(4));
-
-export interface TextEffectDefaults { strength: Record<string, number>; speed: Record<string, number>; entrance: Record<string, number>; entranceCap?: number; lineStyle?: TextPresentationStyle }
-
-/** A part's entrance and loop as `{vn_fx}` data, "-" following the line. The game builds the shader from it and the line's look.
- * A time-only override uses the line's full animation with that duration; an
- * untouched entrance stays "-" so it follows the line at run time. */
-export function spanEffectTag(style: TextSpanStyle, defaults: TextEffectDefaults) {
-  const { entrance, loop } = style;
-  if (!entrance && !loop && style.entranceTime === undefined) return undefined;
-  const effect = entrance ?? (style.entranceTime !== undefined ? defaults.lineStyle?.entrance : undefined);
-  const seconds = style.entranceTime ?? (effect ? defaults.entrance[effect] : undefined);
-  const start = !effect ? '-' : effect === 'none' ? 'none' : animationSpec(fullAnimation(entranceAnimations, effect, entrance ? undefined : defaults.lineStyle?.entranceAnimation), Math.min(seconds!, defaults.entranceCap ?? Infinity));
-  const motion = !loop ? '-' : loop === 'none' ? 'none' : `${loop}@${number(style.loopStrength ?? defaults.strength[loop])}@${number(style.loopSpeed ?? defaults.speed[loop])}`;
-  return `${start}|${motion}`;
-}
-
-/** Dialogue text with Ren'Py tags. Authored words stay escaped; only generated tags are live. */
-export function renpyMarkedText(project: Project, text: string, marks: TextMarks, defaults: TextEffectDefaults) {
-  const { spans, pauses } = normalizeTextMarks(text, marks);
-  if (!spans.length && !pauses.length) return escapeRenpy(text);
-  const characters = Array.from(text);
-  const opens = new Map(spans.map(span => [span.start, span])), closes = new Map(spans.map(span => [span.end, span]));
-  const waits = new Map(pauses.map(pause => [pause.at, pause.seconds]));
-  // A zero-width space at 1/N characters per second waits N seconds and draws nothing.
-  const wait = (seconds: number) => `{cps=${+(1 / seconds).toFixed(6)}}{space=0}{/cps}`;
-  const tags = (style: TextSpanStyle) => {
-    const font = project.assets.find(asset => asset.id === style.fontAssetId && asset.kind === 'font');
-    const fontPath = font && !/[{}]/.test(font.path) ? font.path.replaceAll('\\', '/').replaceAll('[', '[[') : undefined;
-    const effect = spanEffectTag(style, defaults);
-    // The effect stays innermost so its tag wraps only the words.
-    return [
-      style.color && ['color=' + style.color, 'color'],
-      style.sizeScale !== undefined && ['size=*' + number(style.sizeScale), 'size'],
-      style.bold && ['b', 'b'],
-      style.italic && ['i', 'i'],
-      fontPath && ['font=' + fontPath, 'font'],
-      style.speed !== undefined && ['cps=*' + number(style.speed), 'cps'],
-      effect && ['vn_fx=' + effect, 'vn_fx'],
-    ].filter(Boolean) as [string, string][];
-  };
-  let output = '';
-  characters.forEach((character, index) => {
-    const closing = closes.get(index), opening = opens.get(index), seconds = waits.get(index);
-    if (closing) output += tags(closing.style).reverse().map(([, close]) => `{/${close}}`).join('');
-    if (seconds) output += wait(seconds);
-    if (opening) output += tags(opening.style).map(([open]) => `{${open}}`).join('');
-    output += escapeRenpy(character);
-  });
-  const closing = closes.get(characters.length), seconds = waits.get(characters.length);
-  if (closing) output += tags(closing.style).reverse().map(([, close]) => `{/${close}}`).join('');
-  if (seconds) output += wait(seconds);
-  return output;
-}
 
 const loopWords = { none: '无', shake: '抖动', wave: '波浪', pulse: '呼吸' } as const;
 const entranceWords = { none: '普通', fade: '逐字淡入', zoom: '逐字放大', slam: '逐字砸入', flip: '逐字翻转', drop: '逐字落下', rise: '逐字升起' } as const;

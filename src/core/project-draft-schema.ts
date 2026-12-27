@@ -5,6 +5,7 @@ import { uiControllerOwnerProblem } from './ui-controller-schema';
 import { uiStageDisplayAttachmentProblem } from './ui-stage-display';
 import { uiPageMediaAttachmentProblem } from './ui-page-media-schema';
 import { confirmationComponentProblem } from './ui-confirmation-schema';
+import { checkStoryObjectIdentities } from './story-object-schema';
 
 // Drafts may contain unfinished UI bindings and hierarchy edits. Keep field
 // validation while deferring cross-field checks until the author saves.
@@ -24,6 +25,7 @@ export const projectDraftSchema = z.object(projectSchema.shape).extend({ ui: the
   customPages: z.array(customUiPageSchema.safeExtend({ components })).max(64).default([]),
 }) }).refine(canStoreUiTemplates, { path: ['schemaVersion'], message: uiTemplateVersionMessage })
   .superRefine((project, context) => {
+    checkStoryObjectIdentities(project, context);
     const versionProblem = projectContentVersionProblem(project);
     if (versionProblem) context.addIssue({ code: 'custom', path: ['schemaVersion'], message: versionProblem });
   })

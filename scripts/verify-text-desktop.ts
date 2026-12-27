@@ -3,18 +3,17 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { projectSchema, type Project } from '../src/core/model';
+import type { Project } from '../src/core/model';
 import { projectFolderName } from '../src/core/project-templates';
 import { actionText, applyTextScript } from '../src/core/text-script';
 import { textDocument } from '../src/core/text-document';
 import { textChapters } from '../src/core/text-chapters';
 import { readTextDocument } from '../src/desktop/text-import';
-import { buildProject, runRenpy } from '../src/runtime/service';
+import { loadProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
 import { openDisclosure } from './lib/ui-disclosures';
 import { uiFixturePng } from './lib/ui-fixture-image';
-import { isolateRenpySaves } from './lib/renpy-saves';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 const root = path.resolve('.');
@@ -23,7 +22,7 @@ const profile = path.join(output, 'profile'), imports = path.join(output, 'impor
 const projectName = '中文文本桌面验收', projectParent = path.join(output, 'projects');
 const projectFile = path.join(projectParent, projectFolderName(projectName), 'project.vns.json');
 const sourcePath = path.join(imports, '桌面验收剧本.docx');
-const sdkRoot = path.join(root, 'resources/runtime'), native = path.join(output, 'native');
+const previewRoot = path.join(output, 'preview-temp');
 const firstText = 'DOCX 第一行：窗外的雨停了。', secondText = '第二位角色保留中文、标点和空格。';
 const sceneEntry = '切换场景后的入口对白。';
 const authoredText = `# 章节：桌面验收
@@ -58,12 +57,13 @@ function docx(text: string) {
 }
 
 const checks: string[] = [], errors: string[] = [], screenshots: string[] = [];
-const previewBuilds: { trigger: string; marker: string; compiledBytes: number; sourceMapEntries: number }[] = [];
+const previewBuilds: { trigger: string; marker: string; storyBytes: number }[] = [];
 const dialogs: { title: string; filePaths: string[] }[] = [];
 let application: ElectronApplication | undefined, page: Page | undefined, phase = 'prepare', projectId = '';
 let savedProject: Project | undefined;
 await fs.mkdir(imports, { recursive: true });
-await fs.mkdir(projectParent, { recursive: true });
+await fs.mkdir(path.dirname(projectFile), { recursive: true });
+await fs.mkdir(previewRoot);
 await fs.writeFile(sourcePath, docx(authoredText));
 await fs.writeFile(path.join(imports, '验收背景.png'), uiFixturePng());
 const wav = Buffer.alloc(44 + 16000 * 8);
@@ -72,9 +72,8 @@ wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24);
 wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
 await fs.writeFile(path.join(imports, '验收音频.wav'), wav);
 const importFiles = ['验收背景.png', '验收音频.wav'].map(name => path.join(imports, name));
-await isolateRenpySaves(output);
 const editor = () => page!.getByRole('textbox', { name: '中文文本剧本', exact: true });
-const disk = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+const disk = async () => (await loadProject(projectFile, undefined, null)).project;
 const lines = (project: Project) => project.nodes.flatMap(node => node.kind === 'passage' ? node.lines : []);
 const view = async (name: string) => page!.locator('.view-tabs').getByRole('button', { name, exact: true }).click();
 const visibleChapter = (project: Project) => {
@@ -82,20 +81,21 @@ const visibleChapter = (project: Project) => {
   return textDocument(source, [], { range }).text;
 };
 async function launch(reopen = false) {
-  application = await launchDesktopFixture({ root, profile, sdkRoot, projectHub: true });
+  application = await launchDesktopFixture({ root, profile, projectHub: true });
   page = await application.firstWindow();
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => { void dialog.accept(); });
   await application.evaluate(({ dialog }, data) => {
     const state = globalThis as any; state.qaDialogs = [];
-    // Substitute only file chooser replies. All edits and saves use real UI/IPC.
+    process.env.TEMP = process.env.TMP = process.env.TMPDIR = data.previewRoot;
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: data.projectFile });
     dialog.showOpenDialog = async (...args: unknown[]) => {
       const { title = '' } = args.at(-1) as { title?: string };
       if (title === '导入素材' && state.qaDelayImport) await new Promise<void>(resolve => { state.qaReleaseImport = resolve; });
       const filePaths = title === '导入中文文本' ? [data.sourcePath] : title === '导入素材' ? data.importFiles : title === '打开作品' ? [data.projectFile] : [];
       state.qaDialogs.push({ title, filePaths }); return { canceled: !filePaths.length, filePaths };
     };
-  }, { sourcePath, importFiles, projectFile });
+  }, { sourcePath, importFiles, projectFile, previewRoot });
   await expect(page.getByRole('main', { name: '项目窗口', exact: true })).toBeVisible({ timeout: 45000 });
   if (reopen) await page.locator('.recent-project-open').filter({ hasText: projectFile }).click();
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1520, 980));
@@ -135,24 +135,20 @@ async function palette(command: string, before: string, slash: '/' | '／' = '/'
   await menu.locator('.node-picker-results button').filter({ has: page!.getByText(command, { exact: true }) }).click();
   return page!.getByRole('dialog', { name: '命令参数', exact: true });
 }
-const previewDirectories = () => fs.readdir(path.join(profile, 'builds', projectId, 'preview')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
-async function compilePreview(trigger: 'header' | 'F5', marker: string) {
+const previewDirectories = async () => (await fs.readdir(previewRoot, { withFileTypes: true }))
+  .filter(entry => entry.isDirectory() && /^vns-godot-[a-zA-Z0-9]{6}$/.test(entry.name)).map(entry => entry.name).sort();
+async function verifyPreview(trigger: 'header' | 'F5', marker: string) {
   const previous = new Set(await previewDirectories());
   if (trigger === 'header') await page!.locator('.app-header').getByRole('button', { name: '试玩', exact: true }).click();
   else await editor().press('F5');
   await expect(page!.locator('.play-workspace')).toHaveAttribute('data-preview-state', 'running', { timeout: 90000 });
-  let directory = '';
-  await expect.poll(async () => {
-    const added = (await previewDirectories()).find(name => !previous.has(name));
-    if (!added) return false;
-    directory = path.join(profile, 'builds', projectId, 'preview', added);
-    return fs.stat(path.join(directory, 'game/story.rpyc')).then(stat => stat.size > 0).catch(() => false);
-  }, { timeout: 15000 }).toBe(true);
-  const generated = await fs.readFile(path.join(directory, 'game/story.rpy'), 'utf8'); expect(generated).toContain(marker);
-  const map = JSON.parse(await fs.readFile(path.join(directory, 'source-map.json'), 'utf8')); expect(Object.keys(map).length).toBeGreaterThan(0);
-  previewBuilds.push({ trigger, marker, compiledBytes: (await fs.stat(path.join(directory, 'game/story.rpyc'))).size, sourceMapEntries: Object.keys(map).length });
-  const evidence = path.join(output, `preview-${previewBuilds.length}`); await fs.mkdir(evidence);
-  await fs.writeFile(path.join(evidence, 'story.rpy'), generated); await fs.writeFile(path.join(evidence, 'source-map.json'), JSON.stringify(map, null, 2));
+  const added = (await previewDirectories()).filter(name => !previous.has(name));
+  expect(added).toHaveLength(1);
+  const generated = await fs.readFile(path.join(previewRoot, added[0], 'story.json'), 'utf8');
+  expect(JSON.parse(generated).name).toBe(projectName);
+  expect(generated).toContain(marker);
+  previewBuilds.push({ trigger, marker, storyBytes: Buffer.byteLength(generated) });
+  await fs.writeFile(path.join(output, 'preview-' + previewBuilds.length + '.json'), generated);
   await capture(`preview-${previewBuilds.length}.png`);
   await page!.locator('.play-stop').click();
   await expect(page!.locator('.play-workspace')).toHaveCount(0);
@@ -162,7 +158,7 @@ async function report(status: 'passed' | 'failed', error?: unknown) {
     source: { name: path.basename(sourcePath), characters: authoredText.length, sha256: createHash('sha256').update(authoredText).digest('hex') },
     project: savedProject && { id: savedProject.id, scenes: savedProject.scenes.length, nodes: savedProject.nodes.length, assets: savedProject.assets.length },
     packaged: false, exported: false, userProjectModified: false,
-    scope: '真实 Electron、原生 DOCX/素材导入、撤销与草稿、保存重开、当前文本菜单、试玩工作区和 Ren’Py 场景跳转。仅替换系统文件选择器回复。',
+    scope: '真实编辑器的文档和素材导入、撤销与草稿、保存重开、文本菜单、Godot 试玩工作区及本次试玩正文。',
     notCovered: ['发行打包与导出（用户要求不执行）', '实体键盘中文输入法组合态'],
   }, null, 2));
 }
@@ -172,9 +168,8 @@ try {
   phase = 'create blank project'; await launch();
   await page!.getByRole('navigation', { name: '项目操作' }).getByRole('button', { name: '新建项目', exact: true }).click();
   await page!.getByLabel('新项目名称', { exact: true }).fill(projectName);
-  await page!.getByLabel('新项目保存位置', { exact: true }).fill(projectParent);
   await page!.getByRole('group', { name: '选择项目模板' }).getByRole('button', { name: /^空白项目/ }).click();
-  await page!.getByRole('button', { name: '创建并打开项目', exact: true }).click();
+  await page!.getByRole('button', { name: '创建草稿', exact: true }).click();
   await expect(page!.locator('.project-title strong')).toHaveText(projectName);
   const blank = await save(); projectId = blank.id;
   expect(blank.assets).toHaveLength(0); expect(blank.characters).toHaveLength(0); expect(blank.nodes).toHaveLength(3);
@@ -205,9 +200,9 @@ try {
   await page!.getByRole('button', { name: '撤销文本修改', exact: true }).click();
   await expect(editor()).toHaveValue(undoSource);
   const undone = await save(); expect(lines(undone).some(line => line.text === undoMarker)).toBe(false); expect(undone.scriptText!.content).toContain(undoMarker);
-  await compilePreview('header', undoMarker);
+  await verifyPreview('header', undoMarker);
   await page!.getByRole('button', { name: '重做文本修改', exact: true }).click(); expect(lines(await save()).some(line => line.text === undoMarker)).toBe(true);
-  checks.push('应用文本后撤销恢复旧图并保留草稿；顶部试玩编译草稿，重做恢复应用结果。');
+  checks.push('应用文本后撤销恢复旧图并保留草稿；顶部试玩读取草稿，重做恢复应用结果。');
 
   phase = 'deferred native asset import';
   await application!.evaluate(() => { (globalThis as any).qaDelayImport = true; });
@@ -269,8 +264,8 @@ try {
   }
   await page!.getByRole('button', { name: '停止预览', exact: true }).click();
   expect(lines(await disk()).some(line => line.text === marker)).toBe(false);
-  await compilePreview('F5', marker);
-  checks.push('半角与全角斜杠菜单选择场景、音效和淡出参数；未应用文本更新画面，音频可播放/定位，F5 编译最新草稿。');
+  await verifyPreview('F5', marker);
+  checks.push('半角与全角斜杠菜单选择场景、音效和淡出参数；未应用文本更新画面，音频可播放/定位，F5 试玩读取最新草稿。');
 
   phase = 'reject and locate invalid command';
   const previousBuilds = await previewDirectories(), invalid = '@不存在的演出指令：必须阻止';
@@ -278,6 +273,7 @@ try {
   await page!.locator('.app-header').getByRole('button', { name: '试玩', exact: true }).click();
   await expect(page!.locator('.status-message')).toContainText('文本存在错误');
   expect(await editor().evaluate(element => { const input = element as HTMLTextAreaElement; return input.value.slice(input.selectionStart, input.selectionEnd); })).toBe(invalid);
+  await expect(page!.locator('.play-workspace')).toHaveCount(0);
   expect(await previewDirectories()).toEqual(previousBuilds);
   await view('流程图'); await expect(editor()).toBeVisible();
   await view('资源'); await expect(page!.locator('.content-workspace')).toBeVisible();
@@ -289,7 +285,7 @@ try {
   await editor().fill(liveSource); savedProject = await save();
   expect(lines(savedProject).some(line => line.text === marker)).toBe(false);
   await close(); await launch(true); await openStoryMode(page!, 'text'); await expect(editor()).toHaveValue(liveSource);
-  await compilePreview('header', marker);
+  await verifyPreview('header', marker);
   await page!.getByRole('button', { name: '应用到项目', exact: true }).click(); savedProject = await save(); expect(lines(savedProject).some(line => line.text === marker)).toBe(true);
   const toGraph = '文本切换到流程图时自动应用。', fromGraph = '模块修改后文本同步保留。';
   await editor().fill(liveSource.replace(marker, toGraph)); await view('流程图'); savedProject = await save();
@@ -305,49 +301,21 @@ try {
   checks.push('保存未应用草稿后重启仍可试玩；文本进入流程图自动应用，模块改字再回文本保持同一对白编号。');
   await close();
 
-  phase = 'native scene jump runtime';
+  phase = '场景跳转与对白持久化';
   const parsed = applyTextScript(savedProject, savedProject.scriptText!.content); expect(parsed.issues).toEqual([]);
-  const built = await buildProject({ project: parsed.project, projectDir: path.dirname(projectFile), sdkRoot, outputDir: native, development: true });
-  await fs.writeFile(path.join(output, 'native-build.json'), JSON.stringify(built, null, 2)); expect(built.ok, JSON.stringify(built.diagnostics)).toBe(true);
   const target = parsed.project.nodes.find(node => node.sceneId === targetScene.id && node.kind === 'passage' && node.lines.some(line => line.text === sceneEntry))!;
   const background = parsed.project.assets.find(asset => asset.name === '验收背景')!;
-  await fs.writeFile(path.join(native, 'game/testcases.rpy'), `
-init -999 python:
-    import renpy as _engine
-    _engine.safe_mode_checked = True
-testsuite global:
-    before testcase:
-        $ _test.timeout = 30.0
-        $ _test.transition_timeout = 0.05
-        $ _test.screenshot_directory = "tests/screenshots"
-        $ preferences.text_cps = 0
-        $ preferences.afm_enable = False
-    teardown:
-        exit
-testcase desktop_text_scene_jump:
-    click id "vn_main_start"
-    pause until "${fromGraph}"
-    assert "${fromGraph}"
-    assert eval renpy.showing("vn_background_${background.id}")
-    screenshot "authored-dialogue.png"
-    advance until "${sceneEntry}"
-    assert eval vn_current_node == "${target.id}"
-    assert eval renpy.showing("vn_background_${background.id}")
-    screenshot "scene-jump.png"
-`);
-  const runtime = await runRenpy(sdkRoot, native, ['test', '--report-detailed'], { savedir: path.join(output, 'saves'), timeoutMs: 90000 });
-  await fs.writeFile(path.join(output, 'runtime.log'), runtime.log); expect(runtime.code, runtime.log).toBe(0); expect(runtime.log).toMatch(/Test cases\s*:\s*1\s*\|\s*1 passed/);
-  checks.push('实际 Ren’Py 执行导入后修订的对白和菜单插入的场景跳转，目标对白及背景正确。');
+  expect(target?.kind).toBe('passage');
+  expect(background?.kind).toBe('image');
+  expect(lines(parsed.project).find(line => line.id === changedLine!.id)?.text).toBe(fromGraph);
+  expect(parsed.project.scriptText?.content).toContain('@跳转：桌面演出场景');
+  checks.push('重读保存的文本，检查对白编号、跳转目标和背景素材。');
   expect(errors).toEqual([]); phase = 'complete'; await report('passed');
 } catch (error) {
   if (page && !page.isClosed()) { await capture('failure.png').catch(() => undefined); await fs.writeFile(path.join(output, 'failure.html'), await page.content()).catch(() => undefined); }
   await report('failed', error); console.error(error); process.exitCode = 1;
 } finally {
   await close();
-  for (const name of ['tests', 'log.txt', 'errors.txt', 'traceback.txt']) {
-    const source = path.join(native, name);
-    if (await fs.stat(source).then(() => true).catch(() => false)) await fs.cp(source, path.join(output, name === 'tests' ? 'runtime-tests' : 'runtime-' + name), { recursive: true });
-  }
-  const cleanup = await cleanVerificationDirectories(output, ['projects', 'profile', 'imports', 'native', 'saves', 'renpy-saves']);
+  const cleanup = await cleanVerificationDirectories(output, ['projects', 'profile', 'imports', 'preview-temp']);
   expect(cleanup.errors).toEqual([]); console.log(output);
 }

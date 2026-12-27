@@ -1,27 +1,65 @@
 import { uiPageSchema, type BlueprintNode, type Condition, type Diagnostic, type Project, type UiComponent, type Variable } from './model';
 import { projectGraphs } from './project-resources';
+import { gameFlowPhaseNames, type GameFlowPhase } from './game-flow-schema';
+import { blueprintBindingProtection, blueprintBindingUses } from './blueprint-result-uses';
+import { storyResultParameters } from './blueprint-results';
 import { blueprintStateScope } from './blueprint-state';
 import { parameterKind, parameterNameProblem, setParameterKind, type ParameterKind } from './parameter-sets';
 import { parameterTextReferences, rewriteParameterReferences } from './parameter-references';
 import { uiPageNames, componentName } from './ui-names';
 import { uiProperties, type UiProperty } from './ui-properties';
 import { pageUsesParameter } from './extension-bindings';
-import { builtinComponentShape, gameRuntimeShape, graphShape, projectReferences, rewriteReferences, scopedReferenceUses, uiValueStackShape, visitReferences } from './project-references';
+import { builtinComponentShape, gameRuntimeShape, graphShape, projectReferences, rewriteReferences, scopedReferenceUses, storyObjectsShape, uiValueStackShape, visitReferences } from './project-references';
+import { storyObjectKey } from './story-object-schema';
+import { storyObjectOptions } from './story-objects';
+import { sceneTriggerProtection, sceneTriggerReferences, sceneTriggerVariables } from './scene-world';
 import { uiTransformInputProblem } from './ui-transform-input';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { gameRuntimeBuiltinNames, gameRuntimeResourceName } from './game-runtime-schema';
 
 export type ParameterUsageLocation =
-  | { kind: 'story'; nodeId: string }
+  | { kind: 'story'; nodeId: string; lineId?: string; actionIndex?: number }
+  | { kind: 'gameFlow'; phase: GameFlowPhase; stepId: string }
   | { kind: 'blueprint'; graphId: string; nodeId: string }
   | { kind: 'ui'; target: NonNullable<Diagnostic['ui']> }
   | { kind: 'prefab'; prefabId: string }
   | { kind: 'gameRuntime'; objectId: string; componentId?: string }
+  | { kind: 'storyObject'; objectId: string; componentId: string }
   | { kind: 'text'; sourceLine: number };
 export interface ParameterUsage { key: string; label: string; location: ParameterUsageLocation }
+export type SceneTriggerLocation =
+  | { kind: 'sceneObject'; sceneId: string; objectId: string }
+  | { kind: 'scenePrefab'; prefabId: string };
+export interface ParameterUsageEntry { key: string; label: string; location: ParameterUsageLocation | SceneTriggerLocation }
 
 /** Visit typed references, never arbitrary text values or page/call-local state. */
 function visit(project: Project, id: string, found: (usage: ParameterUsage, replace: (variable: Variable) => void) => void) {
+  for (const use of blueprintBindingUses(project, id)) {
+    const graph = projectGraphs(project).find(item => item.id === use.graphId);
+    const input = use.direction === 'input';
+    const pin = (input ? graph?.exposedInputs : graph?.exposedOutputs)?.find(item => item.id === use.pinId);
+    const label = (input ? ' · 传入「' : ' · 接收「') + (pin?.name ?? use.pinId) + '」';
+    found(use.kind === 'gameFlow' ? {
+      key: 'flow:' + use.stepId + ':' + use.direction + ':' + use.pinId,
+      label: gameFlowPhaseNames[use.phase] + ' / ' + (use.name || graph?.name || use.stepId) + label,
+      location: { kind: 'gameFlow', phase: use.phase, stepId: use.stepId },
+    } : {
+      key: use.direction + ':' + use.nodeId + ':' + use.lineId + ':' + use.index + ':' + use.pinId,
+      label: '剧情 / ' + use.name + ' / 第 ' + use.lineNumber + ' 行 · ' + (graph?.name ?? '缺失蓝图') + label,
+      location: { kind: 'story', nodeId: use.nodeId, lineId: use.lineId, actionIndex: use.index },
+    }, variable => { use.bindings[use.pinId] = variable.id; });
+  }
+  let labels: Map<string, string> | undefined;
+  if (project.storyObjects?.length) visitReferences(project.storyObjects, storyObjectsShape, reference => {
+    if (reference.role !== 'use' || reference.kind !== 'variable' || reference.id !== id) return;
+    const object = project.storyObjects![Number(reference.path[0])], component = object?.components[Number(reference.path[2])];
+    if (!object || !component) return;
+    labels ??= new Map(storyObjectOptions(project).map(option => [storyObjectKey(option.target), option.label]));
+    const graph = project.blueprints.find(item => item.id === component.graphId);
+    const field = graph?.exposedInputs.find(pin => pin.id === reference.path[4]);
+    found({ key: 'storyObject:' + reference.path.join('.'), label: ['在场组件', labels.get(storyObjectKey(object.target)), component.name || graph?.name, field?.name].filter(Boolean).join(' / '),
+      location: { kind: 'storyObject', objectId: object.id, componentId: component.id } }, variable => reference.replace(variable.id));
+  });
   if (project.gameRuntime) visitReferences(project.gameRuntime, gameRuntimeShape, reference => {
     if (reference.role !== 'use' || reference.kind !== 'variable' || reference.id !== id) return;
     const object = project.gameRuntime!.objects[Number(reference.path[1])], component = object?.components[Number(reference.path[3])];
@@ -118,13 +156,35 @@ function prefabParameterReferences(project: Project, id: string) {
   return projectReferences(project).filter(found => found.kind === 'variable' && found.role === 'use' && found.id === id && found.path[0] === 'ui' && ['prefabs', 'prefabInstances'].includes(String(found.path[1])));
 }
 
-export function parameterUsages(project: Project, id: string): ParameterUsage[] {
-  const found = new Map<string, ParameterUsage>();
+export function parameterUsages(project: Project, id: string): ParameterUsageEntry[] {
+  const found = new Map<string, ParameterUsageEntry>();
   const represented = new Map<string, number>();
   visit(project, id, usage => {
     found.set(usage.key, usage);
-    represented.set(usage.key, (represented.get(usage.key) ?? 0) + 1);
+    const key = usage.location.kind === 'story' && usage.location.lineId ? 'story:' + usage.location.nodeId : usage.key;
+    represented.set(key, (represented.get(key) ?? 0) + 1);
   });
+  if (sceneTriggerProtection(project, id)) {
+    const { definitions, objects } = sceneTriggerReferences(project, id);
+    const chapters = new Map(project.chapters.map(chapter => [chapter.id, chapter.name]));
+    const counts = new Map<string, number>();
+    const sceneLabel = (label: string) => {
+      const count = (counts.get(label) ?? 0) + 1;
+      counts.set(label, count);
+      return count === 1 ? label : `${label}（第 ${count} 处）`;
+    };
+    for (const prefab of definitions) {
+      const key = 'scenePrefab:' + prefab.id;
+      const label = sceneLabel(`场景预制体 / ${prefab.name} / 触发开关`);
+      found.set(key, { key, label, location: { kind: 'scenePrefab', prefabId: prefab.id } });
+    }
+    for (const { scene, object, inherited } of objects) {
+      const key = `sceneObject:${scene.id}:${object.id}`;
+      const source = inherited ? '触发开关（继承预制体）' : object.prefabId ? '触发开关（本地覆盖）' : '触发开关';
+      const label = sceneLabel(['场景对象', chapters.get(scene.chapterId), scene.name, object.name, source].filter(Boolean).join(' / '));
+      found.set(key, { key, label, location: { kind: 'sceneObject', sceneId: scene.id, objectId: object.id } });
+    }
+  }
   for (const reference of prefabParameterReferences(project, id)) {
     const index = Number(reference.path[2]);
     if (reference.path[1] === 'prefabs') {
@@ -199,8 +259,12 @@ export function changeParameterKind(project: Project, id: string, kind: Paramete
   if (variable.source) throw new Error('游戏数据的类型由游戏决定，不能更改。');
   const protection = parameterExtensionProtection(project, id, '更改类型');
   if (protection) throw new Error(protection);
+  const trigger = sceneTriggerProtection(project, id);
+  if (trigger) throw new Error(trigger + '再更改类型。');
   if (transformParameterUses(project, id).length) throw new Error('位置与大小整卡来源仍引用此参数，请先更换或解除来源再更改类型。');
   if (runtimeParameterUses(project, id).length) throw new Error('游戏运行组件仍引用此参数，请先更换或解除关联再更改类型。');
+  const binding = blueprintBindingProtection(project, id);
+  if (binding) throw new Error(binding + '再更改类型。');
   setParameterKind(variable, kind);
   requireProjectFormat(project, pageAndBindingFormat(project));
 }
@@ -227,6 +291,18 @@ export function parameterExtensionProtection(project: Project, id: string, actio
   if (prefab) return `预制体或实例基准正在使用这个参数（${prefab.path.join('.')}）。请先调整预制体绑定或解除关联并移除来源，再${action}。`;
 }
 
+export function parameterReplacements(project: Project, variable: Variable) {
+  const uses = blueprintBindingUses(project, variable.id);
+  const occupied = new Set(uses.flatMap(use => use.direction === 'output' ? Object.values(use.bindings) : []));
+  const trigger = sceneTriggerProtection(project, variable.id);
+  if (trigger) {
+    const references = sceneTriggerReferences(project, variable.id);
+    for (const id of references.occupied) occupied.add(id);
+  }
+  const choices = trigger ? sceneTriggerVariables(project) : uses.length ? storyResultParameters(project) : project.variables;
+  return choices.filter(other => other.id !== variable.id && parameterKind(other) === parameterKind(variable) && !occupied.has(other.id));
+}
+
 export function removeParameter(project: Project, id: string, replacementId?: string) {
   const variable = project.variables.find(variable => variable.id === id);
   if (!variable) throw new Error('参数已不存在。');
@@ -234,6 +310,13 @@ export function removeParameter(project: Project, id: string, replacementId?: st
   if (protection) throw new Error(protection);
   const replacement = replacementId ? project.variables.find(variable => variable.id === replacementId) : undefined;
   if (replacementId && (!replacement || replacement.id === id || parameterKind(replacement) !== parameterKind(variable))) throw new Error('请选择另一个同类型参数。');
+  const trigger = sceneTriggerProtection(project, id);
+  if (trigger && !replacement) throw new Error(trigger + '，或选择可用的故事开关替换。');
+  const binding = blueprintBindingProtection(project, id);
+  if ((trigger || binding) && (!replacement || !parameterReplacements(project, variable).some(item => item.id === replacement.id))) {
+    if (trigger) throw new Error('请选择可写的故事开关。替代参数不能与同一场景的其他触发器或同一蓝图调用的其他输出重复。');
+    throw new Error(binding + '，或选择其他可用的同类型故事参数。');
+  }
   const transformUses = transformParameterUses(project, id);
   if (runtimeParameterUses(project, id).length && (!replacement || replacement.source)) throw new Error('游戏运行组件仍引用此参数，请选择同类型普通参数替换，或先解除关联。');
   if (transformUses.length && !replacement) throw new Error('位置与大小整卡来源仍引用此参数，请选择同类型替代参数，或先解除来源。');
@@ -257,7 +340,22 @@ export function removeParameter(project: Project, id: string, replacementId?: st
     // so applying a text draft reports them instead of creating a new variable.
     project.scriptText.content = rewriteParameterReferences(project, project.scriptText.content, id, replacement ?? variable);
   }
-  if (replacement) visit(project, id, (_usage, replace) => replace(replacement));
+  if (replacement) {
+    if (trigger) {
+      const { definitions, objects } = sceneTriggerReferences(project, id);
+      for (const prefab of definitions) prefab.traits.triggerVariableId = replacement.id;
+      for (const { object, inherited } of objects) if (!inherited) object.overrides.triggerVariableId = replacement.id;
+    }
+    visit(project, id, (_usage, replace) => replace(replacement));
+    for (const effect of project.effects) {
+      if (!effect.id.startsWith('txt_performance_')) continue;
+      for (const action of effect.actions ?? []) if (action.kind === 'blueprint') {
+        for (const bindings of [action.inputBindings, action.outputs]) if (bindings) {
+          for (const [pinId, bound] of Object.entries(bindings)) if (bound === id) bindings[pinId] = replacement.id;
+        }
+      }
+    }
+  }
   project.variables = project.variables.filter(variable => variable.id !== id);
 }
 
@@ -266,5 +364,5 @@ function transformParameterUses(project: Project, id: string) {
 }
 
 function runtimeParameterUses(project: Project, id: string) {
-  return scopedReferenceUses(project, { kind: 'variable', id }).filter(reference => reference.path[0] === 'gameRuntime');
+  return scopedReferenceUses(project, { kind: 'variable', id }).filter(reference => reference.path[0] === 'gameRuntime' || reference.path[0] === 'storyObjects');
 }

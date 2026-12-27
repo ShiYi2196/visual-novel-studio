@@ -6,7 +6,6 @@ import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs } 
 import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/performance-timeline';
 import { initialPreviewStage, linePlaybackPlan, linePreviewSnapshot, sampleLinePlayback } from '../src/core/line-preview';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
 import { projectToText, applyTextScript } from '../src/core/text-script';
 import { validateProject } from '../src/core/validate';
 import { visualGlyphParticles } from '../src/core/visual-glyph-particles';
@@ -188,9 +187,7 @@ test('visual objects retain identities, keyframes and lifetimes through timeline
   const before = initialPreviewStage(), plan = linePlaybackPlan(before, actions);
   assert.equal(sampleLinePlayback(before, plan, 1000).visuals[0].object.instanceId, object.instanceId);
   assert.equal(sampleLinePlayback(before, plan, 3000).visuals.length, 0);
-  const compiled = compileProject(restored);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy'].includes('vn_show_visual('));
+  assert.deepEqual(validateProject(restored).filter(d => d.severity === 'error'), []);
 });
 
 test('particle seed determines repeatable positions and size/alpha over age', () => {
@@ -242,12 +239,9 @@ test('exposed visual content and duration drive preview and native scheduling', 
   const visual = actions.find(a => a.kind === 'visual')!;
   assert.equal(visual.duration, 7); assert.equal(visual.text, '第二章'); assert.equal(context.incomplete, false);
   assert.equal(linePlaybackPlan(initialPreviewStage(), actions).until, 7000);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
   const duration = graph.exposedInputs.find(pin => pin.dataType === 'number')!;
-  assert.ok(compiled.files['game/story.rpy'].includes('"duration": vn_bp_in_' + graph.id + '_' + duration.id));
   const node = graph.nodes.find(node => node.type === 'savedAction')!;
-  assert.ok(compiled.files['game/story.rpy'].includes('float(vn_bp_local("vn_bp_visual_' + node.id + '")["duration"])'));
 });
 
 test('nonblocking visual instances survive subsequent lines and expire after known waits', () => {
@@ -289,9 +283,7 @@ test('nested composition retains child timing and reports missing nested assets'
   const restoredPassage = restored.nodes.find(node => node.id === passage.id)!;
   assert.ok(restoredPassage.kind === 'passage');
   assert.deepEqual(restoredPassage.lines[0].actions, JSON.parse(JSON.stringify([group])));
-  const compiled = compileProject(restored);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy'].includes('组合标题'));
+  assert.deepEqual(validateProject(restored).filter(d => d.severity === 'error'), []);
   nested.children.push(createVisualObject('image', 'missing_nested_image'));
   assert.ok(validateProject(project).some(d => d.message.includes('missing_nested_image')));
 });
@@ -325,5 +317,5 @@ test('nested object inputs keep stable identities across child order and bluepri
   const result = actions.find(action => action.kind === 'visual')!;
   assert.equal(result.children![1].text, '调用标题');
   assert.equal(result.children![0].text, '另一个');
-  assert.deepEqual(compileProject(project).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });

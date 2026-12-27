@@ -7,6 +7,7 @@ import { isUiObjectBlueprintNode } from './blueprint-ui-object-nodes';
 import { uiBlueprintObjectProblems } from './ui-blueprint-object-reference';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
 import { reviewBlueprintComponentReferences } from './blueprint-clipboard-component-references';
+import { blueprintMinigameHosts } from './blueprint-minigame-hosts';
 import { blueprintStatePageId, blueprintStateScope, blueprintStateVariable } from './blueprint-state';
 import { isBlueprintModuleReference } from './blueprint-tasks';
 import { characterDisplayPreset, characterFramingPreset } from './character-presets';
@@ -20,6 +21,9 @@ import { uiPages } from './ui-pages';
 import { builtinUiPageId } from './ui-page-catalog';
 import { confirmationPageProblem, defaultConfirmationPageId } from './ui-confirmation';
 import { builtinUiAnimationPresets, findUiAnimationPreset } from './ui-animation-presets';
+import { uiAnimationMatchesGraph } from './ui-animation-clips';
+import { audioSourceNodeTypes } from './audio-source-schema';
+import { gameRuntimeAudioSource } from './game-runtime';
 import { uiStoryPlaybackProblems, uiStoryPlaybackTarget } from './ui-story-playback-target';
 import { newGameNodeOptions, newGameProblems } from './new-game';
 import { storyEntryTarget } from './story-entry';
@@ -28,11 +32,6 @@ const byId = <Item extends { id: string }>(items: readonly Item[]) => new Map(it
 const scopeNames = { project: '作品变量', player: '本机变量', call: '调用局部变量', page: '页面变量' } as const;
 const short = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 120);
 const minigameNodes = new Set<BlueprintNode['type']>(['finishMinigame', 'getMinigameValue', 'setMinigameValue', ...stageObjectNodeTypes]);
-
-function minigameContexts(project: Project, graph: BlueprintGraph) {
-  return project.minigames.filter(game => game.blueprintId === graph.id || !!graph.uiPageId && game.uiPageId === graph.uiPageId
-    || !!graph.componentDefinition && game.stageObjects?.some(mount => mount.components.some(component => component.graphId === graph.id)));
-}
 
 function eventKey(node: BlueprintNode, graph: BlueprintGraph) {
   if (!node.type.startsWith('event') || node.type === 'event') return;
@@ -58,11 +57,11 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
   const events = new Set(fragment ? graph.nodes.map(node => eventKey(node, graph)).filter(Boolean) : []);
   let components: Map<string, UiComponent> | undefined, allComponents: Map<string, UiComponent> | undefined;
   let stageObjects: Map<string, { name: string }> | undefined, targetGames: Project['minigames'] | undefined, differentGames: boolean | undefined;
-  const games = () => targetGames ??= minigameContexts(project, graph);
+  const games = () => targetGames ??= blueprintMinigameHosts(project, graph);
   const gameContextChanged = () => {
     if (!otherGraph || foreign) return foreign || changedContext;
     if (differentGames !== undefined) return differentGames;
-    const previous = source ? minigameContexts(project, source) : [], next = games();
+    const previous = source ? blueprintMinigameHosts(project, source) : [], next = games();
     return differentGames = !previous.length || previous.length !== next.length || previous.some(game => !next.includes(game));
   };
   const graphComponents = () => {
@@ -146,7 +145,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       if (typeof id !== 'string' || !id) return;
       const field = 'pin_' + pin.id;
       if (pin.dataType === 'asset') {
-        const kind = blueprintAssetNodeKind(node) ?? (node.type === 'showBackground' ? 'image' : ['playSound', 'playMusic'].includes(node.type) ? 'audio'
+        const kind = blueprintAssetNodeKind(node) ?? (node.type === 'showBackground' ? 'image' : ['playSound', 'playMusic', 'playAudio'].includes(node.type) ? 'audio'
           : node.type === 'setVariable' && pin.id === 'value' && fragment && fragment.version !== 1 ? fragment.assetVariableKinds?.[node.id] : undefined);
         asset(field, id, kind);
       } else if (pin.dataType === 'character') reference(field, '角色', id, characters.get(id));
@@ -155,6 +154,12 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
       else if (pin.dataType === 'stageObject') stageObject(field, id);
       else if (pin.dataType === 'ui') { if (pin.id !== 'pageId' || !reviewed?.mappedPages?.has(node.id)) page(field, id, node.type === 'uiAction' && pin.id === 'screen' ? 'menu' : pin.id === 'pageId' ? 'page' : 'value'); }
       else if (pin.dataType === 'component') {
+        if (pin.id === 'componentId' && audioSourceNodeTypes.some(type => type === node.type)) {
+          const persistent = gameRuntimeAudioSource(project, id);
+          const local = graphComponents().get(id);
+          reference(field, '音频组件', id, persistent ?? (local?.audioSource ? local : undefined), foreign || !persistent && (otherPage || otherScheme));
+          return;
+        }
         const confirmationArgument = node.type === 'confirmMessage' && pin.id.startsWith('arg_');
         const controls = confirmationArgument ? allComponents ??= byId(declaredUiComponents(project)) : graphComponents();
         reference(field, !confirmationArgument && graph.uiPageId ? '当前页面和方案中的控件' : '控件', id, controls.get(id), foreign || !confirmationArgument && (otherPage || otherScheme));
@@ -204,7 +209,7 @@ function inspectReferences(project: Project, graph: BlueprintGraph, nodes: reado
     if (node.type === 'playUiAnimation' || node.type === 'stopUiAnimationPlayback') {
       const animation = project.ui.animations?.find(item => item.id === properties.animationId);
       reference('animation', '界面动画', properties.animationId, animation);
-      if (animation && graph.uiPageId && (animation.pageId !== graph.uiPageId || graph.uiInstanceId && animation.pageId.startsWith('ui:') && (animation.uiInstanceId ?? 'base') !== graph.uiInstanceId)) warn(`动画「${animation.name}」不属于当前页面或方案。`);
+      if (animation && !uiAnimationMatchesGraph(animation, graph)) warn(`动画「${animation.name}」不属于当前页面或方案。`);
     }
     const checkMemberType = (type?: BlueprintPin['dataType']) => {
       const pin = node.pins.find(pin => pin.id === 'value');

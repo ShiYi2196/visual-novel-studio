@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema, textEasings, textOrders, type Project, type StoryLine, type TextPresentationStyle } from '../src/core/model';
-import { animationSpec, applyEasing, entranceAnimations, fullAnimation, orderPosition } from '../src/core/text-animation';
+import { applyEasing, entranceAnimations, fullAnimation, orderPosition } from '../src/core/text-animation';
 import { isSimpleMediaVisual } from '../src/core/media-command';
 import { createVisualObject } from '../src/core/visual-object';
-import { compiledDialogueText, defaultEntranceTime, mergeTextStyles, textExitFrame, textExitPlan, defaultLoopSpeed, defaultLoopStrength, textCharacterFrame, textRevealPlan, textRuntimeLook, typeSoundIndexes, typeSoundTimes } from '../src/core/text-presentation';
-import { applySpanStyle, clearSpanStyle, normalizeTextMarks, parseTextMarkup, rebaseTextMarks, renpyMarkedText, setLineText, setTextPause, sharedSpanStyle, textCharacterMarks } from '../src/core/text-spans';
+import { defaultEntranceTime, mergeTextStyles, textExitFrame, textExitPlan, textCharacterFrame, textRevealPlan, typeSoundIndexes, typeSoundTimes } from '../src/core/text-presentation';
+import { applySpanStyle, clearSpanStyle, normalizeTextMarks, parseTextMarkup, rebaseTextMarks, setLineText, setTextPause, sharedSpanStyle, textCharacterMarks } from '../src/core/text-spans';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { patchStageSource } from '../src/core/stage-edit';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
-const defaults = { strength: defaultLoopStrength, speed: defaultLoopSpeed, entrance: defaultEntranceTime };
 function project(lines: Partial<StoryLine>[]): Project {
   const p = createProject();
   p.characters = [{ id: 'hero', name: '主角', color: '#ffffff', expressions: [] }];
@@ -21,6 +20,13 @@ function project(lines: Partial<StoryLine>[]): Project {
   return p;
 }
 const passageLines = (p: Project) => p.nodes.flatMap(node => node.kind === 'passage' ? node.lines : []);
+
+function godotLines(sample: Project) {
+  const passage = sample.nodes.find(node => node.kind === 'passage')!;
+  const { book, diagnostics } = compileGodotStory(sample, {}, 'text-spans');
+  assert.deepEqual(diagnostics, []);
+  return book.nodes[passage.id]!.lines!;
+}
 
 test('range edits split, merge and keep the other fields of neighbouring effects', () => {
   const text = '一二三四五六';
@@ -43,7 +49,9 @@ test('offsets count characters, so effects survive characters outside the basic 
   const text = '𠮷𠮷野家';
   const spans = applySpanStyle(text, undefined, 1, 3, { color: '#ff0000' });
   assert.deepEqual(spans, [{ start: 1, end: 3, style: { color: '#ff0000' } }]);
-  assert.equal(renpyMarkedText(createProject(), text, { spans }, defaults), '𠮷{color=#ff0000}𠮷野{/color}家');
+  const [dialogue] = godotLines(project([{ text, textSpans: spans }]));
+  assert.equal(dialogue.text, text);
+  assert.deepEqual(dialogue.textRuns?.map(run => [run.start, run.end, run.color]), [[1, 3, '#ff0000']]);
 });
 
 test('editing the words keeps effects on the same words', () => {
@@ -75,22 +83,29 @@ test('deleting the exact marked words also deletes their leading pause without s
   assert.deepEqual(rebaseTextMarks(before, '甲真不要乙', marks).pauses, [{ at: 2, seconds: .7 }, { at: 4, seconds: .4 }, { at: 5, seconds: .2 }]);
 });
 
-test('compiled words keep authored braces literal and only generated tags live', () => {
-  const p = createProject();
-  p.assets.push({ id: 'font_a', name: '手写', kind: 'font', path: 'assets\\fonts\\hand.ttf' });
-  const text = '{w}[name]不想';
-  const spans = [{ start: 3, end: 7, style: { color: '#ff0000', sizeScale: 1.5, bold: true as const, fontAssetId: 'font_a', speed: .5, loop: 'shake' as const, loopStrength: 2 } }];
-  assert.equal(renpyMarkedText(p, text, { spans }, defaults), '{{w}{color=#ff0000}{size=*1.5}{b}{font=assets/fonts/hand.ttf}{cps=*0.5}{vn_fx=-|shake@2@1}[[nam{/vn_fx}{/cps}{/font}{/b}{/size}{/color}e]不想');
-  assert.equal(renpyMarkedText(p, text, {}, defaults), '{{w}[[name]不想');
-  // A pause is a blank glyph lasting its seconds; pauses end before the effect that follows opens.
-  assert.equal(renpyMarkedText(p, '一二三', { spans: [{ start: 1, end: 3, style: { italic: true } }], pauses: [{ at: 1, seconds: 2 }, { at: 3, seconds: .5 }] }, defaults), '一{cps=0.5}{space=0}{/cps}{i}二三{/i}{cps=2}{space=0}{/cps}');
-  assert.equal(renpyMarkedText(p, '一二', { spans: [{ start: 0, end: 1, style: { loop: 'pulse', loopStrength: 40, loopSpeed: 2 } }] }, defaults), '{vn_fx=-|pulse@40@2}一{/vn_fx}二');
+test('Godot 保留原文中的括号，独立传递局部字体、样式和动画', () => {
+  const text = '{春}[雨]到了';
+  const textSpans = [{ start: 3, end: 6, style: { color: '#ff0000', sizeScale: 1.5, bold: true as const, fontAssetId: 'font_a', speed: .5, loop: 'shake' as const, loopStrength: 2 } }];
+  const sample = project([{ text, textSpans, textPresentation: { speed: 'cps', cps: 10 } }, { text }]);
+  sample.assets.push({ id: 'font_a', name: '手写', kind: 'font', path: 'assets/fonts/hand.ttf' });
+  const [marked, plain] = godotLines(sample);
+  assert.equal(marked.text, text);
+  assert.equal(plain.text, text);
+  assert.equal(plain.textRuns, undefined);
+  assert.deepEqual(marked.textRuns?.map(run => [run.start, run.end, run.color, run.sizeScale, run.bold, run.fontAssetId]), [
+    [3, 6, '#ff0000', 1.5, true, 'font_a'],
+  ]);
+  assert.deepEqual(marked.revealTimes, [.1, .2, .3, .5, .7, .9, 1, 1.1]);
+  assert.deepEqual(marked.textMotion?.runs[0].loop, { kind: 'shake', strength: 2, speed: 1 });
 });
 
-test('instant lines drop waits and speed changes but keep the look of their words', () => {
-  const p = createProject();
-  const line = { text: '一二三', textPresentation: { speed: 'instant' as const }, textSpans: [{ start: 0, end: 1, style: { color: '#ff0000', speed: 3 } }], textPauses: [{ at: 1, seconds: 1 }] };
-  assert.equal(compiledDialogueText(p, line), '{color=#ff0000}一{/color}二三');
+test('瞬间显示保留局部字形，忽略停顿、变速和入场', () => {
+  const [dialogue] = godotLines(project([{ text: '一二三', textPresentation: { speed: 'instant' },
+    textSpans: [{ start: 0, end: 1, style: { color: '#ff0000', speed: 3, entrance: 'slam' } }], textPauses: [{ at: 1, seconds: 1 }] }]));
+  assert.deepEqual(dialogue.revealTimes, [0, 0, 0]);
+  assert.equal(dialogue.duration, 0);
+  assert.equal(dialogue.textMotion, undefined);
+  assert.equal(dialogue.textRuns?.[0].color, '#ff0000');
 });
 
 test('reveal timing matches the game glyph by glyph and duration stays exact', () => {
@@ -106,15 +121,14 @@ test('reveal timing matches the game glyph by glyph and duration stays exact', (
   // A conflicting pause preserves the original display budget for the words.
   const extended = textRevealPlan({ speed: 'duration', duration: .5 }, '一二', 35, { pauses: [{ at: 1, seconds: 2 }] });
   assert.deepEqual([extended.cps, extended.seconds, extended.pauseSeconds, extended.extended], [4, 2.5, 2, true]);
-  const look = textRuntimeLook(createProject(), { speed: 'duration', duration: 3 }, '一二三', { spans, pauses })!;
-  assert.ok(Math.abs((look.cps as number) - 4 / 2) < 1e-9);
+  const [dialogue] = godotLines(project([{ text: '一二三', textPresentation: { speed: 'duration', duration: 3 }, textSpans: spans, textPauses: pauses }]));
+  assert.deepEqual(dialogue.revealTimes, [.5, 1.5, 3]);
   // A pause at a line break is carried to the next visible character.
   assert.equal(textCharacterMarks('一\n二', { pauses: [{ at: 1, seconds: 1 }] }).characters[1].pause, 1);
   assert.equal(textCharacterMarks('一二', { pauses: [{ at: 2, seconds: 1 }] }).trailing, 1);
 });
 
-test('duration conflicts preserve readable words, explicit pauses and the compiled entrance cap', () => {
-  const p = createProject();
+test('停顿超过整句时长时，Godot 保留停顿、可读时长和入场上限', () => {
   for (const at of [0, 1, 2]) {
     const marks = { pauses: [{ at, seconds: 2 }] };
     const plain = textRevealPlan({ speed: 'duration', duration: 1 }, '一二', 35, marks);
@@ -125,10 +139,12 @@ test('duration conflicts preserve readable words, explicit pauses and the compil
     const animated = textRevealPlan(style, '一二', 35, marks);
     assert.equal(animated.seconds, 3);
     assert.equal(animated.entranceTime, .5);
-    assert.equal(textRuntimeLook(p, style, '一二', marks)!.cps, animated.cps);
-    const line = { text: '一二', textPresentation: style, textSpans: [{ start: 0, end: 1, style: { entranceTime: 9 } }], textPauses: marks.pauses };
-    assert.ok(compiledDialogueText(p, line).includes('{cps=0.5}{space=0}{/cps}'));
-    assert.ok(compiledDialogueText(p, line).includes('{vn_fx=0,0,1,1,0,0,0.5,0,0|-}'));
+    const [dialogue] = godotLines(project([{ text: '一二', textPresentation: style, textPauses: marks.pauses,
+      textSpans: [{ start: 0, end: 1, style: { entranceTime: 9 } }] }]));
+    assert.deepEqual(dialogue.revealTimes, animated.times);
+    assert.deepEqual(dialogue.textPauses, marks.pauses);
+    assert.equal(dialogue.duration, animated.seconds);
+    assert.equal(dialogue.textMotion?.runs[0].seconds, .5);
   }
   const boundary = textRevealPlan({ speed: 'duration', duration: 1 }, '一二', 35, { pauses: [{ at: 1, seconds: 1 }] });
   assert.deepEqual([boundary.cps, boundary.seconds, boundary.extended], [2, 2, true]);
@@ -153,7 +169,6 @@ test('local entrances end on their own last visible frame, including reverse and
 });
 
 test('empty paragraphs preserve only explicit pauses unless text is instant', () => {
-  const project = createProject();
   for (const text of ['', '\n\n']) {
     const marks = { pauses: [{ at: text.length, seconds: 2 }] };
     const style = { speed: 'duration', duration: 1, entrance: 'fade', entranceTime: .3 } as const;
@@ -162,8 +177,10 @@ test('empty paragraphs preserve only explicit pauses unless text is instant', ()
     assert.equal(plan.seconds, 2, 'no duration is allocated to nonexistent words');
     assert.equal(plan.pauseSeconds, 2);
     assert.equal(plan.extended, true);
-    assert.ok(plan.cps > 0, 'native text must keep its explicit pause active');
-    assert.equal(textRuntimeLook(project, style, text, marks)!.cps, plan.cps);
+    assert.ok(plan.cps > 0);
+    const [dialogue] = godotLines(project([{ text, textPresentation: style, textPauses: marks.pauses }]));
+    assert.equal(dialogue.duration, plan.seconds);
+    assert.deepEqual(dialogue.revealTimes, []);
     assert.equal(textRevealPlan({ speed: 'duration', duration: 3 }, text, 35, marks).seconds, 2);
     assert.equal(textRevealPlan({ speed: 'cps', cps: 5 }, text, 35, marks).seconds, 2);
     assert.equal(textRevealPlan(undefined, text, 35, marks).seconds, 2);
@@ -269,15 +286,15 @@ test('panel edits rewrite the dialogue row and keep its speaker and other lines'
   assert.deepEqual(passageLines(again.project).map(line => [line.text, line.textSpans, line.textPauses]), passageLines(after).map(line => [line.text, line.textSpans, line.textPauses]));
 });
 
-test('compiled projects carry marks and warn about a missing span font', () => {
-  const p = project([{ textSpans: [{ start: 1, end: 3, style: { loop: 'wave', fontAssetId: 'gone' } }], textPauses: [{ at: 3, seconds: 1 }] }]);
-  const built = compileProject(p);
-  assert.deepEqual(built.diagnostics.filter(d => d.severity === 'error'), []);
-  const story = built.files['game/story.rpy'];
-  assert.ok(story.includes('{vn_fx=-|wave@5@2}不想{/vn_fx}{cps=1}{space=0}{/cps}死'));
-  assert.equal(story.split('{vn_fx=').length - 1, 2);
-  assert.ok(Object.values(built.files).join('\n').includes('config.custom_text_tags["vn_fx"]'));
-  assert.ok(validateProject(p).some(d => d.severity === 'warning' && d.lineId === 'line_0' && d.message.includes('字体')));
+test('局部字体丢失时编辑器给出警告，Godot 定位到对应台词和素材', () => {
+  const sample = project([{ textSpans: [{ start: 1, end: 3, style: { loop: 'wave', fontAssetId: 'gone' } }], textPauses: [{ at: 3, seconds: 1 }] }]);
+  assert.ok(validateProject(sample).some(issue => issue.severity === 'warning' && issue.lineId === 'line_0' && issue.message.includes('字体')));
+  const { diagnostics } = compileGodotStory(sample, {}, 'missing-font');
+  assert.ok(diagnostics.some(issue => issue.severity === 'error' && issue.lineId === 'line_0' && issue.assetId === 'gone'));
+  sample.assets.push({ id: 'gone', kind: 'font', name: '补回字体', path: 'assets/restored.otf' });
+  const [dialogue] = godotLines(sample);
+  assert.deepEqual(dialogue.textPauses, [{ at: 3, seconds: 1 }]);
+  assert.deepEqual(dialogue.textMotion?.runs[0].loop, { kind: 'wave', strength: 5, speed: 2 });
 });
 
 test('part-line entrances replace the line entrance and keep the timing exact', () => {
@@ -296,26 +313,30 @@ test('part-line entrances replace the line entrance and keep the timing exact', 
   const timed = textRevealPlan({ speed: 'duration', duration: 2 }, '一二三', 35, { spans: [{ start: 2, end: 3, style: { entrance: 'fade', entranceTime: .4 } }] });
   assert.ok(Math.abs(timed.times[2] + timed.entranceTimes[2] - 2) < 1e-9);
   assert.equal(textRevealPlan({ speed: 'duration', duration: 1 }, '一', 35, { spans: [{ start: 0, end: 1, style: { entrance: 'fade', entranceTime: 9 } }] }).entranceTimes[0], .5);
-  const p = createProject();
-  assert.equal(renpyMarkedText(p, '一二三', line, defaults), '一{vn_fx=0,0,2.5,2.5,0,0,0.5,0,0|-}二{/vn_fx}{vn_fx=none|-}三{/vn_fx}');
-  assert.equal(renpyMarkedText(p, '一', { spans: [{ start: 0, end: 1, style: { entrance: 'drop', loop: 'none' } }] }, defaults), '{vn_fx=0,-36,1,1,0,0,0.3,1,0|none}一{/vn_fx}');
-  // Colour-only parts follow the line's effects without a tag; instant lines drop entrances.
-  assert.equal(renpyMarkedText(p, '一', { spans: [{ start: 0, end: 1, style: { color: '#ff0000' } }] }, defaults), '{color=#ff0000}一{/color}');
-  assert.equal(compiledDialogueText(p, { text: '一', textPresentation: { speed: 'instant' }, textSpans: [{ start: 0, end: 1, style: { entrance: 'slam' } }] }), '一');
+  const [dialogue] = godotLines(project([{ text: '一二三', textPresentation: style, textSpans: line.spans }]));
+  assert.deepEqual(dialogue.textMotion?.runs.map(run => [run.start, run.end, run.entrance?.scale, run.seconds]), [
+    [0, 1, 1, .2], [1, 2, 2.5, .5],
+  ]);
+  assert.equal(dialogue.duration, plan.seconds);
 });
 
 test('a time-only span override reaches the game with the inherited full entrance and duration cap', () => {
-  const p = createProject();
   const line: StoryLine = { id: 'timed_part', text: '一二三', actions: [], textPresentation: { speed: 'cps', cps: 10, entrance: 'drop', entranceTime: .2, entranceAnimation: { x: 12, order: 'reverse' } }, textSpans: [{ start: 1, end: 2, style: { entranceTime: .8 } }] };
   const plan = textRevealPlan(line.textPresentation, line.text, 35, { spans: line.textSpans });
   assert.deepEqual(plan.entranceTimes, [.2, .8, .2]);
-  assert.ok(compiledDialogueText(p, line).includes('{vn_fx=12,-36,1,1,0,0,0.8,1,1|-}二{/vn_fx}'));
+  const [dialogue] = godotLines(project([line]));
+  const local = dialogue.textMotion!.runs[1];
+  assert.deepEqual(local.entrance, plan.animations[1]);
+  assert.deepEqual([local.start, local.end, local.seconds], [1, 2, .8]);
   line.textPresentation = { ...line.textPresentation, speed: 'duration', duration: .6 };
-  assert.ok(compiledDialogueText(p, line).includes('{vn_fx=12,-36,1,1,0,0,0.3,1,1|-}'));
-  const source = projectToText(project([line]));
-  assert.deepEqual(passageLines(applyTextScript(p, source).project)[0].textSpans, line.textSpans);
+  const sample = project([line]);
+  const [timed] = godotLines(sample);
+  assert.equal(timed.textMotion?.runs[1].seconds, .3);
+  assert.deepEqual(timed.textMotion?.runs[1].entrance, local.entrance);
+  const source = projectToText(sample);
+  assert.deepEqual(passageLines(applyTextScript(sample, source).project)[0].textSpans, line.textSpans);
   line.textPresentation = { speed: 'instant' };
-  assert.equal(compiledDialogueText(p, line), line.text);
+  assert.equal(godotLines(project([line]))[0].textMotion, undefined);
 });
 
 test('text mode reads and writes part-line entrances', () => {
@@ -331,17 +352,21 @@ test('text mode reads and writes part-line entrances', () => {
 test('typing sound skips punctuation, follows pauses and speed changes, and stays silent when told', () => {
   assert.deepEqual(typeSoundIndexes('一，二 三。四', 1), [0, 2, 4, 6]);
   assert.deepEqual(typeSoundIndexes('一二，三四五', 2), [0, 3, 5]);
-  const p = createProject();
-  p.assets.push({ id: 'blip', name: '打字', kind: 'audio', path: 'assets\\音效\\blip.ogg' });
   const marks = { spans: [{ start: 1, end: 2, style: { speed: .5 } }], pauses: [{ at: 2, seconds: 1 }] };
-  const look = textRuntimeLook(p, { typeSoundId: 'blip', typeSoundEvery: 1, typeSoundVolume: .5 }, '一二三', marks)!;
-  assert.deepEqual(look.typeSound, { path: 'assets/音效/blip.ogg', volume: .5, marks: [[0, 1], [0, 3], [1, 4]] });
+  const sound = { typeSoundId: 'blip', typeSoundEvery: 1, typeSoundVolume: .5 };
+  const sample = project([
+    { text: '一二三', textPresentation: { ...sound, speed: 'cps', cps: 10 }, textSpans: marks.spans, textPauses: marks.pauses },
+    { textPresentation: { ...sound, typeSoundVolume: 0 } },
+    { textPresentation: { ...sound, speed: 'instant' } },
+  ]);
+  sample.assets.push({ id: 'blip', name: '打字', kind: 'audio', path: 'assets/音效/blip.ogg' });
+  const [dialogue, muted, instant] = godotLines(sample);
   const plan = textRevealPlan({ speed: 'cps', cps: 10 }, '一二三', 35, marks);
   assert.deepEqual(typeSoundTimes({ typeSoundId: 'blip', typeSoundEvery: 1 }, '一二三', plan), plan.times);
   assert.deepEqual(typeSoundTimes({ typeSoundId: 'blip', typeSoundVolume: 0 }, '一二三', plan), []);
-  assert.equal(textRuntimeLook(p, { typeSoundId: 'blip', typeSoundVolume: 0 }, '一二')!.typeSound, undefined);
-  assert.equal(textRuntimeLook(p, { typeSoundId: 'blip', speed: 'instant' }, '一二')!.typeSound, undefined);
-  assert.equal(textRuntimeLook(p, { typeSoundId: 'gone' }, '一二')!.typeSound, undefined);
+  assert.deepEqual(dialogue.typeSound, { assetId: 'blip', volume: .5, times: [.1, .3, 1.4] });
+  assert.equal(muted.typeSound, undefined);
+  assert.equal(instant.typeSound, undefined);
   const missing = project([{ textPresentation: { typeSoundId: 'gone' } }]);
   assert.ok(validateProject(missing).some(d => d.severity === 'warning' && d.message.includes('打字音')));
   // The sound survives text mode.
@@ -365,7 +390,8 @@ test('the animator adjusts named effects, orders characters and plans exits', ()
   // Changing to another effect drops adjustments made to the earlier one.
   assert.equal(mergeTextStyles(style, { entrance: 'fade' }).entranceAnimation, undefined);
   assert.deepEqual(mergeTextStyles(style, { entranceAnimation: { y: 5 } }).entranceAnimation, { rotation: 90, x: 40, order: 'reverse', easing: 'easeOut', y: 5 });
-  assert.equal(animationSpec(fullAnimation(entranceAnimations, 'flip', { rotation: 180 }), .25), '0,0,-1,1,3.1416,0,0.25,0,0');
+  const flipped = fullAnimation(entranceAnimations, 'flip', { rotation: 180 });
+  assert.deepEqual([flipped.flip, flipped.rotation], [true, 180]);
   for (const easing of textEasings) { assert.ok(Math.abs(applyEasing(easing, 0)) < 1e-9, easing); assert.ok(Math.abs(applyEasing(easing, 1) - 1) < 1e-9, easing); }
   assert.deepEqual([orderPosition('center', .5, 0), orderPosition('edges', .5, 0), orderPosition('reverse', .25, 0)], [0, 1, .75]);
   const leaving = textExitPlan({ exit: 'rise', exitTotal: 1, exitTime: .4, exitAnimation: { order: 'reverse' } }, '一二\n三')!;
@@ -376,12 +402,10 @@ test('the animator adjusts named effects, orders characters and plans exits', ()
   assert.equal(textExitPlan({ exit: 'none' }, '一'), undefined);
   assert.equal(textExitPlan({ exit: 'fade' }, ''), undefined);
   assert.ok(textExitPlan({ exit: 'fade', exitTotal: .1 }, '一')!.time <= .1);
-  const p = createProject();
-  const look = textRuntimeLook(p, { exit: 'fade', entrance: 'fade' }, '一二')!;
-  assert.deepEqual(look.exit, { anim: '0,0,1,1,0,0,0.25,0,0', total: .4, count: 2 });
-  assert.deepEqual(look.reveal, [0, 2]);
-  const compiled = compileProject(project([{ textPresentation: { exit: 'fade' } }, {}])).files['game/story.rpy'];
-  assert.equal(compiled.match(/vn_text_play_exit\(\)/g)?.length, 1);
+  const [animated, plain] = godotLines(project([{ text: '一二', textPresentation: { exit: 'fade', entrance: 'fade' } }, {}]));
+  const exit = animated.textMotion!.exit!;
+  assert.deepEqual([exit.total, exit.seconds, exit.starts.length, exit.animation.opacity], [.4, .25, 2, 0]);
+  assert.equal(plain.textMotion, undefined);
 });
 
 test('text mode keeps every animator setting; text animation uses media commands while multiple keyframes stay complex', () => {

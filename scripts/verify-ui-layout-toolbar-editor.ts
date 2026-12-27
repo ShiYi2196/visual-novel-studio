@@ -1,5 +1,3 @@
-import { openUiPageSettings } from './lib/ui-design-controls';
-import { resetUiPanelLayout } from './lib/ui-design-controls';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -8,13 +6,17 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
-import { createProject, projectSchema, uiComponentLimit, type UiComponent } from '../src/core/model';
+import { createProject, uiComponentLimit, type UiComponent } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
+import { templatePage } from '../src/core/ui-object-authoring';
 import { resolveUiLayout } from '../src/core/ui-layout';
-import { saveProject } from '../src/desktop/project-store';
+import { insertUiAuthoringObject } from '../src/core/ui-object-recipes';
+import { parseProject, saveProject } from '../src/desktop/project-store';
+import { readSavedProjectSource } from './lib/saved-project-data';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
-import { openUiPageOptions, openUiPageUsage, selectUiDesignScheme, setUiCanvasPreview } from './lib/ui-design-controls';
+import { expectWorkbenchSaved, openUiPageOptions, openUiPageSettings, openUiPageUsage, resetUiPanelLayout, saveWorkbenchProject,
+  selectUiDesignScheme, setUiCanvasPreview, workbenchSaveState } from './lib/ui-design-controls';
 
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Use only the isolated development editor.');
 const builtRenderer = process.env.VNS_VERIFY_BUILT_RENDERER === '1';
@@ -23,23 +25,48 @@ const projectFile = path.join(output, 'project/project.vns.json');
 const sourceFile = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? '../我的视觉小说1/project.vns.json');
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const project = createProject('界面布局工具验收'); project.width = 1280; project.height = 720;
-const component = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({ id, page: 'main', kind: 'button', name: id, text: id, x: .12, y: .16, width: .14, height: .12, style: { background: '#45676c', textColor: '#f1f2e9', fontSize: 30 }, ...patch });
 project.ui.pages = { main: { layout: 'custom' } };
 project.assets.push({ id: 'layout_skin', name: '透明边缘按钮', kind: 'image', path: 'assets/button.png', width: 240, height: 100 });
-project.ui.components = [
-  component('a', { name: '继续游戏', text: '继续游戏', skin: { idle: 'layout_skin' } }),
-  component('b', { name: '读取存档', text: '读取存档', x: .47, y: .44, width: .2, height: .1, skin: { idle: 'layout_skin' }, style: { fontSize: 28, borderWidth: 3, borderColor: '#dfa968' } }),
-  component('c', { name: '设置', text: '设置', x: .78, y: .29, width: .1, height: .14 }),
-  component('save_only', { page: 'save', saveMode: 'save' }), component('load_only', { page: 'save', saveMode: 'load' }),
-];
 const hook = createBlueprintGraph('function', '已有显示事件'); project.blueprints.push(hook);
 project.ui.customPages = [
-  { id: 'layout_custom', name: '已有说明页面', modal: true, background: '#17262d', onShowBlueprintId: hook.id, components: [component('custom_control', { page: 'custom' })] },
-  { id: 'layout_nested', name: '父子控件', modal: true, components: [component('parent', { page: 'custom', kind: 'panel', width: .5, height: .6, layout: { version: 1, rotation: 18, scaleX: 1.1, paddingLeft: 12 } }), component('child', { page: 'custom', parentId: 'parent', x: .2, y: .2, width: .4, height: .2 }), component('peer', { page: 'custom', x: .75, y: .6 })] },
-  { id: 'layout_restricted', name: '编辑保护', modal: true, components: [component('unlocked', { page: 'custom' }), component('locked', { page: 'custom', x: .4, editor: { locked: true } }), component('hidden', { page: 'custom', y: .5, editor: { hidden: true } }), component('future', { page: 'custom', x: .65, layout: { version: 7, futureOption: 'preserve' } }), component('flow', { page: 'custom', kind: 'panel', y: .7, width: .5, height: .2, layout: { version: 1, flow: 'horizontal' } }), component('flow_child', { page: 'custom', parentId: 'flow', x: 0, y: 0, width: .3, height: .8 })] },
-  { id: 'layout_snap', name: '智能吸附', modal: true, components: [component('snap_move', { page: 'custom', name: '拖动我', text: '拖动我', x: .125, y: .2, width: .125, height: .1 }), component('snap_peer', { page: 'custom', name: '另一控件', text: '另一控件', x: .35, y: .5, width: .1, height: .1 }), component('snap_target', { page: 'custom', name: '固定参照', text: '固定参照', x: .625, y: .62, width: .18, height: .1, editor: { locked: true } })] },
+  { id: 'layout_custom', name: '已有说明页面', modal: true, background: '#17262d', onShowBlueprintId: hook.id, components: [] },
+  { id: 'layout_nested', name: '父子控件', modal: true, components: [] },
+  { id: 'layout_restricted', name: '编辑保护', modal: true, components: [] },
+  { id: 'layout_snap', name: '智能吸附', modal: true, components: [] },
 ];
-project.ui.instances = [{ id: 'limited_scheme', name: '仅剩一个覆盖名额', components: Array.from({ length: uiComponentLimit - 1 }, (_, i) => component('filler_' + i, { page: 'staff' })) }];
+function addObject(pageId: string, id: string, { kind = 'button', name = id, ...patch }: Partial<UiComponent> = {}) {
+  const owner = insertUiAuthoringObject(project, pageId, kind, {
+    name, text: kind === 'button' ? name : '', action: undefined, x: .12, y: .16, width: .14, height: .12, ...patch,
+    style: { background: '#45676c', textColor: '#f1f2e9', fontSize: 30, ...patch.style },
+  });
+  for (const member of templatePage(project, pageId)!.local) {
+    if (member.objectId !== owner.id) continue;
+    member.id = `${id}_${member.kind.toLowerCase()}`;
+    member.objectId = id;
+  }
+  owner.id = id;
+}
+addObject('ui:main', 'a', { name: '继续游戏', assetId: 'layout_skin' });
+addObject('ui:main', 'b', { name: '读取存档', x: .47, y: .44, width: .2, height: .1, assetId: 'layout_skin', style: { fontSize: 28, borderWidth: 3, borderColor: '#dfa968' } });
+addObject('ui:main', 'c', { name: '设置', x: .78, y: .29, width: .1, height: .14 });
+addObject('ui:save', 'save_only', { saveMode: 'save' });
+addObject('ui:save', 'load_only', { saveMode: 'load' });
+addObject('layout_custom', 'custom_control');
+addObject('layout_nested', 'parent', { kind: 'image', imageMode: 'color', width: .5, height: .6, layout: { version: 1, rotation: 18, scaleX: 1.1, paddingLeft: 12 } });
+addObject('layout_nested', 'child', { parentId: 'parent', x: .2, y: .2, width: .4, height: .2 });
+addObject('layout_nested', 'peer', { x: .75, y: .6 });
+addObject('layout_restricted', 'unlocked');
+addObject('layout_restricted', 'locked', { x: .4, editor: { locked: true } });
+addObject('layout_restricted', 'hidden', { y: .5, editor: { hidden: true } });
+addObject('layout_restricted', 'future', { x: .65, layout: { version: 7, futureOption: 'preserve' } });
+addObject('layout_restricted', 'flow', { kind: 'image', imageMode: 'color', y: .7, width: .5, height: .2, layout: { version: 1, flow: 'horizontal' } });
+addObject('layout_restricted', 'flow_child', { parentId: 'flow', x: 0, y: 0, width: .3, height: .8 });
+addObject('layout_snap', 'snap_move', { name: '拖动我', x: .125, y: .2, width: .125, height: .1 });
+addObject('layout_snap', 'snap_peer', { name: '另一控件', x: .35, y: .5, width: .1, height: .1 });
+addObject('layout_snap', 'snap_target', { name: '固定参照', x: .625, y: .62, width: .18, height: .1, editor: { locked: true } });
+project.ui.instances = [{ id: 'limited_scheme', name: '仅剩一个覆盖名额', components: Array.from({ length: uiComponentLimit - 1 }, (_, index): UiComponent => ({
+  id: `filler_${index}`, page: 'staff', kind: 'panel', objectRoot: true, text: '', x: 0, y: 0, width: .14, height: .12,
+})) }];
 const checks: string[] = [], errors: string[] = [];
 const processes: { pid?: number; exited: boolean }[] = [];
 const interactionSessions: unknown[] = [], dragAttempts: unknown[] = [];
@@ -51,26 +78,32 @@ let page!: Page;
 const button = (name: string) => page!.getByRole('button', { name, exact: true });
 const row = (id: string) => page!.locator('[data-hierarchy-id="' + id + '"]');
 const object = (id: string) => page!.locator('.ui-canvas [data-component-id="' + id + '"]');
+const imageMember = (id: string) => object(`${id}_image`);
+async function clickObject(id: string, modifier?: 'Control') {
+  const bounds = await object(id).boundingBox();
+  assert.ok(bounds && bounds.width && bounds.height, `画布上缺少对象 ${id}`);
+  if (modifier) await page.keyboard.down(modifier);
+  try { await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); }
+  finally { if (modifier) await page.keyboard.up(modifier); }
+}
 const toolbar = () => page!.getByLabel('控件布局工具栏', { exact: true });
 const selection = () => page!.locator('[data-ui-selection-count]');
-const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+const read = async () => parseProject((await readSavedProjectSource(projectFile)).value).project;
 const save = async () => {
-  if (await button('保存界面').isEnabled()) await button('保存界面').click();
-  await expect(page!.locator('.ui-save-status')).toHaveText('已保存');
-  await expect(page!.locator('.ui-save-status')).toHaveAttribute('data-dirty', 'false');
-  await expect(button('保存界面')).toBeDisabled();
+  if (await workbenchSaveState(page).getAttribute('data-unsaved') === 'true') await saveWorkbenchProject(page);
+  else await expectWorkbenchSaved(page);
   return read();
 };
 const near = (a: number, b: number, tolerance = 1e-5) => assert.ok(Math.abs(a - b) < tolerance, `${a} != ${b}`);
 const record = (value: string) => { checks.push(value); console.log('PASS ' + checks.length + ': ' + value); };
 const openPage = async (id: string) => { await page!.getByLabel('设计页面', { exact: true }).selectOption(id); await expect(toolbar()).toBeVisible(); };
 const selectThree = async () => {
-  await row('a').click(); await object('b').click({ modifiers: ['Control'] }); await row('c').click({ modifiers: ['Shift'] });
+  await row('a').click(); await clickObject('b', 'Control'); await row('c').click({ modifiers: ['Shift'] });
   await expect(selection()).toHaveAttribute('data-ui-selection-count', '3');
   await expect.poll(() => page.evaluate(() => getSelection()?.toString() ?? '')).toBe('');
 };
 async function launch() {
-  app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl: server ? 'http://127.0.0.1:' + (server.httpServer!.address() as { port: number }).port : undefined, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl: server ? 'http://127.0.0.1:' + (server.httpServer!.address() as { port: number }).port : undefined });
   page = await app.firstWindow(); page.setDefaultTimeout(18000); page.on('pageerror', error => errors.push(error.message));
   // Occluded Windows fixtures must still paint frames for stable geometry and screenshots.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false));
@@ -162,10 +195,11 @@ async function undoRedoSave(before: Awaited<ReturnType<typeof designState>>, bas
   return saved;
 }
 async function expectMove(before: Awaited<ReturnType<typeof designState>>, ids: string[], delta: { x: number; y: number }) {
+  const members = project.ui.components.filter(item => item.objectId && ids.includes(item.objectId));
   // Native input dispatch may return before React has painted the new geometry.
   await expect(async () => {
     const after = await designState();
-    for (const id of ids) {
+    for (const id of [...ids, ...members.map(member => member.id)]) {
       const previous = before.find(item => item.id === id)!.values, next = after.find(item => item.id === id)!.values;
       near(next[4] - previous[4], delta.x, 1.1); near(next[5] - previous[5], delta.y, 1.1);
       near(next[6], previous[6], .1); near(next[7], previous[7], .1);
@@ -211,18 +245,24 @@ try {
   await expect(toolbar().getByRole('spinbutton', { name: '微调步长', exact: true })).toHaveValue('1');
   await expect(button('智能吸附')).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('.ui-snap-guides')).toHaveCount(0);
   await expect(button('左对齐')).toBeDisabled(); await expect(button('水平等距')).toBeDisabled();
-  await expect(object('a')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  for (const id of ['a', 'b']) await expect(imageMember(id).locator('svg.ui-image-surface')).toHaveAttribute('data-ui-image-source', 'layout_skin');
+  await expect(imageMember('a')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(object('a_button')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(object('a')).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
-  const border = await object('b').evaluate(element => ({ color: getComputedStyle(element, '::after').borderTopColor, width: parseFloat(getComputedStyle(element, '::after').borderTopWidth) }));
+  const border = await imageMember('b').evaluate(element => ({ color: getComputedStyle(element, '::after').borderTopColor, width: parseFloat(getComputedStyle(element, '::after').borderTopWidth) }));
   expect(border.color).toBe('rgb(223, 169, 104)'); expect(border.width).toBeGreaterThan(0);
-  await expect(object('c')).toHaveCSS('background-color', 'rgb(69, 103, 108)');
-  await setUiCanvasPreview(page, '按钮预览状态', 'pressed'); await expect(object('a')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(imageMember('c')).toHaveCSS('background-color', 'rgb(69, 103, 108)');
+  await setUiCanvasPreview(page, '按钮预览状态', 'pressed');
+  await expect(imageMember('a')).toHaveAttribute('data-preview-state', 'pressed');
+  await expect(imageMember('a')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(object('a_button')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await setUiCanvasPreview(page, '按钮预览状态', 'idle');
-  assert.equal(await fs.readFile(projectFile, 'utf8'), originalBytes); await expect(button('保存界面')).toBeDisabled();
+  assert.equal(await fs.readFile(projectFile, 'utf8'), originalBytes); await expectWorkbenchSaved(page);
   record('底部只有布局工具，顶部仍为一行；1024/1280/1920 不溢出。图片按钮透明边缘不再垫底色，真实边框与普通按钮底色保留。');
 
   phase = 'single alignment and no-op history'; await size(1280);
-  await object('a').click(); await expect(selection()).toHaveAttribute('data-ui-selection-count', '1');
+  await clickObject('a'); await expect(selection()).toHaveAttribute('data-ui-selection-count', '1');
+  await expect(object('a')).toHaveClass(/selected/);
   await expect(page.getByLabel('对齐参照')).toHaveCount(0); await expect(toolbar()).toHaveAttribute('data-align-target', 'canvas'); await expect(page.locator('.ui-align-reference')).toContainText('整个游戏画面'); await expect(page.locator('.ui-resize-handle')).toHaveCount(8);
   const singleBefore = await designState(); await button('水平居中').click();
   await expect(toolbar().getByRole('status')).toHaveText('水平居中');
@@ -278,7 +318,7 @@ try {
   await row('a').click();
   const search = page.getByLabel('搜索对象或组件', { exact: true }); await search.fill('继续'); await search.press('Control+a'); await search.pressSequentially('x'); await search.press('Control+z');
   await expect(search).toHaveValue('继续'); await expect.poll(designState).toEqual(inspectorBefore); await search.fill('');
-  await expect(button('保存界面')).toBeDisabled(); assert.deepEqual((await read()).ui.components, original.ui.components);
+  await expectWorkbenchSaved(page); assert.deepEqual((await read()).ui.components, original.ui.components);
   record('右侧位置、大小、旋转、缩放、锚点在输入框仍聚焦时可 Ctrl+Z 撤销，Ctrl+Y/Shift+Ctrl+Z 重做；不同字段分步撤回，标签拖动也可撤销，搜索文字保留原生撤销。');
 
   phase = 'multiselect align distribute undo'; await selectThree();
@@ -301,6 +341,7 @@ try {
   const dragBefore = await designState(), box = (await object('a').boundingBox())!, scale = (await page.locator('.ui-canvas').boundingBox())!.width / project.width;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 40 * scale, box.y + box.height / 2 + 24 * scale, { steps: 10 }); await page.mouse.up();
+  await expectMove(dragBefore, ['a', 'b', 'c'], { x: 40, y: 24 });
   saved = await undoRedoSave(dragBefore, original); for (const id of ['a', 'b', 'c']) { const before = original.ui.components.find(c => c.id === id)!, after = saved.ui.components.find(c => c.id === id)!; near(after.x - before.x, 40 / project.width); near(after.y - before.y, 24 / project.height); }
   await selectThree(); const nudgeBefore = await designState();
   await page.getByLabel('微调步长').fill('7.5'); await button('向右微调').click(); await expectMove(nudgeBefore, ['a', 'b', 'c'], { x: 7.5, y: 0 });
@@ -315,9 +356,15 @@ try {
   await expect(selection()).toHaveAttribute('data-ui-selection-count', '3'); await expect(page.getByLabel('微调步长')).toHaveValue('10');
   await undoTo(nudgeBefore); await page.getByLabel('界面设计画布', { exact: true }).focus(); await page.keyboard.press('Shift+ArrowDown'); await expectMove(nudgeBefore, ['a', 'b', 'c'], { x: 0, y: 10 });
   await undoTo(nudgeBefore); await page.getByLabel('界面设计画布', { exact: true }).focus(); await page.keyboard.press('Control+c'); await page.keyboard.press('Control+v');
+  const mainParts = page.locator('.ui-canvas [data-component-id]');
+  const originalCount = original.ui.components.filter(item => item.page === 'main').length;
   await expect(page.locator('.ui-hierarchy-row')).toHaveCount(6); await expect(selection()).toHaveAttribute('data-ui-selection-count', '3');
-  await page.keyboard.press('Delete'); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(3); await button('撤销').click(); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(6); await button('撤销').click(); saved = await save(); assert.deepEqual(saved.ui.components, original.ui.components);
-  await button('智能吸附').click(); await expect(button('保存界面')).toBeDisabled();
+  await expect(mainParts).toHaveCount(originalCount * 2);
+  await page.keyboard.press('Delete'); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(3); await expect(mainParts).toHaveCount(originalCount);
+  await button('撤销').click(); await expect(page.locator('.ui-hierarchy-row')).toHaveCount(6); await expect(mainParts).toHaveCount(originalCount * 2);
+  await button('撤销').click(); await expect(mainParts).toHaveCount(originalCount);
+  saved = await save(); assert.deepEqual(saved.ui.components, original.ui.components);
+  await button('智能吸附').click(); await expectWorkbenchSaved(page);
   record('微调步长可直接输入整数或小数，空值/非正数回退且不修改工程；多选拖动、微调、键盘、复制/粘贴/删除按整组执行并可撤销。');
 
   phase = 'smart snap zoom and Alt override'; await openPage('layout_snap'); await size(1920, 1080);
@@ -359,11 +406,14 @@ try {
         const records = (window as unknown as { layoutInteractions: { type: string; stage: string; pointer?: { id: number } }[] }).layoutInteractions;
         return [...records].reverse().find(record => record.type === 'pointerdown' && record.stage === 'capture')?.pointer?.id;
       });
-      assert.equal(typeof pointerId, 'number');
-      await page.locator('.ui-canvas [data-component-id="snap_move"]').dispatchEvent('pointercancel', { pointerId, isPrimary: true });
+      assert.ok(typeof pointerId === 'number');
+      const captured = await page.locator('.ui-canvas [data-component-id]').evaluateAll((elements, id) =>
+        elements.find(element => element.hasPointerCapture(id))?.getAttribute('data-component-id'), pointerId);
+      assert.ok(captured && snapOriginal.some(item => item.id === captured && (item.objectId ?? item.id) === 'snap_move'), '拖动对象或其组件应持有指针捕获');
+      await object(captured).dispatchEvent('pointercancel', { pointerId, isPrimary: true });
     }
     else await openPage('layout_custom');
-    await page.mouse.up(); await expect(guides()).toHaveCount(0); await expect(button('保存界面')).toBeDisabled();
+    await page.mouse.up(); await expect(guides()).toHaveCount(0); await expectWorkbenchSaved(page);
     if (cancel === 'page') { await openPage('layout_snap'); await row('snap_move').click(); }
   }
   await button('智能吸附').click(); await expect(button('智能吸附')).toHaveAttribute('aria-pressed', 'false');
@@ -372,7 +422,7 @@ try {
   await button('智能吸附').click(); await page.getByLabel('画面缩放比例', { exact: true }).selectOption('50'); await row('snap_move').click(); const altBefore = await designState();
   await beginDrag('snap_move', { x: 392, y: 40 }); await page.keyboard.down('Alt'); await page.mouse.up(); await page.keyboard.up('Alt'); saved = await undoRedoSave(altBefore, original, 'layout_snap');
   near(saved.ui.customPages.find(p => p.id === 'layout_snap')!.components.find(c => c.id === 'snap_move')!.x, (160 + 392) / project.width);
-  await button('智能吸附').click(); await expect(button('保存界面')).toBeDisabled(); await size(1280);
+  await button('智能吸附').click(); await expectWorkbenchSaved(page); await size(1280);
   record('智能吸附可关闭，或按住 Alt 松手自由放置；Escape、失焦、取消指针和切换页面均取消拖动并清除参考线，不产生修改。吸附开关不写入工程。');
 
   phase = 'nested geometry and protections'; await openPage('layout_nested');
@@ -380,39 +430,73 @@ try {
   const nestedBefore = original.ui.customPages.find(p => p.id === 'layout_nested')!.components, nestedAfter = saved.ui.customPages.find(p => p.id === 'layout_nested')!.components;
   assert.deepEqual(nestedAfter.find(c => c.id === 'child'), nestedBefore.find(c => c.id === 'child'));
   const beforeGeometry = resolveUiLayout(nestedBefore, project), afterGeometry = resolveUiLayout(nestedAfter, project);
-  for (const id of ['parent', 'child']) near(afterGeometry.get(id)!.bounds.x - beforeGeometry.get(id)!.bounds.x, 1);
+  for (const item of nestedBefore.filter(item => ['parent', 'child'].includes(item.objectId ?? item.id))) {
+    near(afterGeometry.get(item.id)!.bounds.x - beforeGeometry.get(item.id)!.bounds.x, 1);
+  }
   await row('child').click(); const childBefore = await designState(); await button('水平居中').click(); saved = await undoRedoSave(childBefore, original, 'layout_nested');
   const centered = resolveUiLayout(saved.ui.customPages.find(p => p.id === 'layout_nested')!.components, project).get('child')!.bounds; near(centered.x + centered.width / 2, project.width / 2);
   await openPage('layout_restricted');
   for (const [id, reason] of [['locked', '锁定'], ['hidden', '隐藏'], ['future', '布局版本'], ['flow_child', '自动排列']] as const) {
-    await row('unlocked').click(); await row(id).click({ modifiers: ['Control'] }); await expect(button('左对齐')).toBeDisabled(); if (id !== 'flow_child') await expect(button('向右微调')).toBeDisabled(); else await expect(button('向右微调')).toBeEnabled(); await expect(toolbar()).toContainText(reason); await expect(button('保存界面')).toBeDisabled();
+    await row('unlocked').click(); await row(id).click({ modifiers: ['Control'] }); await expect(button('左对齐')).toBeDisabled(); if (id !== 'flow_child') await expect(button('向右微调')).toBeDisabled(); else await expect(button('向右微调')).toBeEnabled(); await expect(toolbar()).toContainText(reason); await expectWorkbenchSaved(page);
   }
-  await row('unlocked').click(); await row('locked').click({ modifiers: ['Control'] }); await row('locked').press('Delete'); await expect(row('locked')).toBeVisible(); await expect(row('unlocked')).toBeVisible(); await expect(button('保存界面')).toBeDisabled();
+  await row('unlocked').click(); await row('locked').click({ modifiers: ['Control'] }); await row('locked').press('Delete'); await expect(row('locked')).toBeVisible(); await expect(row('unlocked')).toBeVisible(); await expectWorkbenchSaved(page);
   if (await button('知道了').count()) await button('知道了').click();
   record('旋转父容器中的子控件仍精确居中；父子同选不重复偏移。锁定、隐藏、未知版本与自动排列控件均有明确禁用说明且不被部分修改。');
 
   phase = 'scheme capacity and scope reset'; await openPage('main'); await selectUiDesignScheme(page, 'limited_scheme'); await save(); await selectThree();
-  await expect(button('向右微调')).toBeDisabled(); await expect(toolbar()).toContainText('未修改任何控件'); await page.getByLabel('界面设计画布', { exact: true }).focus(); await page.keyboard.press('ArrowRight'); await expect(button('保存界面')).toBeDisabled();
+  await expect(button('向右微调')).toBeDisabled(); await expect(toolbar()).toContainText('未修改任何控件'); await page.getByLabel('界面设计画布', { exact: true }).focus(); await page.keyboard.press('ArrowRight'); await expectWorkbenchSaved(page);
   saved = await read(); assert.deepEqual(saved.ui.instances, original.ui.instances); assert.deepEqual(saved.ui.components, original.ui.components);
   await selectUiDesignScheme(page, ''); await expect(selection()).toHaveAttribute('data-ui-selection-count', '0'); await save();
-  await selectThree(); await openPage('save'); await expect(selection()).toHaveAttribute('data-ui-selection-count', '0'); await row('save_only').click(); await setUiCanvasPreview(page, '存读档预览页面', 'load'); await expect(selection()).toHaveAttribute('data-ui-selection-count', '0'); await expect(row('load_only')).toBeVisible(); await expect(row('save_only')).toHaveCount(0); await expect(button('保存界面')).toBeDisabled();
+  await selectThree(); await openPage('save'); await expect(selection()).toHaveAttribute('data-ui-selection-count', '0');
+  await row('save_only').click(); await expect(imageMember('save_only')).toBeVisible(); await expect(imageMember('load_only')).toHaveCount(0);
+  await setUiCanvasPreview(page, '存读档预览页面', 'load'); await expect(selection()).toHaveAttribute('data-ui-selection-count', '0');
+  await expect(row('load_only')).toBeVisible(); await expect(row('save_only')).toHaveCount(0);
+  await expect(imageMember('load_only')).toBeVisible(); await expect(imageMember('save_only')).toHaveCount(0); await expectWorkbenchSaved(page);
   record('继承方案覆盖名额不足时整组不动；切换方案、页面或存读档预览会清理旧多选，预览状态不写入工程。');
 
   phase = 'page options preserve legacy and reopen'; await openPage('layout_custom');
-  const menu = await openUiPageOptions(page); await expect(menu.getByLabel('自定义页面名称')).toHaveValue('已有说明页面');
-  await menu.getByRole('button', { name: '关闭页面选项', exact: true }).click(); await expect((await openUiPageSettings(page)).getByText('已有页面背景', { exact: true })).toBeVisible(); await openUiPageUsage(page); await expect(page.getByRole('dialog', { name: '页面使用位置', exact: true })).toBeVisible(); await button('关闭页面使用位置').click();
-  await expect(button('页面选项')).toBeFocused(); await expect(button('保存界面')).toBeDisabled();
-  await openUiPageOptions(page); await button('新建自定义页面').click(); const created = await page.getByLabel('设计页面', { exact: true }).inputValue(); assert.ok(!original.ui.customPages.some(p => p.id === created));
-  await openUiPageOptions(page); await page.getByLabel('自定义页面名称', { exact: true }).fill('新说明页'); await button('关闭页面选项').click(); await save();
-  await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(project.name); await page.locator('[data-workspace-tab="ui"]').click(); await openPage(created); await expect(page.getByLabel('设计页面').locator('option:checked')).toHaveText('新说明页');
-  await expect(button('智能吸附')).toHaveAttribute('aria-pressed', 'false'); await button('智能吸附').click(); await expect(button('保存界面')).toBeDisabled();
+  const menu = await openUiPageOptions(page);
+  await menu.getByRole('button', { name: '关闭页面选项', exact: true }).click();
+  await expect(button('页面选项')).toBeFocused();
+  const pageSettings = await openUiPageSettings(page, '页面事件');
+  await expect(pageSettings).toHaveAttribute('data-page-id', 'layout_custom');
+  await expect(pageSettings.getByLabel('自定义页面名称', { exact: true })).toHaveValue('已有说明页面');
+  const customCanvas = page.locator('.ui-canvas.page-custom');
+  await expect(customCanvas).toBeVisible();
+  await expect(customCanvas).toHaveCSS('background-color', 'rgb(23, 38, 45)');
+  await expect(pageSettings.locator('[data-page-event-phase="show"]').getByText(hook.name, { exact: true })).toBeVisible();
+  await openUiPageUsage(page);
+  const usage = page.getByRole('dialog', { name: '页面入口', exact: true });
+  await expect(usage.getByRole('heading')).toContainText('已有说明页面');
+  await usage.getByRole('button', { name: '关闭页面入口', exact: true }).click();
+  await expect(usage).toBeHidden();
+  await expect(pageSettings.getByRole('button', { name: '页面入口', exact: true })).toBeFocused();
+  await expectWorkbenchSaved(page);
+
+  const picker = page.getByLabel('设计页面', { exact: true });
+  await (await openUiPageOptions(page)).getByRole('button', { name: '新建自定义页面', exact: true }).click();
+  await expect(picker).not.toHaveValue('layout_custom');
+  const created = await picker.inputValue();
+  assert.ok(created && !original.ui.customPages.some(item => item.id === created));
+  const createdSettings = await openUiPageSettings(page);
+  await expect(createdSettings).toHaveAttribute('data-page-id', created);
+  const pageName = createdSettings.getByLabel('自定义页面名称', { exact: true });
+  await pageName.fill('新说明页');
+  await pageName.press('Enter');
+  await expect(picker.locator('option:checked')).toHaveText('新说明页');
+  await save();
+  await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(project.name); await page.locator('[data-workspace-tab="ui"]').click(); await openPage(created);
+  await expect(picker.locator('option:checked')).toHaveText('新说明页');
+  await expect(button('智能吸附')).toHaveAttribute('aria-pressed', 'false'); await button('智能吸附').click(); await expectWorkbenchSaved(page);
   saved = await read(); assert.deepEqual(saved.ui.customPages.filter(p => p.id !== created), original.ui.customPages); assert.deepEqual(saved.ui.components, original.ui.components);
+  assert.equal(saved.ui.customPages.find(item => item.id === created)?.name, '新说明页');
   for (const graph of original.blueprints) assert.deepEqual(saved.blueprints.find(item => item.id === graph.id), graph);
   const addedGraphs = saved.blueprints.filter(graph => !original.blueprints.some(item => item.id === graph.id));
   assert.equal(addedGraphs.length, 1); assert.equal(addedGraphs[0].kind, 'ui'); assert.equal(addedGraphs[0].uiPageId, created);
-  await openUiPageOptions(page); await button('删除自定义页面').click();
+  await (await openUiPageOptions(page)).getByRole('button', { name: '删除自定义页面', exact: true }).click();
   const deletion = page.getByRole('dialog', { name: '删除页面及影响', exact: true });
   await expect(deletion).toBeVisible(); await expect(deletion).not.toContainText('撤销');
+  await expect(deletion.getByRole('heading')).toContainText('新说明页');
   // Element screenshots add a scroll/stability action even for an already
   // visible modal. Record and assert its real geometry before native capture,
   // so a stalled automation action cannot hide genuine layout oscillation.
@@ -436,8 +520,9 @@ try {
   }
   const deletionPng = await app!.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'));
   await fs.writeFile(path.join(output, 'delete-page-confirmation.png'), Buffer.from(deletionPng, 'base64'));
-  await button('取消').click(); await expect(button('保存界面')).toBeDisabled();
-  record('页面名称统一在顶部切换；新建、重命名、删除确认与使用位置从页面选项可达。保存重开后旧背景、显示事件、控件和蓝图原样保留。');
+  await deletion.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(deletion).toBeHidden(); await expect(picker).toHaveValue(created); await expectWorkbenchSaved(page);
+  record('顶部切换页面，页面选项提供新建和删除确认，页面设置提供重命名和使用位置。保存重开后新名称、原有背景、显示事件、控件和蓝图均保留。');
 
   phase = 'toolbar docking and light theme'; await openPage('main'); await selectThree();
   await page.locator('[data-dock-panel="settings"] > header > strong').dragTo(page.locator('[data-dock-panel="hierarchy"] > header > strong'));

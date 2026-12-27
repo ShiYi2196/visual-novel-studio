@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { projectSchema, type Project } from '../src/core/model';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 import { saveProject } from '../src/desktop/project-store';
 import { storyGroupsFixture } from '../tests/fixtures/story-groups';
 import { storyGroupNodeId, storySceneNodeId } from '../src/core/story-groups';
@@ -17,8 +17,12 @@ const checks: string[] = [], errors: string[] = [], metrics: Record<string, unkn
 let app: ElectronApplication | undefined, page: Page | undefined, failure: string | undefined, phase = 'prepare';
 await fs.mkdir(path.dirname(projectFile), { recursive: true });
 const initial = storyGroupsFixture(); await saveProject(projectFile, initial);
-const digest = (p: Project) => createHash('sha256').update(JSON.stringify(compileProject(p).files)).digest('hex');
-const runtimeBefore = digest(initial);
+const digest = (project: Project) => {
+  const { book, diagnostics } = compileGodotStory(project, {}, 'story-groups');
+  expect(diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+  return createHash('sha256').update(JSON.stringify(book)).digest('hex');
+};
+const runtimeBefore = digest(projectSchema.parse(initial));
 const node = (id: string) => page!.locator('.react-flow__node[data-id="' + id + '"]');
 const workspace = () => page!.getByRole('region', { name: '流程图', exact: true });
 const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
@@ -121,7 +125,7 @@ try {
   expect(returnCard && returnSource && returnCard.x >= returnSource.x + returnSource.width).toBeTruthy();
   await page.screenshot({ path: path.join(output, '03b-arranged-groups.png') });
   await undo(); await save(); const restored = await read(); expect(restored.nodes).toEqual(beforeLayout.nodes); expect(restored.storyGroups).toEqual(beforeLayout.storyGroups); expect(restored.gameFlow).toEqual(beforeLayout.gameFlow);
-  checks.push('真实拖动剧情组只改变外层位置；重命名与整理当前布局均可一步撤销，整理后卡片互不重叠，游戏产物保持一致。');
+  checks.push('真实拖动剧情组只改变外层位置；重命名与整理当前布局均可一步撤销，整理后卡片互不重叠，Godot 剧情数据保持一致。');
 
   phase = 'navigation and view restoration';
   await fit(); const outerViewport = await viewport();
@@ -223,9 +227,11 @@ try {
   const groupTitle = node(groupId).locator('.graph-node-title strong');
   expect(await groupTitle.evaluate(element => { const matrix = new DOMMatrix(getComputedStyle(element.closest('.react-flow__viewport')!).transform); return parseFloat(getComputedStyle(element).fontSize) * matrix.a; })).toBeGreaterThanOrEqual(11);
   await page.screenshot({ path: path.join(output, '07-group-detail.png') });
-  metrics.runtimeBefore = runtimeBefore; metrics.runtimeAfter = digest(await read()); metrics.groups = (await read()).storyGroups;
-  await fs.writeFile(path.join(output, 'saved-project.json'), JSON.stringify(await read(), null, 2));
-  checks.push('保存重开恢复嵌套组、选中与准确属性，改名不串到其他节点；1024/1280/1920 导航可用，定位卡片字号可读；最终编译输出与打组前一致。');
+  const finalProject = await read();
+  metrics.runtimeBefore = runtimeBefore; metrics.runtimeAfter = digest(finalProject); metrics.groups = finalProject.storyGroups;
+  expect(metrics.runtimeAfter).toBe(runtimeBefore);
+  await fs.writeFile(path.join(output, 'saved-project.json'), JSON.stringify(finalProject, null, 2));
+  checks.push('保存重开恢复嵌套组、选中与准确属性，改名不串到其他节点；1024/1280/1920 导航可用，定位卡片字号可读；最终 Godot 剧情数据与打组前一致。');
   expect(errors).toEqual([]);
 } catch (error) { failure = String(error); console.error(phase, error); await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); }
 finally {

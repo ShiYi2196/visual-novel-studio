@@ -9,19 +9,16 @@ import { assertBlueprintFragmentIntact } from '../src/core/blueprint-clipboard-i
 import { blueprintFragmentWarnings } from '../src/core/blueprint-clipboard-references';
 import { blueprintTaskProblems } from '../src/core/blueprint-tasks';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { exportSettings } from '../src/core/export-settings';
 import { packageContents } from '../src/core/extension-package';
 import { createProject, projectSchema, type Project } from '../src/core/model';
 import { previewActionContext, previewActionRunner } from '../src/core/preview-actions';
 import { createUiPrefab, instantiateUiPrefab, uiPrefabProblems } from '../src/core/ui-prefab';
 import { installRuntimeExtension, nativeBlueprintProblem, removeRuntimeExtension } from '../src/core/runtime-extensions';
-import { canonicalRuntimeManifest, runtimeExtensionCodeDirectory, runtimeExtensionManifestFile, runtimeExtensionManifestSchema, runtimeExtensionPathProblem, runtimeExtensionPrefix, runtimeExtensionStorageDirectory, type RuntimeExtensionManifest } from '../src/core/runtime-extension-schema';
-import { configureRuntimeExtensionLibrary, createRuntimeExtensionSource, publishRuntimeExtensionSource, readRuntimeExtensionFolder, runtimeExtensionCacheKey, runtimeExtensionFingerprint, RuntimeExtensionLibrary } from '../src/desktop/runtime-extension-library';
+import { canonicalRuntimeManifest, runtimeExtensionManifestFile, runtimeExtensionManifestSchema, runtimeExtensionPathProblem, runtimeExtensionPrefix, runtimeExtensionStorageDirectory, type RuntimeExtensionManifest } from '../src/core/runtime-extension-schema';
+import { configureRuntimeExtensionLibrary, readRuntimeExtensionFolder, runtimeExtensionCacheKey, runtimeExtensionFingerprint, RuntimeExtensionLibrary } from '../src/desktop/runtime-extension-library';
 import { loadProject, saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
-import { checkExportEnvironment } from '../src/runtime/game-export';
-import { buildProject } from '../src/runtime/service';
-import { packageSource } from './helpers/extension-packages';
+import { compileGodotStory } from '../src/runtime/godot-story';
+import { objectControls, packageSource } from './helpers/extension-packages';
 
 const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const body = 'label vnsx_verification_native_calculate(value=3):\n    return {"result": value * 2}\n';
@@ -53,10 +50,8 @@ async function fixture(context: TestContext) {
     assert.equal(current.ino, identity.ino); assert.equal(current.dev, identity.dev);
     await fs.rm(directory, { recursive: true, force: false });
   });
-  const source = path.join(directory, 'source'), cache = path.join(directory, 'cache'), trustFile = path.join(directory, 'profile/trust.json');
-  await fs.mkdir(source);
-  const library = new RuntimeExtensionLibrary(() => cache, trustFile);
-  return { directory, source, cache, trustFile, library };
+  const library = new RuntimeExtensionLibrary(() => path.join(directory, 'cache'));
+  return { directory, library };
 }
 async function writePackage(directory: string, metadata = manifest(), files: Record<string, string | Buffer> = { 'main.rpy': body }) {
   for (const [relative, bytes] of Object.entries(files)) {
@@ -128,12 +123,12 @@ test('native calls stop editor preview instead of continuing with fabricated out
 
 test('shared native calls remain explicit dependencies of prefab instances after package updates', () => {
   const { project, graph } = installed();
-  project.ui.components = [{ id: 'native_prefab_button', name: '调用本地代码', kind: 'button', page: 'say', text: '调用', x: 0, y: 0, width: .2, height: .1, action: 'blueprint', blueprintId: graph.id }];
-  const prefab = createUiPrefab(project, 'ui:say', ['native_prefab_button'], '代码按钮');
+  project.ui.components = objectControls({ id: 'native_prefab_button', name: '调用本地代码', kind: 'button', page: 'say', text: '调用', x: 0, y: 0, width: .2, height: .1, action: 'blueprint', blueprintId: graph.id });
+  const prefab = createUiPrefab(project, 'ui:say', ['owner_native_prefab_button'], '代码按钮');
   assert.equal(prefab.graphs.some(item => item.native), false);
-  assert.equal(prefab.components[0].blueprintId, graph.id);
+  assert.equal(prefab.components.find(item => item.kind === 'button' && item.objectId === prefab.rootId)?.blueprintId, graph.id);
   const rootId = instantiateUiPrefab(project, prefab.id, 'ui:say', {});
-  assert.equal(project.ui.components.find(item => item.id === rootId)?.blueprintId, graph.id);
+  assert.equal(project.ui.components.find(item => item.kind === 'button' && item.objectId === rootId)?.blueprintId, graph.id);
   const updated = manifest('1.0.1'); updated.entries[0].inputs[0].name = '新版输入'; updated.entries[0].inputs[0].defaultValue = 8;
   installRuntimeExtension(project, updated);
   assert.equal(project.blueprints.find(item => item.native)?.id, graph.id);
@@ -170,114 +165,112 @@ test('native wrappers and callers cannot silently travel inside a normal UI pack
     const source = packageSource('verification.ordinary', '1.0.0', project, [{ kind: 'blueprint', id: offered.id, name: offered.name }]);
     for (const authoring of [true, false]) assert.match(packageContents(source, authoring).problems.join(' '), /高级代码/);
   }
-  const compiled = compileProject(project, { development: true });
-  assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.match(Object.values(compiled.files).join('\n'), /call expression "vnsx_verification_native_calculate" pass \(\*\*vn_native_values/);
-  assert.match(compiled.files['game/00-vn-native-extensions.rpy'], /def vn_native_package_path/);
-  assert.match(Object.values(compiled.files).join('\n'), /build\.classify\("game\/vns-runtime-code\/\*\*", "windows"\)/);
+  const before = structuredClone(project);
+  const compiled = compileGodotStory(project, {}, 'retired-extension');
+  assert.ok(compiled.diagnostics.some(issue => issue.nodeId === invocation.call.id && /已停用.*高级代码入口/.test(issue.message)));
+  assert.deepEqual(project, before);
 });
 
-test('source import verifies bytes without executing code, and exact versions remain immutable', async context => {
-  const { directory, source, library } = await fixture(context), marker = path.join(directory, 'executed.txt');
-  const text = `init python:\n    open(${JSON.stringify(marker.replaceAll('\\', '/'))}, "w").write("executed")\n` + body;
-  const metadata = manifest(); metadata.files[0].sha256 = digest(text);
-  const file = await writePackage(source, metadata, { 'main.rpy': text });
-  const added = await library.add(file); assert.equal(added.trusted, false); assert.equal(added.fingerprint, runtimeExtensionFingerprint(metadata));
-  assert.equal(await fs.stat(marker).catch(() => undefined), undefined);
-  const project = createProject(); installRuntimeExtension(project, metadata);
-  await assert.rejects(library.prepare(project), /尚未.*信任/);
-  await fs.writeFile(path.join(source, 'main.rpy'), text + '\n');
-  await assert.rejects(library.add(file), /文件已改变/);
-  metadata.files[0].sha256 = digest(text + '\n'); await fs.writeFile(file, JSON.stringify(metadata));
-  await assert.rejects(library.add(file), /同一高级代码版本已有不同内容/);
-  assert.equal((await library.snapshot(added.manifest)).fingerprint, added.fingerprint);
-  assert.equal(await fs.stat(marker).catch(() => undefined), undefined);
+test('旧库只读取指定版本并核对全部文件，不执行脚本或重写清单', async context => {
+  const { directory, library } = await fixture(context), metadata = manifest();
+  const marker = path.join(directory, 'executed.txt');
+  const text = 'init python:\n    open(' + JSON.stringify(marker.replaceAll('\\', '/')) + ', "w").write("executed")\n' + body;
+  metadata.files[0].sha256 = digest(text);
+  const cached = path.join(library.root, runtimeExtensionCacheKey(metadata));
+  const file = await writePackage(cached, metadata, { 'main.rpy': text });
+  const before = await fs.readFile(file);
+  const snapshot = await library.snapshot(metadata);
+  assert.equal(snapshot.fingerprint, runtimeExtensionFingerprint(metadata));
+  assert.deepEqual(snapshot.files, [{ path: 'main.rpy', bytes: Buffer.from(text) }]);
+  assert.deepEqual(snapshot.manifestBytes, before);
+  await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
+  await assert.rejects(library.snapshot({ ...metadata, author: '其他作者' }), /与作品清单不一致/);
+  await fs.appendFile(path.join(cached, 'main.rpy'), '\n');
+  await assert.rejects(library.snapshot(metadata), /文件已改变/);
+  assert.deepEqual(await fs.readFile(file), before);
+  await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
 });
 
-test('trust follows full package content, survives restart only locally and can be revoked after corruption', async context => {
-  const { source, library, cache, trustFile } = await fixture(context), file = await writePackage(source), added = await library.add(file);
-  await library.setTrust(added.manifest, true); assert.equal(await library.trusted(added.manifest), true);
-  const restarted = new RuntimeExtensionLibrary(() => cache, trustFile); assert.equal(await restarted.trusted(added.manifest), true);
-  const newer = { ...added.manifest, version: '1.0.1' }; assert.equal(await restarted.trusted(newer), false);
-  assert.equal(await restarted.trusted({ ...added.manifest, author: '新作者' }), false);
-  await fs.writeFile(path.join(added.directory, 'main.rpy'), 'changed');
-  const infos = await library.list({ runtimeExtensions: [added.manifest] });
-  assert.equal(infos.length, 1); assert.match(infos[0].problem!, /文件已改变/); assert.equal(infos[0].trusted, true);
-  await assert.rejects(library.prepare({ runtimeExtensions: [added.manifest] }), /文件已改变/);
-  assert.equal((await library.setTrust(added.manifest, false)).trusted, false);
-  assert.equal(await library.trusted(added.manifest), false);
-  await assert.rejects(library.setTrust(added.manifest, true), /文件已改变/);
+test('历史版本相互独立，不用其他版本替代缺失或损坏的文件', async context => {
+  const { library } = await fixture(context);
+  const first = manifest(), second = manifest('1.0.1');
+  await writePackage(path.join(library.root, runtimeExtensionCacheKey(first)), first);
+  await assert.rejects(library.snapshot(second), { code: 'ENOENT' });
+  const broken = path.join(library.root, runtimeExtensionCacheKey(second));
+  const file = await writePackage(broken, second);
+  await fs.writeFile(path.join(broken, 'main.rpy'), 'broken');
+  await assert.rejects(library.snapshot(second), /文件已改变/);
+  await fs.writeFile(file, '{broken');
+  await assert.rejects(library.snapshot(second), /清单无效/);
+  assert.deepEqual((await library.snapshot(first)).manifest, first);
 });
 
-test('source publishing refreshes hashes into a new version without overwriting source or existing packages', async context => {
-  const { directory, library } = await fixture(context), source = await createRuntimeExtensionSource(directory);
-  const original = await fs.readFile(path.join(source, runtimeExtensionManifestFile), 'utf8');
-  await fs.appendFile(path.join(source, 'main.rpy'), '\n');
-  const published = await publishRuntimeExtensionSource(source, directory), snapshot = await readRuntimeExtensionFolder(published);
-  assert.equal(await fs.readFile(path.join(source, runtimeExtensionManifestFile), 'utf8'), original);
-  assert.notEqual(snapshot.manifest.files[0].sha256, JSON.parse(original).files[0].sha256);
-  await library.add(path.join(published, runtimeExtensionManifestFile));
-  await assert.rejects(publishRuntimeExtensionSource(source, directory), /不会覆盖/);
-  assert.equal((await fs.readdir(directory)).some(name => name.startsWith('.runtime-package-')), false);
-});
-
-test('a broken uninstalled cache cannot hide healthy packages or an installed revocation entry', async context => {
-  const { directory, source, library } = await fixture(context);
-  const first = await library.add(await writePackage(source));
-  const secondSource = path.join(directory, 'source-two'), secondManifest = manifest('1.0.1');
-  const second = await library.add(await writePackage(secondSource, secondManifest));
-  await library.setTrust(first.manifest, true);
-  await fs.writeFile(path.join(second.directory, 'main.rpy'), 'broken');
-  let listed = await library.list({ runtimeExtensions: [first.manifest] });
-  assert.equal(listed.find(item => item.fingerprint === first.fingerprint)?.trusted, true);
-  assert.match(listed.find(item => item.fingerprint === second.fingerprint)?.problem ?? '', /文件已改变/);
-  await fs.writeFile(path.join(second.directory, runtimeExtensionManifestFile), '{broken');
-  listed = await library.list({ runtimeExtensions: [first.manifest] });
-  assert.equal(listed.find(item => item.fingerprint === first.fingerprint)?.trusted, true);
-  assert.equal((await library.setTrust(first.manifest, false)).trusted, false);
-});
-
-test('save as carries exact native package files but no trust to another machine', async context => {
-  const { directory, source, library } = await fixture(context), file = await writePackage(source), added = await library.add(file);
-  const release = configureRuntimeExtensionLibrary(library); context.after(release);
-  const { project } = installed(), original = path.join(directory, 'original'), copied = path.join(directory, 'copied');
+test('另存旧工程保留缺包清单，已有扩展目录损坏时仍拒绝复制', async context => {
+  const { directory, library } = await fixture(context), { project } = installed();
+  context.after(configureRuntimeExtensionLibrary(library));
+  const original = path.join(directory, 'original'), target = path.join(directory, 'copied', 'project.vns.json');
   await saveProject(path.join(original, 'project.vns.json'), project);
-  await library.setTrust(added.manifest, true);
-  await saveProject(path.join(copied, 'project.vns.json'), project, original);
-  const local = path.join(copied, runtimeExtensionStorageDirectory, added.fingerprint);
-  assert.equal((await readRuntimeExtensionFolder(local)).fingerprint, added.fingerprint);
-  const loaded = (await loadProject(path.join(copied, 'project.vns.json'))).project;
-  const newMachine = new RuntimeExtensionLibrary(() => path.join(directory, 'different-cache'), path.join(directory, 'different-profile/trust.json'));
-  assert.equal((await newMachine.list(loaded, copied))[0].trusted, false);
-  await assert.rejects(newMachine.prepare(loaded, copied), /尚未.*信任/);
-  await newMachine.setTrust(added.manifest, true, copied);
-  assert.equal((await newMachine.prepare(loaded, copied))[0].directory, local);
-  const savedText = await fs.readFile(path.join(copied, 'project.vns.json'), 'utf8'); assert.equal(savedText.includes('trusted'), false);
+  const copied = await saveProject(target, project, original);
+  assert.match(copied.compatibilityNotice ?? '', /已停用.*保留清单/);
+  const loaded = await loadProject(target);
+  assert.match(loaded.compatibilityNotice ?? '', /Godot 无法执行旧脚本/);
+  assert.deepEqual(loaded.project.runtimeExtensions, project.runtimeExtensions);
+  assert.deepEqual(loaded.project.blueprints, project.blueprints);
+  await fs.mkdir(path.join(original, runtimeExtensionStorageDirectory, runtimeExtensionFingerprint(manifest())), { recursive: true });
+  await writePackage(path.join(library.root, runtimeExtensionCacheKey(manifest())));
+  await assert.rejects(saveProject(path.join(directory, 'incomplete', 'project.vns.json'), project, original), /旧版扩展文件缺失/);
 });
 
-test('untrusted and Android builds fail before execution and remove previously generated native code', async context => {
-  const { directory, source, library } = await fixture(context), metadata = manifest(); await library.add(await writePackage(source, metadata));
-  const release = configureRuntimeExtensionLibrary(library); context.after(release);
-  const { project } = installed(), game = path.join(directory, 'build/game'), native = path.join(game, runtimeExtensionCodeDirectory, runtimeExtensionFingerprint(metadata));
-  await fs.mkdir(native, { recursive: true }); await fs.writeFile(path.join(native, 'main.rpyc'), 'old');
-  for (const file of ['00-vn-native-extensions.rpy', '00-vn-native-extensions.rpyc', 'unrelated.txt']) await fs.writeFile(path.join(game, file), 'old');
-  const result = await buildProject({ project, outputDir: path.dirname(game), sdkRoot: path.join(directory, 'must-not-start') });
-  assert.equal(result.ok, false); assert.match(result.diagnostics.map(item => item.message).join(' '), /尚未.*信任/);
-  await assert.rejects(fs.stat(native), { code: 'ENOENT' });
-  for (const file of ['00-vn-native-extensions.rpy', '00-vn-native-extensions.rpyc']) await assert.rejects(fs.stat(path.join(game, file)), { code: 'ENOENT' });
-  assert.equal(await fs.readFile(path.join(game, 'unrelated.txt'), 'utf8'), 'old');
-  await library.setTrust(metadata, true); project.exportSettings = { ...exportSettings(project), platform: 'android' };
-  const android = await buildProject({ project, development: false, outputDir: path.dirname(game), sdkRoot: path.join(directory, 'must-not-start') });
-  assert.equal(android.ok, false); assert.match(android.diagnostics.map(item => item.message).join(' '), /Windows.*Android/);
-  const check = await checkExportEnvironment(project, { sdkRoot: null, spineRuntimeDir: path.join(directory, 'spine') }, async () => undefined);
-  assert.equal(check.checks.find(item => item.id === 'runtimeExtensions')?.status, 'missing');
+test('工程另存完整复制旧库原始清单、嵌套文件、二进制和空文件，不复制清单外内容', async context => {
+  const { directory, library } = await fixture(context), metadata = manifest();
+  const files: Record<string, Buffer> = {
+    'main.rpy': Buffer.from(body), 'data/内容.json': Buffer.from('{"旧版":true}'),
+    'data/bytes.bin': Buffer.from([0, 255, 128, 13, 10]), 'data/empty.dat': Buffer.alloc(0),
+  };
+  metadata.files = Object.entries(files).map(([relative, bytes]) => ({ path: relative, sha256: digest(bytes) }));
+  const cached = path.join(library.root, runtimeExtensionCacheKey(metadata));
+  const manifestFile = await writePackage(cached, metadata, files);
+  const rawManifest = Buffer.from(JSON.stringify(metadata, null, 4) + '\r\n\r\n');
+  await fs.writeFile(manifestFile, rawManifest);
+  await fs.writeFile(path.join(cached, 'unlisted.rpy'), '未登记');
+  const project = createProject('历史工程');
+  installRuntimeExtension(project, metadata);
+  const original = path.join(directory, 'original'), copied = path.join(directory, 'copied');
+  const second = path.join(directory, 'second'), file = 'project.vns.json';
+  await saveProject(path.join(original, file), project);
+  const release = configureRuntimeExtensionLibrary(library);
+  context.after(release);
+  await saveProject(path.join(copied, file), project, original);
+  release();
+  const loaded = (await loadProject(path.join(copied, file))).project;
+  assert.deepEqual(loaded.runtimeExtensions, [metadata]);
+  assert.deepEqual(loaded.blueprints, project.blueprints);
+  await saveProject(path.join(second, file), loaded, copied);
+  const fingerprint = runtimeExtensionFingerprint(metadata);
+  for (const root of [copied, second]) {
+    const local = path.join(root, runtimeExtensionStorageDirectory, fingerprint);
+    const snapshot = await readRuntimeExtensionFolder(local);
+    assert.equal(snapshot.fingerprint, fingerprint);
+    assert.deepEqual(snapshot.manifestBytes, rawManifest);
+    assert.deepEqual(Object.fromEntries(snapshot.files.map(item => [item.path, item.bytes])), files);
+    await assert.rejects(fs.stat(path.join(local, 'unlisted.rpy')), { code: 'ENOENT' });
+    assert.ok(!(await fs.readdir(path.dirname(local))).some(name => name.startsWith('.runtime-package-')));
+  }
+  const damaged = path.join(second, runtimeExtensionStorageDirectory, fingerprint, 'data/bytes.bin');
+  await fs.writeFile(damaged, '外部修改');
+  await assert.rejects(saveProject(path.join(second, file), loaded, copied), /文件已改变/);
+  assert.equal(await fs.readFile(damaged, 'utf8'), '外部修改');
+  assert.deepEqual(await fs.readFile(manifestFile), rawManifest);
 });
 
-test('UTF-8 and x64 binary validation happens before cache publication', async context => {
-  const { source, library, cache } = await fixture(context), metadata = manifest();
-  const invalid = Buffer.from([0xff, 0xfe, 0x00, 0x61]); metadata.files[0].sha256 = digest(invalid);
-  const file = await writePackage(source, metadata, { 'main.rpy': invalid }); await assert.rejects(library.add(file), /UTF-8/);
-  const invalidDll = Buffer.from('not a PE library'), withDll = manifest(); withDll.files.push({ path: 'python-packages/native.dll', sha256: digest(invalidDll) });
-  await writePackage(source, withDll, { 'main.rpy': body, 'python-packages/native.dll': invalidDll }); await assert.rejects(library.add(file), /Windows 库格式/);
-  await assert.rejects(fs.stat(path.join(cache, 'runtime', runtimeExtensionCacheKey(withDll))), { code: 'ENOENT' });
+test('历史包仍校验 UTF-8 和 Windows 库格式', async context => {
+  const { directory } = await fixture(context), metadata = manifest();
+  const invalid = Buffer.from([0xff, 0xfe, 0x00, 0x61]);
+  metadata.files[0].sha256 = digest(invalid);
+  await writePackage(directory, metadata, { 'main.rpy': invalid });
+  await assert.rejects(readRuntimeExtensionFolder(directory), /UTF-8/);
+  const invalidDll = Buffer.from('not a PE library'), withDll = manifest();
+  withDll.files.push({ path: 'python-packages/native.dll', sha256: digest(invalidDll) });
+  await writePackage(directory, withDll, { 'main.rpy': body, 'python-packages/native.dll': invalidDll });
+  await assert.rejects(readRuntimeExtensionFolder(directory), /Windows 库格式/);
 });

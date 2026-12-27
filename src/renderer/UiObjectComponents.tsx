@@ -1,14 +1,13 @@
 import { useId, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { Project, UiComponent } from '../core/model';
-import { uiImageAuthoringMode } from '../core/ui-image';
 import { uiInteractionIconLabels, uiInteractionIconSearch } from '../core/ui-inspector-appearance';
 import { insertUiObject } from '../core/ui-objects';
 import { uiObjectComponentHasInput } from '../core/ui-object-projection';
 import { uiAncestors } from '../core/ui-hierarchy';
 import { uiInstalledComponentType, type UiObjectInventory } from '../core/ui-object-inventory';
 import { setUiButtonBehavior, uiButtonBehaviorInstalled, uiButtonBehaviorNames, uiButtonBehaviorProblem, type UiButtonBehavior } from '../core/ui-button-behaviors';
-import { uiInspectorButtonBehaviorSearchLabels } from '../core/ui-inspector-search';
+import { uiInspectorButtonGroupLabels } from '../core/ui-inspector-search';
 import { componentName } from '../core/ui-names';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { useUiInspectorGroupActive } from './UiInspectorContext';
@@ -63,7 +62,7 @@ export function UiObjectButtonBehaviors({ project, component, pageId, edit }: { 
   const behaviors: readonly Exclude<UiButtonBehavior, 'sound'>[] = ['tooltip', 'shortcut'];
   return <>{behaviors.map(behavior => {
     const enabled = uiButtonBehaviorInstalled(component, behavior), name = uiButtonBehaviorNames[behavior], problem = uiButtonBehaviorProblem(project, component, behavior, !enabled);
-    return <UiPropertyGroup key={behavior} id={`object-button-${behavior}`} title={name} summary={enabled ? '已启用' : '未启用'} searchKeywords={[`启用${name}`, ...uiInspectorButtonBehaviorSearchLabels(project, component, behavior)]}>
+    return <UiPropertyGroup key={behavior} id={'object-button-' + behavior} title={name} summary={enabled ? '已启用' : '未启用'} searchKeywords={uiInspectorButtonGroupLabels(project, component, behavior)}>
       <Field label={`启用${name}`}><input type="checkbox" aria-label={`启用${name}`} checked={enabled} disabled={!!problem} onChange={event => {
         const next = event.target.checked;
         edit((target, draft) => setUiButtonBehavior(draft, target, behavior, next), { separate: true });
@@ -75,7 +74,6 @@ export function UiObjectButtonBehaviors({ project, component, pageId, edit }: { 
 }
 
 export function UiObjectInteractionImages({ project, component, peers, assetUrl, edit }: { project: Project; component: UiComponent; peers: UiComponent[]; assetUrl: AssetUrl; edit: EditUiComponent }) {
-  if (uiImageAuthoringMode(component) !== 'image') return null;
   const inputs = new Map(peers.filter(item => item.objectId && uiObjectComponentHasInput(item)).map(item => [item.objectId, item]));
   const owner = peers.find(item => item.id === component.objectId);
   const input = inputs.get(component.objectId);

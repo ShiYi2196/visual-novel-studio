@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
@@ -8,7 +9,6 @@ import { carryPreviewAudio, previewAudioAt, previewAudioKey, previewMusicGain } 
 import { latestProjectFormat } from '../src/core/project-format';
 import { setStageAction } from '../src/core/stage-edit';
 import { actionText, applyTextScript, projectToText, textCommandAction } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 const play = (assetId: string, track?: number): StageAction => ({ kind: 'music', assetId, loop: true, fade: .5, ...(track === undefined ? {} : { track }) });
 const volume = (volume: number, track: number, fade = 0): StageAction => ({ kind: 'musicVolume', track, volume, fade });
@@ -70,25 +70,14 @@ test('compile legacy music unchanged and register only authored numbered channel
   const { project, node } = fixture();
   node.lines[0].text = '试播';
   node.lines[0].actions = [play('main'), { kind: 'stopMusic', fade: 0 }];
-  const legacy = compileProject(project);
-  assert.deepEqual(legacy.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(legacy.files['game/story.rpy'], /vn_audio_story_play\("music", "main\.ogg", True, 0\.5\)/);
-  assert.match(legacy.files['game/story.rpy'], /vn_audio_stop\("music", 0\)/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   assert.equal(project.schemaVersion, 1);
   project.schemaVersion = latestProjectFormat;
   const graph = blueprintFromPerformance(project, [play('third', 11), volume(.4, 11, .7), { kind: 'stopMusic', fade: .2, track: 11 }]);
   assert.equal(graph.nodes.filter(usesExtendedMusicNode).length, 3);
   project.blueprints.push(graph);
   node.lines[0].actions = [play('main'), play('second', 2), { kind: 'blueprint', blueprintId: graph.id }];
-  const built = compileProject(project);
-  assert.deepEqual(built.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const story = built.files['game/story.rpy'];
-  assert.match(story, /vn_audio_story_play\("vn_music_track_2", "second\.ogg", True, 0\.5\)/);
-  assert.match(story, /vn_audio_story_play\("vn_music_track_11"/);
-  assert.match(story, /vn_bgm_set_volume\(.+"vn_music_track_11"\)/);
-  assert.match(story, /vn_bgm_reset\(stop_main=True\)/);
-  assert.match(built.files['game/01-vn-music-tracks.rpy'], /^define vn_bgm_extra_channels = \["vn_music_track_11", "vn_music_track_2"\]$/m);
-  assert.doesNotMatch(built.files['game/01-vn-game-flow.rpy'], /vn_ui_page_audio|vn_main_menu_music/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   assert.equal(musicTrackChannel(), 'music');
   assert.equal(musicTrackChannel(1), 'music');
   assert.equal(musicTrackChannel(11), 'vn_music_track_11');

@@ -18,6 +18,7 @@ export function UiStagePreview({project,preview,assetUrl,playing=false}:{project
 export function PlaybackStage({project,sample,assetUrl,playing=false,editCurrent=false,mapStage=true,values}:{project:Project;sample:ReturnType<typeof import('../core/line-preview').sampleLinePlayback>;assetUrl:AssetUrl;playing?:boolean;editCurrent?:boolean;mapStage?:boolean;values?:Record<string,VariableValue>}){
  const context=useContext(CompositionEditingContext),readOnly=context&&{...context,canSelect:()=>false,selected:()=>false,transform:undefined};
  const ghost=sample.transition;
+ const chapter=sample.chapter ?? sample.state.chapter;
  const world=(state:PreviewStage,chapter?:typeof sample.chapter,active=false,editing:typeof context=readOnly,shake={x:0,y:0})=><div className="text-stage-world" style={{transform:'translate('+state.camera.x*100+'%, '+state.camera.y*100+'%) scale('+state.camera.zoom+') rotate('+state.camera.rotation+'deg)'}}><div className="text-stage-shake" style={{transform:'translate('+shake.x/project.width*100+'%, '+shake.y/project.height*100+'%)'}}>
   {state.backgroundId&&context?.backgroundVisible!==false&&<img className="text-stage-background" src={assetUrl(state.backgroundId)} alt="演出背景"/>}
   {[...state.visuals.values()].map(({object,elapsed})=><VisualObjectPreview key={object.instanceId} object={object} elapsed={elapsed} project={project} assetUrl={assetUrl} playing={active} editing={editing}/>)}
@@ -27,9 +28,10 @@ export function PlaybackStage({project,sample,assetUrl,playing=false,editCurrent
  return <div aria-label="事件演出画面" style={{position:'absolute',inset:0,pointerEvents:'none',isolation:'isolate',zIndex:0}}>
   <StageViewportPreview project={project} enabled={mapStage}>
   <VisualEditingSurface>
-  <div className="text-stage-shake" style={{opacity:ghost?ghost.type==='fade'?ghost.progress<.5?0:1:ghost.progress:1,mixBlendMode:ghost?.type==='dissolve'?'plus-lighter':undefined}}>{world(sample.state,sample.chapter,playing,editCurrent&&!playing?context:readOnly,sample.shake)}</div>
+  <div className="text-stage-shake" style={{opacity:ghost?ghost.type==='fade'?ghost.progress<.5?0:1:ghost.progress:1,mixBlendMode:ghost?.type==='dissolve'?'plus-lighter':undefined}}>{world(sample.state,chapter?.action.wait === false ? undefined : chapter,playing,editCurrent&&!playing?context:readOnly,sample.shake)}</div>
   {ghost&&<div className="preview-transition-ghost" style={{opacity:ghost.type==='fade'?ghost.progress<.5?1:0:1-ghost.progress,mixBlendMode:ghost.type==='dissolve'?'plus-lighter':undefined}}>{world(ghost.before)}</div>}
   {ghost?.type==='fade'&&<div className="preview-transition-black" style={{opacity:1-Math.abs(ghost.progress*2-1)}}/>}
+  {chapter?.action.wait === false && !context?.isolate && <ChapterStageLayer project={project} chapter={chapter} assetUrl={assetUrl} playing={playing} values={values}/>}
   </VisualEditingSurface>
   </StageViewportPreview>
  </div>;

@@ -7,14 +7,16 @@ import { UiAssetSelect } from './AssetPicker';
 import type { AssetUrl } from './StageEditor';
 import type { Commit } from './editor';
 
-export function ChapterFields({ project, action, onChange, assetUrl }: { project: Project; action: Extract<StageAction, { kind: 'chapter' }>; onChange: (action: Extract<StageAction, { kind: 'chapter' }>) => void; assetUrl?: AssetUrl }) {
+export function ChapterFields({ project, action, onChange, assetUrl, timedCue = false }: { project: Project; action: Extract<StageAction, { kind: 'chapter' }>; onChange: (action: Extract<StageAction, { kind: 'chapter' }>) => void; assetUrl?: AssetUrl; timedCue?: boolean }) {
   assetUrl ??= id => project.assets.find(asset => asset.id === id)?.path;
   return <div className="chapter-performance-fields">
     <Field label="章节标题"><input aria-label="章节标题" value={action.title} onChange={event => onChange({ ...action, title: event.target.value })} /></Field>
     <Field label="章节副标题"><input aria-label="章节副标题" value={action.subtitle} onChange={event => onChange({ ...action, subtitle: event.target.value })} /></Field>
-    <Field label="章节时长（秒）"><NumberInput aria-label="章节时长（秒）" value={action.duration} step={0.1} onChange={event => onChange({ ...action, duration: Number(event.target.value) })} /></Field>
-    <Field label="章节动效"><select aria-label="章节动效" value={action.effect ?? ''} onChange={event => onChange({ ...action, effect: (event.target.value || undefined) as typeof action.effect })}><option value="">使用主题动效</option>{Object.entries(chapterEffectNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></Field>
-    {([['backgroundId', '章节背景', 'image'], ['titleImageId', '章节题图', 'image'], ['soundId', '章节音效', 'audio']] as const).map(([key, label, kind]) => <Field key={key} label={label}><UiAssetSelect project={project} kind={kind} category={kind === 'audio' ? 'sound' : undefined} value={action[key]} label={label} assetUrl={assetUrl} empty={key === 'backgroundId' ? '主题默认' : '无'} onChange={value => onChange({ ...action, [key]: value })} /></Field>)}
+    <Field label="章节时长（秒）"><NumberInput aria-label="章节时长（秒）" value={action.duration} min={0} step={0.1} onChange={event => onChange({ ...action, duration: Number(event.target.value) })} /></Field>
+    <label className="check-field"><input type="checkbox" checked={action.wait !== false} onChange={event => onChange({ ...action, wait: event.currentTarget.checked })} />等待章节标题播放完毕</label>
+    {timedCue && <p className="muted">{action.wait === false ? '标题与对白可同时显示，到期或出现新标题时移除。' : '标题结束后再执行后续主指令、显示默认台词和播放默认配音。已排好时间的轨道照常播放。'}</p>}
+    <Field label="章节动效"><select aria-label="章节动效" value={action.effect ?? ''} onChange={event => onChange({ ...action, effect: (event.target.value || undefined) as typeof action.effect })}><option value="">{timedCue || action.wait === false ? '默认无动画' : '使用主题动效'}</option>{Object.entries(chapterEffectNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></Field>
+    {([['backgroundId', '章节背景', 'image'], ['titleImageId', '章节题图', 'image'], ['soundId', '章节音效', 'audio']] as const).map(([key, label, kind]) => <Field key={key} label={label}><UiAssetSelect project={project} kind={kind} category={kind === 'audio' ? 'sound' : undefined} value={action[key]} label={label} assetUrl={assetUrl} empty={key === 'backgroundId' ? timedCue || action.wait === false ? '沿用舞台背景' : '主题默认' : '无'} onChange={value => onChange({ ...action, [key]: value })} /></Field>)}
   </div>;
 }
 

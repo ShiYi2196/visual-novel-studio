@@ -1,17 +1,25 @@
 import type { BlueprintGraph, BlueprintNode, Project } from './model';
 import { blueprintInputValue, blueprintTypesCompatible } from './blueprint';
-import { blueprintNumericInputs, evaluateBlueprintNumeric, isBlueprintNumericType } from './blueprint-numeric';
+import { evaluateBlueprintNumeric, isBlueprintNumericType, type BlueprintNumericResult } from './blueprint-numeric';
+import { createValidatedNumericProfileBindings, numericNodeDefinition, numericNodeDefinitions } from './blueprints/numeric-registry';
 import { blueprintTransformFields } from './blueprint-ui-transform';
 import { isUiTransform, type UiTransform } from './ui-transform-value';
 import { projectGraphs } from './project-resources';
 import { blueprintUiPropertyDefinition, type BlueprintUiPropertyRow } from './blueprint-ui-property-batch';
 import type { ScriptTransaction, ScriptType, ScriptValue } from './behavior-script';
 
+export type ComponentTransactionNumericHandler = (input: (pin: string) => unknown, mode?: unknown) => BlueprintNumericResult;
+/** Real synchronous evaluator functions; this table is also the support evidence. */
+export const previewComponentTransactionNumericBindings = createValidatedNumericProfileBindings<ComponentTransactionNumericHandler>('preview-component-transaction', numericNodeDefinitions, numericNodeDefinitions.map(definition => ({
+  storedType: definition.storedType, definitionId: definition.id, contractVersion: definition.contractVersion, semanticVersion: definition.semanticVersion,
+  handler: (input, mode) => evaluateBlueprintNumeric(definition.storedType, input, mode),
+})));
+
 export const componentBlueprintTransactionLimits = { callDepth: 16, dataDepth: 64, nodes: 512, links: 2048, graphs: 128 } as const;
 export const componentBlueprintTransactionNodes = [
   'event', 'sequence', 'branch', 'return', 'setOutput', 'getInput', 'literal', 'math', 'compare', 'comment',
   'not', 'and', 'or', 'xor', 'select', 'formatText', 'getUiProperty', 'setUiProperty', 'makeUiTransform', 'callFunction',
-  ...Object.keys(blueprintNumericInputs),
+  ...previewComponentTransactionNumericBindings.storedTypes,
 ];
 export const componentBlueprintTransactionAnyNodes = ['compare', 'formatText', 'setOutput', 'getInput', 'select', 'literal'];
 const supportedNodes = new Set(componentBlueprintTransactionNodes);
@@ -81,6 +89,10 @@ function checkGraph(project: Project, graph: BlueprintGraph, stack: string[], co
       return problem(project, graph.id, '组件状态、变量与消息只在组件定义事件中可用；同步辅助函数请由调用脚本处理。', node.id);
     }
     if (node.type === 'getVariable' || node.type === 'setVariable') return problem(project, graph.id, '普通作品变量节点不能直接用于组件能力；请在调用脚本中使用声明的变量字段。', node.id);
+    if (isBlueprintNumericType(node.type)) {
+      try { previewComponentTransactionNumericBindings.require(node.type, numericNodeDefinition(node.type)!.semanticVersion); }
+      catch (error) { return problem(project, graph.id, error instanceof Error ? error.message : String(error), node.id); }
+    }
     if (!supportedNodes.has(node.type)) {
       return problem(project, graph.id, `节点“${node.name}”（${node.type}）不在同步组件蓝图支持范围内。`, node.id);
     }
@@ -284,7 +296,9 @@ function output(context: EvaluationContext, node: BlueprintNode, pinId: string):
       if (!isUiTransform(transform)) throw new Error('组合后的界面变换超出有效范围。');
       value = transform;
     } else if (isBlueprintNumericType(type)) {
-      const result = evaluateBlueprintNumeric(type, pinIdValue => read(pinIdValue), node.properties.mode ?? 'nearest');
+      const definition = numericNodeDefinition(type)!;
+      const binding = previewComponentTransactionNumericBindings.require(type, definition.semanticVersion);
+      const result = binding.handler(pinIdValue => read(pinIdValue), node.properties.mode ?? definition.propertyDefaults.mode);
       if (!result.ok) throw new Error(result.message);
       value = result.value;
     } else if (type === 'math') {

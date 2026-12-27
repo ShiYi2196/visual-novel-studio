@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { projectSchema, type BlueprintNode } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { createUiControlPropertyFixture, uiControlPropertyFixturePng } from './lib/ui-control-property-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
@@ -142,7 +142,7 @@ try {
   await preview.getByRole('button',{name:'恢复测试值',exact:true}).click(); await expect(input).toBeEnabled(); await expect(input).toHaveValue('原值'); await expect(slider).toHaveValue('30');
   await expect(parameter('用户改值次数')).toHaveValue('0'); assert.equal(await fs.readFile(projectFile,'utf8'),beforePreview);
   checks.push('真实输入框、下拉框、开关和滑条使用有效覆盖值；程序赋值/别名重置不触发用户事件，Unicode 长度、只读及恢复测试值不改工程。');
-  await close(); saved=await read(); assert.deepEqual(compileProject(saved).diagnostics.filter(issue=>issue.severity==='error'),[]);
+  await close(); saved=await read(); assert.deepEqual(validateProject(saved).filter(issue=>issue.severity==='error'),[]);
   assert.deepEqual(errors,[]); report.status='passed';
 } catch (error) {
   report.status = 'failed'; report.error = error instanceof Error ? error.stack : String(error);

@@ -4,11 +4,14 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { projectSchema, type Project } from '../src/core/model';
+import type { Project, UiComponent } from '../src/core/model';
 import { playerFlowAllEntries } from '../src/core/player-flow-content';
+import { pageAndBindingFormat } from '../src/core/project-format';
 import { projectToText } from '../src/core/text-script';
 import { validateProject } from '../src/core/validate';
-import { saveProject } from '../src/desktop/project-store';
+import { parseProject, saveProject } from '../src/desktop/project-store';
+import { readSavedProjectSource } from './lib/saved-project-data';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
@@ -31,13 +34,25 @@ assert.ok(outputRoot === acceptanceRoot || inside(acceptanceRoot, outputRoot),
 const output = path.join(outputRoot, `editor-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`);
 const fixtureDirectory = path.join(output, 'fixture'), profile = path.join(output, 'profile');
 const projectFile = path.join(fixtureDirectory, 'project.vns.json');
-const fixture = createPlayerFlowCallsFixture(), initial = fixture.project, ids = playerFlowCallsIds;
+const ids = playerFlowCallsIds;
+const mapRootId = (memberId: string) => `${memberId}_root`;
+const fixture = createPlayerFlowCallsFixture();
+const source = fixture.project;
+source.ui.components = source.ui.components.flatMap<UiComponent>(view => {
+  assert.equal(view.kind, 'flowchart');
+  const { id, name, page, x, y, width, height } = view;
+  const owner: UiComponent = { id: mapRootId(id), name, kind: 'panel', objectRoot: true, page, text: '', x, y, width, height };
+  return [owner, { ...view, objectId: owner.id, x: 0, y: 0, width: 1, height: 1 }];
+});
+source.schemaVersion = pageAndBindingFormat(source);
+const initial = parseProject(source).project;
+assert.equal(projectToText(initial), fixture.originalScript);
 const xView = playerFlowCallBodyId(ids.x), yView = playerFlowCallBodyId(ids.y);
 const firstCard = playerFlowCallCardId(ids.first), secondCard = playerFlowCallCardId(ids.second), nestedCard = playerFlowCallCardId(ids.nested);
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const componentIn = (project: Project, id: string) => {
   const result = project.ui.components.find(component => component.id === id);
-  assert.ok(result, 'Expected a generated fixture control: ' + id);
+  assert.ok(result?.kind === 'flowchart' && result.objectId === mapRootId(id), `剧情图成员归属错误：${id}`);
   return result;
 };
 const customIn = (project: Project) => componentIn(project, ids.custom).list!.flowContent!.custom!;
@@ -46,6 +61,7 @@ const storySnapshot = (project: Project) => structuredClone({ scriptText: projec
 const originalStory = storySnapshot(initial);
 const originalGroup = structuredClone(customIn(initial).groups![0]);
 const appearanceSnapshot = (project: Project) => structuredClone({
+  roots: project.ui.components.filter(component => component.objectRoot),
   script: componentIn(project, ids.script).style, custom: componentIn(project, ids.custom).style, presets: project.ui.flowStyles,
 });
 const originalAppearance = appearanceSnapshot(initial);
@@ -56,26 +72,27 @@ const checks: { name: string; durationMs: number }[] = [], errors: string[] = []
 const processes: { pid?: number; exited: boolean; forced?: boolean }[] = [];
 const evidence: Record<string, unknown> = {};
 const report: Record<string, unknown> = { status: 'running', renderer: 'compiled', checks, errors, traces, processes, evidence,
-  outputDirectory: output, temporaryPaths: [fixtureDirectory, profile], fixtureDiagnostics: fixture.diagnostics,
+  outputDirectory: output, temporaryPaths: [fixtureDirectory, profile], fixtureDiagnostics: validateProject(initial),
   limits: [
-    '仅使用自建故事、跟随剧本和自定义控件；真实作品及历史 artifacts 均不读取、不修改、不检查。',
+    '仅使用自建故事和分别挂载跟随剧本、自定义剧情图成员的两个对象；真实作品及历史 artifacts 均不读取、不修改、不检查。',
     '只验收实际 Electron DOM、真实鼠标/键盘、工程保存重开；不依赖 React 内部状态，不启动原生游戏。',
     '递归选项仅检查有限视图导航；诊断如存在会记录，不把没有诊断作为验收条件。',
     '临时工程和独立 profile 在退出自有进程后清理；报告、截图、trace 和夹具 JSON 证据保留。',
   ] };
 
 const button = (name: string) => page!.getByRole('button', { name, exact: true });
-const inspector = () => page!.locator('.ui-inspector[data-ui-flow-view]');
+const inspector = () => page!.locator('.ui-inspector-shell .ui-inspector');
 const inspectorView = () => inspector().locator('.ui-inspector-view:not([hidden])');
 const flow = () => inspectorView().locator('.ui-player-flow-inspector');
-const field = (name: string) => inspectorView().getByLabel(name, { exact: true });
-const component = (id: string) => page!.locator(`[data-component-id="${id}"]`);
+const field = (name: string) => flow().getByLabel(name, { exact: true });
+const nodeTextDialog = () => page!.getByRole('dialog', { name: '编辑节点文字', exact: true });
+const component = (id: string) => page!.locator(`.ui-canvas [data-component-id="${id}"]`);
 const surface = (id: string) => component(id).locator('[data-flow-view-id]');
 const flowNode = (mapId: string, nodeId: string) => surface(mapId).locator(`[data-flow-node="${nodeId}"]`);
 const callCard = (mapId: string, callId: string) => surface(mapId).locator(`[data-flow-call="${callId}"]`);
 const breadcrumb = (mapId: string) => surface(mapId).locator('[data-flow-breadcrumb]');
-const undo = () => button('撤销'), redo = () => button('重做'), saveButton = () => button('保存界面');
-const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+const undo = () => button('撤销'), redo = () => button('重做');
+const read = async () => parseProject((await readSavedProjectSource(projectFile)).value).project;
 const settle = () => page!.evaluate('async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }');
 
 async function writeReport() { await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2)); }
@@ -99,21 +116,23 @@ async function check(name: string, work: () => Promise<void>) {
   await writeReport();
   console.log('通过：' + name);
 }
-async function scope(expected: 'map' | 'node' | 'call' | 'group' | 'edge') {
+async function scope(mapId: string, expected: 'map' | 'node' | 'call' | 'group' | 'edge') {
   await expect(inspector()).toHaveAttribute('data-ui-flow-view', expected);
+  if (expected === 'map') await expect(inspector()).toHaveAttribute('data-ui-focused-member', mapId);
+  else await expect(inspector()).toHaveAttribute('data-ui-object-attachment', mapRootId(mapId));
   await expect(flow()).toHaveAttribute('data-flow-inspector-target', expected);
   await expect(flow()).toBeVisible();
 }
 async function openGroup(id: string) {
-  const summary = inspectorView().locator(`[data-ui-inspector-group="${id}"] > summary`);
+  const summary = flow().locator(`[data-ui-inspector-group="${id}"] > summary`);
   await openDisclosureAncestors(summary);
   await expect(summary).toBeVisible();
 }
-async function returnMapInspector() {
+async function returnMapInspector(mapId: string) {
   if (await inspector().getAttribute('data-ui-flow-view') !== 'map') {
     await inspector().locator('.ui-inspector-header').getByRole('button', { name: '返回整张图设置', exact: true }).click();
   }
-  await scope('map');
+  await scope(mapId, 'map');
 }
 async function currentView(mapId: string, viewId = 'root', kind: 'root' | 'call' | 'group' = 'root') {
   await expect(surface(mapId)).toHaveCount(1);
@@ -129,15 +148,25 @@ async function back(mapId: string) {
 async function rootView(mapId: string) {
   for (let depth = 0; depth < 8 && await surface(mapId).getAttribute('data-flow-view-id') !== 'root'; depth++) await back(mapId);
   await currentView(mapId);
-  await returnMapInspector();
+  await returnMapInspector(mapId);
 }
-async function selectMap(mapId: string, returnRoot = true) {
-  await page!.locator(`[data-hierarchy-id="${mapId}"] .ui-hierarchy-caption`).click();
-  await scope('map');
-  if (returnRoot) await rootView(mapId);
+async function selectMap(mapId: string) {
+  const ownerId = mapRootId(mapId);
+  const tree = page!.getByRole('tree', { name: '界面对象树', exact: true });
+  const row = tree.locator(`[data-hierarchy-id="${ownerId}"]`);
+  await row.locator('.ui-hierarchy-caption').click();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(tree.locator(`[data-hierarchy-id="${mapId}"]`)).toHaveCount(0);
+  await expect(inspector()).toHaveAttribute('data-ui-object-root', 'true');
+  const member = inspectorView().locator(`[data-ui-object-components="${ownerId}"] [data-ui-object-component="${mapId}"]`);
+  await expect(member).toBeVisible();
+  await surface(mapId).dblclick();
+  await expect(member).toHaveAttribute('data-ui-member-focused', 'true');
+  await rootView(mapId);
+  await expect(flowNode(mapId, ids.a)).toHaveAttribute('role', 'button');
 }
-async function setLayout(value: 'flow' | 'grid') {
-  await returnMapInspector(); await openGroup('flow-mode');
+async function setLayout(mapId: string, value: 'flow' | 'grid') {
+  await returnMapInspector(mapId); await openGroup('flow-mode');
   await field('流程图排列').selectOption(value);
   await settle();
 }
@@ -152,15 +181,32 @@ async function enterCall(mapId: string, callId: string, targetId: string, keyboa
   await expect(breadcrumb(mapId).getByRole('button', { name: '返回上一级剧情图', exact: true })).toBeVisible();
 }
 async function selectNode(mapId: string, nodeId: string) {
-  await returnMapInspector();
+  await returnMapInspector(mapId);
   await flowNode(mapId, nodeId).click();
-  await scope('node');
+  await scope(mapId, 'node');
   await expect(flow()).toHaveAttribute('data-flow-editing-node', nodeId);
 }
+async function openCustomXText() {
+  await flow().getByRole('button', { name: '编辑节点文字', exact: true }).click();
+  const dialog = nodeTextDialog();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('只影响当前图中的本节点');
+  const firstPart = dialog.getByRole('textbox', { name: '节点文字第 1 段', exact: true });
+  const secondPart = dialog.getByRole('textbox', { name: '节点文字第 2 段', exact: true });
+  await expect(firstPart).toHaveAttribute('data-flow-node-field', ids.x);
+  return { dialog, firstPart, secondPart };
+}
+async function expectSavedCustomXText() {
+  const { dialog, firstPart, secondPart } = await openCustomXText();
+  await expect(firstPart).toHaveValue('本图共享 X');
+  await expect(secondPart).toHaveValue('旧版文字〖原样〗');
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
 async function selectCall(mapId: string, callId: string) {
-  await returnMapInspector();
+  await returnMapInspector(mapId);
   await callCard(mapId, callId).click();
-  await scope('call');
+  await scope(mapId, 'call');
   await expect(flow().locator(`[data-flow-call-detail="${callId}"]`)).toBeVisible();
 }
 async function position(x: number, y: number) {
@@ -171,14 +217,13 @@ async function position(x: number, y: number) {
   await expect(field('节点纵向位置')).toHaveValue(String(y));
 }
 async function save() {
-  if (await saveButton().isEnabled()) await saveButton().click();
-  await expect(page!.locator('.ui-save-status')).toHaveAttribute('data-dirty', 'false', { timeout: 30000 });
-  await expect(saveButton()).toBeDisabled();
+  if (await workbenchSaveState(page!).getAttribute('data-unsaved') === 'true') await saveWorkbenchProject(page!, 30000);
+  else await expectWorkbenchSaved(page!, 30000);
   savedBytes = await fs.readFile(projectFile, 'utf8');
   return read();
 }
 async function unchanged() {
-  await expect(saveButton()).toBeDisabled();
+  await expectWorkbenchSaved(page!);
   assert.equal(await fs.readFile(projectFile, 'utf8'), savedBytes, 'Viewing/navigating calls must not save a display or story edit.');
 }
 async function storyUnchanged(project?: Project) {
@@ -186,7 +231,7 @@ async function storyUnchanged(project?: Project) {
   assert.deepEqual(storySnapshot(saved), originalStory, 'Local graph navigation/layout edits must preserve the real story and source text.');
   assert.equal(saved.scriptText?.content, fixture.originalScript);
   assert.equal(projectToText(saved), fixture.originalScript);
-  assert.deepEqual(appearanceSnapshot(saved), originalAppearance, 'Old segmented text and black backdrop settings must remain exact.');
+  assert.deepEqual(appearanceSnapshot(saved), originalAppearance, '根对象布局、成员分段文字样式与黑底设置必须保持一致。');
 }
 async function graphSnapshot(mapId: string, nodeIds: string[], edges?: [string, string][]) {
   const result = await surface(mapId).evaluate(element => ({
@@ -235,7 +280,7 @@ async function inspectEdge(mapId: string, from: string, to: string) {
   const clicks = evidence.edgeClicks as unknown[] | undefined;
   evidence.edgeClicks = [...(clicks ?? []), { from, to, ...hitTest }];
   await page!.mouse.click(point.x, point.y);
-  await scope('edge');
+  await scope(mapId, 'edge');
   await expect(surface(mapId).locator(`[data-flow-edge-from="${from}"][data-flow-edge-to="${to}"]`)).toHaveAttribute('data-flow-edge-selected', '');
   await expect(flow().locator(`[data-flow-edge-source="${from}:${to}"]`)).toBeVisible();
   return flow().locator('.flow-content-path').allTextContents();
@@ -305,7 +350,7 @@ try {
   await fs.writeFile(path.join(output, 'fixture-source.json'), JSON.stringify(initial, null, 2));
   await launch();
 
-  await check('旧跟随剧本根图显示 A→调用X→B→调用X→C，正文不会并列泄漏', async () => {
+  await check('跟随剧本成员根图显示 A→调用X→B→调用X→C，正文不会并列泄漏', async () => {
     const saved = await read();
     assert.equal(componentIn(saved, ids.script).list?.flowContent, undefined);
     evidence.scriptRoot = await graphSnapshot(ids.script, fixture.rootIds, fixture.rootEdges);
@@ -330,7 +375,9 @@ try {
     await selectCall(ids.script, ids.first);
     await currentView(ids.script);
     await expect(flow().getByRole('button', { name: '进入子剧情', exact: true })).toBeVisible();
+    await expect(flow().getByRole('button', { name: '编辑节点文字', exact: true })).toHaveCount(0);
     await expect(field('节点文字第 1 段')).toHaveCount(0);
+    await expect(nodeTextDialog()).toHaveCount(0);
     evidence.firstDetail = await flow().locator(`[data-flow-call-detail="${ids.first}"]`).innerText();
     await unchanged();
   });
@@ -348,7 +395,7 @@ try {
     assert.ok(paths.join('\n').includes('嵌套调用 Y'));
     await expect(flow().getByRole('button', { name: '定位路径剧情：X 的实际选择', exact: true })).toBeVisible();
     evidence.branchPaths = paths;
-    await returnMapInspector(); await unchanged();
+    await returnMapInspector(ids.script); await unchanged();
   });
 
   await check('嵌套 Y 双击进入后逐层返回 X 和根图', async () => {
@@ -366,12 +413,12 @@ try {
     await enterCall(ids.script, ids.nested, ids.y, true);
     await breadcrumb(ids.script).getByRole('button', { name: '返回上一级剧情图', exact: true }).press('Escape');
     await currentView(ids.script, xView, 'call');
-    await scope('call');
+    await scope(ids.script, 'call');
     await expect(flow().locator(`[data-flow-call-detail="${ids.nested}"]`)).toBeVisible();
     // Escape first leaves a selected card's inspector. The next press then
     // returns one view; this preserves the existing inspector-first shortcut.
     await breadcrumb(ids.script).getByRole('button', { name: '返回上一级剧情图', exact: true }).press('Escape');
-    await currentView(ids.script, xView, 'call'); await scope('map');
+    await currentView(ids.script, xView, 'call'); await scope(ids.script, 'map');
     await breadcrumb(ids.script).getByRole('button', { name: '返回上一级剧情图', exact: true }).press('Escape');
     await currentView(ids.script); await unchanged();
   });
@@ -386,7 +433,7 @@ try {
     await back(ids.script); await currentView(ids.script);
     const paths = await inspectEdge(ids.script, secondCard, ids.c);
     assert.ok(paths.join('\n').includes('第二次调用 X'));
-    await returnMapInspector(); await unchanged();
+    await returnMapInspector(ids.script); await unchanged();
   });
 
   await check('递归调用回到已在路径中的 X，导航层数保持有限', async () => {
@@ -404,7 +451,7 @@ try {
     evidence.recursiveNavigation = rounds; await unchanged();
   });
 
-  await check('跟随剧本根调用坐标独立修改、撤销重做并保存到旧位置表', async () => {
+  await check('跟随剧本根调用坐标独立修改、撤销重做并保存到成员根图位置表', async () => {
     await selectCall(ids.script, ids.first);
     const beforeStyle = await callCard(ids.script, ids.first).getAttribute('style');
     await position(360, 180);
@@ -458,7 +505,7 @@ try {
     await rootView(ids.script); await storyUnchanged(saved);
   });
 
-  await check('自定义根调用坐标修改可撤销重做，另一控件和组保持独立', async () => {
+  await check('自定义根调用坐标修改可撤销重做，另一图和组保持独立', async () => {
     await selectMap(ids.custom); await selectCall(ids.custom, ids.first); await position(350, 195);
     await field('节点横向位置').fill('370');
     await undo().click(); await expect(field('节点横向位置')).toHaveValue('350');
@@ -474,8 +521,12 @@ try {
 
   await check('自定义 X 本地文字和子图位置保存，旧括号及黑底样式保留', async () => {
     await enterCall(ids.custom, ids.first, ids.x); await selectNode(ids.custom, ids.x);
-    await field('节点文字第 1 段').fill('本图共享 X');
-    await expect(field('节点文字第 2 段')).toHaveValue('旧版文字〖原样〗');
+    const { dialog, firstPart, secondPart } = await openCustomXText();
+    await expect(firstPart).toHaveValue('共享正文 X');
+    await firstPart.fill('本图共享 X');
+    await expect(secondPart).toHaveValue('旧版文字〖原样〗');
+    await dialog.getByRole('button', { name: '应用文字', exact: true }).click();
+    await expect(dialog).toBeHidden();
     await position(205, 165);
     const saved = await save();
     assert.equal(customIn(saved).entries.find(entry => entry.nodeId === ids.x)?.name, '本图共享 X｜旧版文字〖原样〗');
@@ -497,7 +548,7 @@ try {
     assert.deepEqual(componentIn(saved, ids.script).list?.flowContent?.scriptViews?.[xView]?.[nestedCard], { x: 760, y: 210 });
     await back(ids.custom); await currentView(ids.custom);
     await enterCall(ids.custom, ids.second, ids.x, true); await selectNode(ids.custom, ids.x);
-    await expect(field('节点文字第 1 段')).toHaveValue('本图共享 X');
+    await expectSavedCustomXText();
     await openGroup('flow-node-position'); await expect(field('节点横向位置')).toHaveValue('205');
     saved = await read(); await storyUnchanged(saved); await unchanged();
   });
@@ -513,8 +564,8 @@ try {
     await back(ids.custom); await currentView(ids.custom); await storyUnchanged(saved);
   });
 
-  await check('同控件内容模式往返保留自定义视图、原组和另一图布局', async () => {
-    await returnMapInspector(); await openGroup('flow-mode');
+  await check('同一成员内容模式往返保留自定义视图、原组和另一图布局', async () => {
+    await returnMapInspector(ids.custom); await openGroup('flow-mode');
     await field('剧情图内容来源').selectOption('script');
     await currentView(ids.custom); await graphSnapshot(ids.custom, fixture.rootIds, fixture.rootEdges);
     await field('剧情图内容来源').selectOption('custom');
@@ -527,20 +578,20 @@ try {
   });
 
   await check('跟随剧本目录与分支切换保留调用投影、嵌套和逐层返回', async () => {
-    await selectMap(ids.script); await setLayout('grid');
+    await selectMap(ids.script); await setLayout(ids.script, 'grid');
     await graphSnapshot(ids.script, fixture.rootIds);
     await enterCall(ids.script, ids.first, ids.x); await graphSnapshot(ids.script, fixture.xIds);
     await enterCall(ids.script, ids.nested, ids.y, true); await graphSnapshot(ids.script, fixture.yIds);
     await back(ids.script); await currentView(ids.script, xView, 'call');
-    await returnMapInspector();
+    await returnMapInspector(ids.script);
     await breadcrumb(ids.script).getByRole('button', { name: '返回上一级剧情图', exact: true }).press('Escape');
-    await currentView(ids.script); await setLayout('flow');
+    await currentView(ids.script); await setLayout(ids.script, 'flow');
     await graphSnapshot(ids.script, fixture.rootIds, fixture.rootEdges);
     await save(); await screenshot('06-directory-script-navigation');
   });
 
   await check('自定义目录中调用和旧组都可鼠标键盘进入与返回', async () => {
-    await selectMap(ids.custom); await setLayout('grid');
+    await selectMap(ids.custom); await setLayout(ids.custom, 'grid');
     await graphSnapshot(ids.custom, fixture.customRootIds);
     await enterCall(ids.custom, ids.second, ids.x, true); await graphSnapshot(ids.custom, fixture.xIds);
     await back(ids.custom); await currentView(ids.custom);
@@ -549,7 +600,7 @@ try {
     await flowNode(ids.custom, ids.group).focus(); await flowNode(ids.custom, ids.group).press('Enter');
     await currentView(ids.custom, ids.group, 'group');
     await breadcrumb(ids.custom).getByRole('button', { name: /^(返回上一级剧情图|返回剧情图)$/ }).press('Escape');
-    await currentView(ids.custom); await setLayout('flow'); await save(); await storyUnchanged();
+    await currentView(ids.custom); await setLayout(ids.custom, 'flow'); await save(); await storyUnchanged();
   });
 
   await check('保存重开后两图根调用、共享子图、组坐标和旧文字黑底一致', async () => {
@@ -570,7 +621,7 @@ try {
     assert.deepEqual(await captionAppearance(callCard(ids.custom, ids.first)), callLook);
     await enterCall(ids.custom, ids.second, ids.x); await selectNode(ids.custom, ids.x); await openGroup('flow-node-position');
     await expect(field('节点横向位置')).toHaveValue('205');
-    await expect(field('节点文字第 2 段')).toHaveValue('旧版文字〖原样〗');
+    await expectSavedCustomXText();
     assert.deepEqual(await captionAppearance(flowNode(ids.custom, ids.x)), evidence.customXAppearance);
     await selectCall(ids.custom, ids.nested); await openGroup('flow-node-position'); await expect(field('节点横向位置')).toHaveValue('735');
     await rootView(ids.custom); await flowNode(ids.custom, ids.group).dblclick(); await selectNode(ids.custom, ids.c);

@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type ActorTransitions, type BlueprintGraph, type Project, type StageAction } from '../src/core/model';
@@ -8,8 +9,6 @@ import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/performance-timeline';
 import { interleaveProjectTimelines } from '../src/core/timeline-interleave';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
-import { pythonLiteral } from '../src/runtime/literals';
 
 const nodeRules: ActorTransitions = { enter: { mode: 'none', duration: 0 }, expression: { mode: 'dissolve', duration: .2 }, exit: { mode: 'none', duration: 0 } };
 const outsideRules: ActorTransitions = { enter: { mode: 'fade', duration: 2 }, expression: { mode: 'fade', duration: .9 }, exit: { mode: 'dissolve', duration: 1 } };
@@ -90,21 +89,6 @@ test('compiled flattened actor overrides are scoped across character callbacks a
     const { project, parent, outside, actor } = fixture(savedShow);
     const callback = blueprintFromPerformance(project, [{ kind: 'stopMusic', fade: 0 }], '角色出现时');
     addProjectGraphs(project, callback); project.characters[0].blueprintId = callback.id;
-    const compiled = compileProject(project);
-    assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-    const script = compiled.files['game/story.rpy'];
-    const parentCode = script.split('label vn_blueprint_' + parent.id)[1].split('\nlabel ')[0];
-    const append = '$ vn_actor_transition_overrides = vn_actor_transition_overrides + [' + pythonLiteral(JSON.stringify({ ...parentRules, ...innerRules })) + ']';
-    const pushAt = parentCode.indexOf(append), popAt = parentCode.indexOf('$ vn_actor_transition_overrides = vn_actor_transition_overrides[:-1]');
-    const dynamicAt = parentCode.indexOf('$ renpy.dynamic("vn_actor_transition_overrides")');
-    assert.ok(dynamicAt >= 0 && dynamicAt < pushAt && popAt > pushAt, 'copy-on-write stack changes restore the original dynamic value on any label return');
-    const callbackAt = savedShow ? parentCode.indexOf('call vn_blueprint_' + callback.id, pushAt) : parentCode.indexOf('call expression vn_bp_character_label(', pushAt);
-    assert.ok(callbackAt > pushAt && callbackAt < popAt, 'the character callback runs inside the inherited inner call rules');
-    if (!savedShow) assert.match(parentCode.slice(callbackAt, popAt), /if not vn_bp_task_alive\(vn_bp_task\):[\s\S]*?return vn_stage_clock\(\)/, 'cancellation is covered by the graph dynamic scope');
-    assert.ok(parentCode.indexOf('character_id="other"', popAt) > popAt, 'the unwrapped sibling executes after restoring the prior override list');
-    const outsideCode = script.split('label vn_blueprint_' + outside.id)[1].split('\nlabel ')[0];
-    assert.ok(outsideCode.includes('vn_actor_transition_overrides.append(' + pythonLiteral(JSON.stringify(outsideRules)) + ')'));
-    assert.equal(outsideCode.includes('$ renpy.dynamic("vn_actor_transition_overrides")'), false, 'ordinary calls retain their existing code path');
-    assert.ok(Object.values(compiled.sourceMap).some(origin => origin.nodeId === actor.id));
+    assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   }
 });

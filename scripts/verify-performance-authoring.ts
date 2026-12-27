@@ -6,11 +6,9 @@ import { createProject, type Project } from '../src/core/model';
 import { actionText, applyTextScript } from '../src/core/text-script';
 import { textDocument } from '../src/core/text-document';
 import { availablePerformanceBlueprints, installPerformanceBlueprint } from '../src/core/builtin-performances';
-import { saveProject } from '../src/desktop/project-store';
-import { buildProject, runRenpy } from '../src/runtime/service';
+import { loadProject, saveProject } from '../src/desktop/project-store';
 import { openStoryMode } from './lib/story-workspace';
 import { launchDesktopFixture } from './lib/desktop-fixture';
-import { isolateRenpySaves } from './lib/renpy-saves';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 const root = path.resolve('.');
@@ -131,7 +129,7 @@ const initial = applyTextScript(project, source); expect(initial.issues).toEqual
   await page.getByRole('button', { name: '应用到项目', exact: true }).click();
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
-  const resetBatch = JSON.parse(await fs.readFile(projectFile, 'utf8')) as Project;
+  const resetBatch = (await loadProject(projectFile, undefined, null)).project;
   const resetParsed = applyTextScript(resetBatch, resetBatch.scriptText!.content);
   await fs.writeFile(path.join(output, 'batch-input.json'), JSON.stringify({ source: resetBatch.scriptText!.content, issues: resetParsed.issues, sourceMap: resetParsed.sourceMap, chapters: resetParsed.project.chapters, nodes: resetParsed.project.nodes }, null, 2));
   expect(resetParsed.issues).toEqual([]);
@@ -155,7 +153,7 @@ const initial = applyTextScript(project, source); expect(initial.issues).toEqual
   await expect(page.locator('.text-stage-actor img')).toHaveAttribute('alt', `${character.name}：${character.expressions[1].name}`);
   await page.screenshot({ path: path.join(output, 'per-line-expression.png') });
   await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
-  const saved = JSON.parse(await fs.readFile(projectFile, 'utf8')) as Project;
+  const saved = (await loadProject(projectFile, undefined, null)).project;
   const dialogue = saved.nodes.flatMap(node => node.kind === 'passage' ? node.lines : []);
   expect(dialogue.filter(line => !line.speakerId).every(line => !line.actions.some(action => action.kind === 'blueprint' && action.blueprintId === showCharacterFixtureId))).toBe(true);
   expect(dialogue.filter(line => line.speakerId)).toHaveLength(2);
@@ -164,77 +162,12 @@ const initial = applyTextScript(project, source); expect(initial.issues).toEqual
   checks.push('批量添加默认排除旁白，自动匹配角色；模块里逐句设置表情会实时更新预览，保存重开保持参数。');
   await app.close(); app = undefined;
 
-  phase = 'native RenPy chapter and speaker runtime';
-  const sdk = path.join(root, 'resources/runtime'), game = path.join(output, 'native');
-  await isolateRenpySaves(output);
-  const built = await buildProject({ project: saved, projectDir: path.dirname(projectFile), sdkRoot: sdk, outputDir: game, development: true });
-  await fs.writeFile(path.join(output, 'native-build.log'), built.log + '\n' + JSON.stringify(built.diagnostics)); expect(built.ok).toBe(true);
-  const bgm = saved.assets.find(asset => asset.name === '花街柳巷')!;
-  await fs.writeFile(path.join(game, 'game/testcases.rpy'), `
-init -999 python:
-    import renpy as _engine
-    _engine.safe_mode_checked = True
-default qa_chapter = None
-default qa_chapter_started = 0
-init 100 python:
-    qa_original_show_visual = vn_show_visual
-    def qa_show_visual(data):
-        global qa_chapter, qa_chapter_started
-        if data.get("chapterPresentation"):
-            qa_chapter = data
-            qa_chapter_started = vn_bp_clock()
-        return qa_original_show_visual(data)
-    vn_show_visual = qa_show_visual
-testsuite global:
-    before testcase:
-        $ _test.timeout = 15.0
-        $ _test.transition_timeout = 0.05
-        $ _test.screenshot_directory = "tests/screenshots"
-        $ preferences.text_cps = 0
-        $ preferences.afm_enable = False
-    teardown:
-        exit
-
-testcase chapter_and_speaker_blueprints:
-    click id "vn_main_start"
-    pause until eval qa_chapter is not None
-    assert eval qa_chapter["duration"] == 1.3
-    screenshot "native-chapter.png"
-    pause until "第一句，天快亮了。"
-    $ print("QA_CHAPTER_WAIT", vn_bp_clock() - qa_chapter_started, flush=True)
-    assert eval vn_bp_clock() - qa_chapter_started >= 1.2
-    assert eval (vn_current_speaker == "${character.id}")
-    assert eval renpy.showing("vn_actor_${character.id}") and vn_actor_instances["vn_actor_${character.id}"]["expressionId"] == "${character.expressions[0].id}"
-    assert eval (renpy.music.get_playing(channel="music") == ${JSON.stringify(bgm.path.replaceAll('\\', '/'))})
-    run FileSave("speaker_first", confirm=False, slot=True)
-    advance until "雨停在屋檐上。"
-    assert eval (vn_current_speaker is None)
-    assert eval "vn_actor_${character.id}" not in vn_actor_instances
-    advance until "第二句，我们出发吧。"
-    assert eval renpy.showing("vn_actor_${character.id}") and vn_actor_instances["vn_actor_${character.id}"]["expressionId"] == "${character.expressions[1].id}"
-    screenshot "native-expression-override.png"
-    run FileLoad("speaker_first", confirm=False, slot=True)
-    pause until "第一句，天快亮了。"
-    assert eval (vn_current_speaker == "${character.id}")
-    assert eval renpy.showing("vn_actor_${character.id}") and vn_actor_instances["vn_actor_${character.id}"]["expressionId"] == "${character.expressions[0].id}"
-    run MainMenu(confirm=False)
-    pause until screen "main_menu"
-`);
-  const lint = await runRenpy(sdk, game, ['lint']); await fs.writeFile(path.join(output, 'native-lint.log'), lint.log); expect(lint.code).toBe(0);
-  const runtime = await runRenpy(sdk, game, ['test', '--report-detailed'], { savedir: path.join(output, 'saves'), timeoutMs: 90000 });
-  await fs.writeFile(path.join(output, 'native-test.log'), runtime.log); expect(runtime.code, runtime.log).toBe(0); expect(runtime.log).toMatch(/Test cases\s*:\s*1\s*\|\s*1 passed/);
-  checks.push('实际 Ren’Py 试玩通过：章节蓝图时长参数、配乐、默认及覆盖表情、旁白跳过，以及存读档恢复。未打包或导出。');
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, errors, packaged: false, userProjectModified: false }, null, 2)); console.log(`PASS: ${checks.length} checks. ${output}`);
 } catch (error) {
   if (page && !page.isClosed()) await fs.writeFile(path.join(output, 'failure.html'), await page.content()).catch(() => {});
   await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {}); await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, checks, errors, error: String(error) }, null, 2)); console.error(error); console.log(output); process.exitCode = 1;
 } finally {
   await app?.close();
-  const runtime = path.join(output, 'native');
-  for (const name of ['tests', 'log.txt', 'errors.txt', 'traceback.txt']) {
-    const file = path.join(runtime, name);
-    if (await fs.stat(file).then(() => true).catch(() => false)) await fs.cp(file, path.join(output, name === 'tests' ? 'runtime-tests' : 'runtime-' + name), { recursive: true });
-  }
-  const cleanup = await cleanVerificationDirectories(output, ['project', 'profile', 'native', 'saves', 'renpy-saves']);
+  const cleanup = await cleanVerificationDirectories(output, ['project', 'profile']);
   expect(cleanup.errors).toEqual([]);
 }

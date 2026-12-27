@@ -14,10 +14,14 @@ interface PageScope {
   canvasHit: (clientX: number, clientY: number) => string | undefined;
 }
 
-const PageContext = createContext<PageScope | undefined>(undefined);
+interface PageRequest { pageId?: string; select: (pageId?: string) => void }
+const PageContext = createContext<(PageScope & { request: PageRequest }) | undefined>(undefined);
+
+export function useUiPageRequest() { return useContext(PageContext)?.request; }
 
 export function UiReferenceScope({ children, ...scope }: PageScope & { children: ReactNode }) {
-  return <PageContext.Provider value={scope}>{children}</PageContext.Provider>;
+  const [pageId, select] = useState<string>();
+  return <PageContext.Provider value={{ ...scope, request: { pageId, select } }}>{children}</PageContext.Provider>;
 }
 
 interface ReferenceField {

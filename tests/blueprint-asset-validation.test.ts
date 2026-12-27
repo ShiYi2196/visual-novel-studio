@@ -7,24 +7,25 @@ import { useTimelineDefault } from '../src/core/timeline-component';
 import { applyTextScript } from '../src/core/text-script';
 import { validateProject } from '../src/core/validate';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
 function chapterFixture() {
   const project = createProject();
   project.assets = [
     { id: 'title', name: '章节题图', kind: 'image', path: 'title.png' },
+    { id: 'backdrop', name: '章节背景', kind: 'image', path: 'backdrop.png' },
     { id: 'music', name: '花街柳巷', kind: 'audio', path: 'music.ogg' },
     { id: 'other_music', name: '另一首配乐', kind: 'audio', path: 'other.ogg' },
   ];
   const [owner, timeline] = chapterBlueprintPair(createChapterPerformance(project, 'image', {
-    kind: 'chapter', title: '第一章 · 酒醒城破', subtitle: '', duration: 7, titleImageId: 'title', soundId: 'music',
+    kind: 'chapter', title: '第一章 · 酒醒城破', subtitle: '', duration: 7, titleImageId: 'title', backgroundId: 'backdrop', soundId: 'music',
   }));
   owner.name = owner.callName = '章节进入演出';
   project.blueprints.push(owner, timeline);
   return { project, owner, timeline };
 }
 
-test('a chapter still compiles and plays after its child timeline stops exposing music', () => {
+test('章节子时间轴收回音效输入后，Godot 调用与核心预演都使用固定音效', () => {
   const { project, owner, timeline } = chapterFixture();
   const music = timeline.nodes.find(node => node.type === 'playSound')!;
   useTimelineDefault(timeline, music.id, 'assetId');
@@ -35,9 +36,15 @@ test('a chapter still compiles and plays after its child timeline stops exposing
   assert.deepEqual(parsed.issues, []);
   const loaded = projectSchema.parse(JSON.parse(JSON.stringify(parsed.project)));
   assert.deepEqual(validateProject(loaded).filter(issue => issue.severity === 'error'), []);
-  const compiled = compileProject(loaded);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy']);
+  const { book, media, diagnostics } = compileGodotStory(loaded, {}, 'chapter-timeline');
+  assert.deepEqual(diagnostics, []);
+  const call = book.programs[owner.id].blocks.flatMap(block => block.statements).find(statement => statement.kind === 'callGraph');
+  assert.ok(call && call.kind === 'callGraph');
+  assert.equal(call.graphId, timeline.id);
+  assert.ok(!Object.hasOwn(call.args, 'sound'));
+  assert.ok(book.programs[timeline.id].blocks.some(block => block.statements.some(statement => statement.kind === 'effect'
+    && statement.effectId === 'playSound' && statement.args[0].kind === 'const' && statement.args[0].value === 'music')));
+  assert.deepEqual([...media.keys()].sort(), ['backdrop', 'music', 'title']);
   const context = previewActionContext(loaded);
   const actions = expandPreviewActions(loaded, [{ kind: 'blueprint', blueprintId: owner.id }], context);
   assert.equal(context.incomplete, false);
@@ -53,8 +60,12 @@ test('an unconnected asset input accepts audio overrides but still rejects missi
   const call = { kind: 'blueprint' as const, blueprintId: owner.id, inputs: { sound: 'other_music' } };
   line.actions = [call];
   assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+  const { media, diagnostics } = compileGodotStory(project, {}, 'chapter-override');
+  assert.deepEqual(diagnostics, []);
+  assert.ok(media.has('music'));
+  assert.ok(!media.has('other_music'));
   call.inputs.sound = 'missing_music';
-  assert.ok(validateProject(project).some(issue => issue.lineId === line.id && issue.message.includes('missing_music')));
+  assert.ok(validateProject(project).some(issue => issue.severity === 'error' && issue.lineId === line.id && issue.message.includes('missing_music')));
 });
 
 test('connected chapter assets still reject audio in image inputs and images in music inputs', () => {

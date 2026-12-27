@@ -95,9 +95,9 @@ try {
     const result = await page!.evaluate(project => window.studio!.exportGame(project), saved);
     await fs.writeFile(path.join(output, 'export.log'), result?.log ?? 'No result');
     expect(result?.ok, JSON.stringify(result?.diagnostics)).toBe(true);
-    const zip = (await fs.readdir(exports)).find(name => name.endsWith('.zip'))!; expect(zip).toBeTruthy();
-    exported = await verifyInstanceExport(path.join(exports, zip), output, saved.id);
-    checks.push('安装版实际导出 Windows ZIP；独立 EXE 在仅系统 PATH 下完成多实例显示、跨背景保留、隐藏与存读档。');
+    expect(result?.outputPath).toBeTruthy();
+    exported = await verifyInstanceExport(result!.outputPath!, output, saved.id);
+    checks.push('安装版实际导出 Windows 游戏，检查同名 EXE 和 PCK 文件及其签名。');
   }
   expect(errors).toEqual([]);
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', installedExecutable, checks, errors, exported }, null, 2));

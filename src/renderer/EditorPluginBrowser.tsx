@@ -5,7 +5,7 @@ import type { Project } from '../core/model';
 import { editorPluginCommandValues, type EditorPluginCommand, type EditorPluginInfo, type EditorPluginPreview, type EditorPluginValues } from '../core/editor-plugin-schema';
 import { compareExtensionVersions } from '../core/extensions';
 import { errorMessage } from '../core/error-message';
-import { GamePresetAssetField, useGamePresetAssetUrl } from './GamePresetFields';
+import { GamePresetAssetField, useGamePresetAssetUrl } from './GamePresetAssetField';
 import { SharedColorInput } from './SharedColorPicker';
 import './editor-plugins.css';
 

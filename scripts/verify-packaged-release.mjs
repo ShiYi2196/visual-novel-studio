@@ -7,6 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { bundledDocumentMappings, verifyBundledDocumentLinks } from './lib/packaged-documents.mjs';
+import distribution from '../src/desktop/godot-distribution.json' with { type: 'json' };
+import { godotBinaries, godotExecutable, godotLicenseDirectory } from './prepare-godot.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const execute = promisify(execFile);
@@ -66,7 +68,7 @@ async function checkAsar(application) {
   for (const file of buildFiles) {
     assert.equal(bytesDigest(asar.extractFile(archive, archivePath(file.path))), file.sha256, `ASAR differs from this build: ${file.path}`);
   }
-  for (const worker of ['dist-desktop/image-metadata-worker.cjs', 'dist-desktop/editor-plugin-worker.cjs']) {
+  for (const worker of ['dist-desktop/image-metadata-worker.cjs', 'dist-desktop/editor-plugin-worker.cjs', 'dist-desktop/godot-viewport.exe']) {
     assert.equal(asar.statFile(archive, archivePath(worker)).unpacked, true, `${worker} must run from the unpacked path.`);
     assert.equal(await digest(path.join(application, 'resources/app.asar.unpacked', worker)), await digest(path.join(root, worker)));
   }
@@ -85,24 +87,43 @@ async function checkDocs(application, manifest, portable = false) {
   }
   return { files: delivered.length, ...verifyBundledDocumentLinks(documents, new Set(packaged.keys())) };
 }
+
+async function checkGodotResources(application) {
+  const resources = path.join(application, 'resources/resources');
+  const excluded = new Set(['runtime', 'spine', 'single-exe', 'tools', 'export-tools.json']);
+  const unexpected = (await fs.readdir(resources)).filter(name => excluded.has(name.toLowerCase()));
+  assert.deepEqual(unexpected, [], '发行包包含已停用的运行时或导出工具。');
+  const binaries = godotBinaries.map(name => 'godot-bin/' + name);
+  const delivered = await fs.readdir(path.join(resources, 'godot-bin'));
+  assert.deepEqual(delivered.sort(), [...godotBinaries].sort(), 'Godot 程序目录应仅包含标准版程序和三个平台的正式发行模板。');
+  const required = [
+    ...Object.keys(distribution.licenses).map(name => godotLicenseDirectory + '/' + name),
+    ...binaries, 'godot/project.godot', 'godot/main.tscn', 'godot/player.gd', 'godot/story.gd',
+    'godot/blueprint_vm.gd', 'godot/tools/pack.gd', 'CONTENT-NOTICES.md',
+  ];
+  for (const relative of required) {
+    const info = await fs.stat(path.join(resources, relative));
+    assert.ok(info.isFile() && info.size > 0, `发行资源缺失或为空，${relative}`);
+  }
+  return required.length;
+}
+
 try {
+  const requiredResources = await checkGodotResources(source);
   const expected = await collect(source);
+  const shipped = new Map(expected.map(item => [item.path, item.sha256]));
+  for (const name of godotBinaries) {
+    const hash = name === godotExecutable ? distribution.playerSha256 : distribution.templates[name];
+    assert.equal(shipped.get('resources/resources/godot-bin/' + name), hash, '发行包中的 Godot 文件版本不符：' + name);
+  }
+  for (const [name, hash] of Object.entries(distribution.licenses)) {
+    assert.equal(shipped.get('resources/resources/' + godotLicenseDirectory + '/' + name), hash, '发行包中的 Godot 许可版本不符：' + name);
+  }
   await fs.writeFile(path.join(output, 'build-manifest.json'), JSON.stringify({ version, files: expected }, null, 2));
   const disallowed = expected.filter(item => /(?:^|\/)(?:artifacts|work|node_modules|\.git|__pycache__|saves|cache|data)(?:\/|$)|(?:^|\/)AGENTS\.md$|启动开发版\.cmd$|运行开发版本\.cmd$|(?:^|\/)ai-settings\.json$|\.(?:p12|pfx|jks|keystore|map)$/i.test(item.path));
-  // Electron's renderer snapshot has no .map files; bundled engines may retain
-  // compiled Python/Ren'Py modules, which are runtime inputs rather than caches.
-  assert.deepEqual(disallowed, [], 'Application contains local/development files.');
-  const resources = path.join(source, 'resources/resources');
-  const required = [
-    'runtime/renpy.py', 'runtime/LICENSE.txt', 'runtime/lib/py3-windows-x86_64/python.exe',
-    'single-exe/launcher.exe', 'single-exe/icon-tool.exe',
-    'spine/vns_spine.py', 'spine/vns_spine.dll', 'spine/LICENSE-Spine.txt',
-    'spine/android/armeabi-v7a/libvns_spine.so', 'spine/android/arm64-v8a/libvns_spine.so',
-    'spine/android/x86_64/libvns_spine.so', 'tools/unpack_verified.py', 'THIRD-PARTY-NOTICES.txt', 'CONTENT-NOTICES.md',
-  ];
-  for (const relative of required) assert.ok((await fs.stat(path.join(resources, relative))).size > 0, `Runtime resource missing: ${relative}`);
+  assert.deepEqual(disallowed, [], '发行包包含本机数据或开发文件。');
   assert.ok(!expected.some(item => /(?:^|\/)resources\/resources\/(?:templates\/(?:aihong|hungry-lamb|studio-neutral|studio-wayfarer|studio-martial-growth)\/|example\/|extensions\/(?:.*\/)?(?:local\.aihong-[^/]+|studio\.(?:aihong-interface-layout|neutral|wayfarer|wayfarer-kit|attribute-check|martial-growth)(?:-\d+\.\d+\.\d+)?)\/)/i.test(item.path)));
-  report.checks.push({ kind: 'build', files: expected.length, bytes: expected.reduce((sum, file) => sum + file.bytes, 0), requiredResources: required.length,
+  report.checks.push({ kind: 'build', files: expected.length, bytes: expected.reduce((sum, file) => sum + file.bytes, 0), requiredResources,
     asar: await checkAsar(source), docs: await checkDocs(source, expected) });
   const archives = [
     { kind: 'installer', filename: `Visual Novel Studio Setup ${version}.exe` },
@@ -134,6 +155,7 @@ try {
       await extract(archive, destination);
       application = path.join(destination, `Visual-Novel-Studio-${version}`);
     }
+    await checkGodotResources(application);
     const actual = await collect(application);
     const extras = kind === 'portable' ? ['portable.json', '使用说明.md'] : [];
     assert.deepEqual(actual.map(item => item.path).sort(), [...expected.map(item => item.path), ...extras].sort(), `${kind} contains missing or extra files.`);

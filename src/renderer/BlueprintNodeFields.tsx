@@ -1,6 +1,8 @@
 import { authoringItem, noUiComponents } from '../core/authoring-index';
 import { immutableAuthoringIndex } from './authoring-index';
-import { uiSpineEvents, uiSpineNamedChoices } from '../core/ui-spine';
+import { uiSpineEvents } from '../core/ui-spine';
+import { uiPlaybackNodeKind } from '../core/blueprint-ui-playback';
+import { PlaybackAnimationField, PlaybackClipField, PlaybackTargetField } from './BlueprintPlaybackFields';
 import { uiVideoEvents } from '../core/ui-video';
 import { uiImageEvents } from '../core/ui-image';
 import { isUiControlOptionNode } from '../core/ui-control-options';
@@ -16,7 +18,11 @@ import { BlueprintTaskFields } from './BlueprintTaskFields';
 import { isBlueprintTaskNode } from '../core/blueprint-tasks';
 import { BlueprintChoiceFields } from './BlueprintChoiceFields';
 import { isBlueprintChoiceType } from '../core/blueprint-choice';
-import { blueprintRoundModes } from '../core/blueprint-numeric';
+import { numericNodeDefinition } from '../core/blueprints/numeric-registry';
+import { backgroundTransitions, stageTransitionModes } from '../core/blueprints/stage-contracts';
+import { stageTrackVisible } from '../core/blueprints/stage-flow-contracts';
+import { stageAssetInput, stageNodeDefinition } from '../core/blueprints/stage-registry';
+import { firstMusicTrack } from '../core/music-track-id';
 import { Crosshair } from 'lucide-react';
 import { IconButton } from './components';
 import { MusicTrackInput } from './MusicTrackField';
@@ -42,7 +48,7 @@ import { uiControllerRouteKey } from '../core/ui-controller-routes';
 import { uiBehaviorRouteChoices } from './ui-behavior-authoring';
 import { UiControllerSourceSelect } from './UiControllerSourceSelect';
 import { type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type VariableValue } from '../core/model';
-import { blueprintInputValue, blueprintKeyNames, blueprintTypeNames, defaultBlueprintValue, type BlueprintDataType } from '../core/blueprint';
+import { blueprintInputValue, blueprintKeyNames, blueprintPlaybackModes, blueprintTypeNames, defaultBlueprintValue, type BlueprintDataType } from '../core/blueprint';
 import { uiProperties, uiPropertyApplies, type UiProperty } from '../core/ui';
 import { uiPropertySources } from '../core/ui-properties';
 import { playerPreferences } from '../core/preferences';
@@ -76,7 +82,6 @@ import { componentEventValueKeys, componentPageMessages, isComponentBlueprintNod
 import { componentDefinitionV2 } from '../core/component-v2-contract';
 
 export interface BlueprintFieldProps { project: Project; graph: BlueprintGraph; node: BlueprintNode; edit: (edit: (node: BlueprintNode) => void) => void }
-const transitionOptions = { none: '无', dissolve: '溶解', fade: '淡入淡出', move: '移动' };
 function InlineField({ label, children }: { label: string; children: ReactNode }) { return <label className="blueprint-inline-field"><span>{label}</span>{children}</label>; }
 function ButtonEventTargetField({ project, graph, node, edit, surface }: BlueprintFieldProps & { surface: 'card' | 'inspector' }) {
   const scope = typeof node.properties.uiInstanceId === 'string' && node.properties.uiInstanceId || graph.uiInstanceId;
@@ -133,7 +138,7 @@ export function blueprintActorMotionFields({ project, graph, node, edit }: Bluep
       : [];
   });
 }
-export function BlueprintInlineValue({ project, graph, node, pin, edit, label: labelOverride, inputOptions, onLocateComponent, surface = 'inspector' }: BlueprintFieldProps & { pin: BlueprintPin; label?: string; surface?: 'card' | 'inspector'; onLocateComponent?: (id: string) => void; inputOptions?: { type?: BlueprintDataType; fallback?: BlueprintValue; assetKind?: 'image' | 'audio'; componentKind?: 'spine' | 'video'; min?: number; max?: number; step?: number | 'any' } }) {
+export function BlueprintInlineValue({ project, graph, node, pin, edit, label: labelOverride, inputOptions, onLocateComponent, surface = 'inspector' }: BlueprintFieldProps & { pin: BlueprintPin; label?: string; surface?: 'card' | 'inspector'; onLocateComponent?: (id: string) => void; inputOptions?: { type?: BlueprintDataType; fallback?: BlueprintValue; assetKind?: 'image' | 'audio'; min?: number; max?: number; step?: number | 'any' } }) {
   if (node.type === 'uiComponentRoute' && pin.id === 'target') return <small>连接“读取输入”的组件输出</small>;
   if (pin.dataType === 'uiObject') return <small>需要对象连线</small>;
   const uiIndex = () => immutableAuthoringIndex.ui(project);
@@ -146,16 +151,18 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
   if (node.type === 'setSpineSpeed' && pin.id === 'speed') {
     return <SpineSpeedValueInput value={value ?? 1} onChange={change} label={label} />;
   }
-  if (node.type === 'playSpine' && pin.id === 'animation') {
-    const choices = uiSpineNamedChoices(project.assets, 'animation'), selected = String(value ?? '');
-    return <div className="blueprint-value-input"><select aria-label={label} value={selected} onChange={event => change(event.target.value)}>
-      <option value="">请选择动画</option>
-      {selected && (!Object.hasOwn(choices, selected) || typeof value !== 'string') && <option value={selected}>原值不可用 · {selected}</option>}
-      {Object.entries(choices).map(([name, text]) => <option key={name} value={name}>{text}</option>)}
-    </select>{surface === 'inspector' && <small className="blueprint-value-unit">换素材后按当前素材校验名称；不会重写设计素材。</small>}</div>;
-  }
+  const playback = pin.id === 'componentId' && uiPlaybackNodeKind(node.type);
+  if (playback) return <PlaybackTargetField {...{ project, graph, node, edit, label, surface, onLocateComponent }} kind={playback} />;
+  if (node.type === 'playAudio' && pin.id === 'assetId') return <AssetReferenceInput project={project} compact={surface === 'card'} preview={surface === 'inspector'} kind="audio" label={label}
+    value={typeof value === 'string' ? value : undefined} empty="沿用组件素材" onChange={change} />;
+  const modes = pin.dataType === 'boolean' && blueprintPlaybackModes(node.type, pin.id);
+  if (modes && typeof value === 'boolean') return <select aria-label={label} value={String(value)} onChange={event => change(event.currentTarget.value === 'true')}>
+    <option value="true">{modes.true}</option><option value="false">{modes.false}</option>
+  </select>;
+  if (node.type === 'playSpine' && pin.id === 'animation') return <PlaybackAnimationField {...{ project, graph, node, edit, label, surface }} component={blueprintUiPropertyAnalysis(project).component(graph, node)} />;
   const called = ['callFunction', 'callMacro', 'startTask', 'debounce'].includes(node.type) ? projectGraphs(project).find(graph => graph.id === node.properties.graphId) : undefined;
   const argument = called?.exposedInputs.find(input => `arg_${input.id}` === pin.id);
+  if (called?.native && argument) return <span title="旧脚本参数仅供查阅">{String(value ?? argument.defaultValue ?? '')}</span>;
   if (called && argument && isTimelineComponent(called) && pin.dataType === 'asset') return <div className="timeline-default-asset"><BlueprintParameterValue compact={surface === 'card'} project={project} graph={called} pin={argument} label={label} value={value ?? argument.defaultValue ?? ''} onChange={change} /><button type="button" className="text-button" title="未传入时沿用时间轴内的默认素材" aria-label={label + ' · 使用默认素材'} disabled={!Object.hasOwn(node.properties, key)} onClick={() => change(undefined)}>默认</button></div>;
   const componentField = (control: ReactNode) => pin.dataType !== 'component' || !onLocateComponent ? control : <div className="blueprint-reference-value">{control}<IconButton title={label + ' · 在设计中定位'} disabled={!value || !authoringItem(uiIndex().byId, value)} onClick={() => onLocateComponent(String(value))}><Crosshair size={13} /></IconButton></div>;
   if (called && argument) return componentField(<BlueprintParameterValue compact={surface === 'card'} project={project} graph={called} pin={argument} label={label} value={value ?? defaultBlueprintValue(pin.dataType)} onChange={change} componentIds={argument.dataType === 'component' && graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents).map(item => item.id) : undefined} />);
@@ -185,12 +192,11 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
     const choices = blueprintActorExpressionChoices(character, value);
     return actorField(<select aria-label={label} value={String(value ?? '')} onChange={event => change(event.target.value)}><option value="">默认表情</option>{choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>);
   }
-  const filter = pin.dataType === 'asset' ? blueprintNodeAssetFilter(node, pin.id, project) : undefined;
+  const filter = pin.dataType === 'asset' ? stageAssetInput(node.type, pin.id)?.resource ?? blueprintNodeAssetFilter(node, pin.id, project) : undefined;
   const numeric = blueprintNumericPresentation(node, pin.id);
-  const audio = ['playAudio', 'pauseAudio', 'stopAudio'].includes(node.type);
-  const candidates = pin.dataType !== 'component' ? noUiComponents : audio ? uiIndex().all.filter(component => component.audioSource && (!graph.uiPageId || uiIndex().byPage.get(graph.uiPageId)?.some(peer => peer.id === component.id) || uiIndex().byPage.get(project.gameRuntime?.pageId ?? '')?.some(peer => peer.id === component.id))) : graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all;
-  const componentIds = pin.dataType !== 'component' ? undefined : isUiControlOptionNode(node.type) ? candidates.filter(component => uiControlDefinition(project, component)?.choice).map(component => component.id) : audio || graph.uiPageId ? candidates.map(component => component.id) : undefined;
-  const control = <BlueprintValueInput compact={surface === 'card'} componentIds={componentIds} project={project} label={label} type={pin.dataType} value={value} onChange={change} assetKind={filter?.kind} assetCategory={filter?.category} componentKind={['playSpine', 'pauseSpine', 'setSpineSpeed'].includes(node.type) ? 'spine' : ['playUiVideo', 'pauseUiVideo', 'stopUiVideo'].includes(node.type) ? 'video' : undefined} {...numeric} {...inputOptions} />;
+  const candidates = pin.dataType !== 'component' ? noUiComponents : graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all;
+  const componentIds = pin.dataType !== 'component' ? undefined : isUiControlOptionNode(node.type) ? candidates.filter(component => uiControlDefinition(project, component)?.choice).map(component => component.id) : graph.uiPageId ? candidates.map(component => component.id) : undefined;
+  const control = <BlueprintValueInput compact={surface === 'card'} componentIds={componentIds} project={project} label={label} type={pin.dataType} value={value} onChange={change} assetKind={filter?.kind} assetCategory={filter?.category} {...numeric} {...inputOptions} />;
   if (actor) return actorField(control);
   return componentField(control);
 }
@@ -239,12 +245,18 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   const inspectorLabels: Record<string, string> = node.type === 'literal' ? { type: '固定值类型', value: '固定值' } : node.type === 'compare' ? { type: '比较的数据类型', operator: '比较方式' } : node.type === 'math' ? { operation: '计算方式' } : {};
   const fieldLabel = (key: string, label: string) => surface === 'inspector' ? inspectorLabels[key] ?? label : label;
   const accessibleLabel = (key: string, label: string) => surface === 'inspector' && inspectorLabels[key] ? inspectorLabels[key] : node.name + ' · ' + label;
-  const select = (key: string, label: string, choices: Record<string, string>, fallback = '') => {
+  const select = (key: string, label: string, choices: Record<string, string>, fallback = '', retiredName?: string) => {
     const current = String(node.properties[key] ?? fallback);
-    return <InlineField key={key} label={fieldLabel(key, label)}><select aria-label={accessibleLabel(key, label)} value={current} onChange={event => set(key, event.target.value)}><option value="">请选择</option>{current && !Object.hasOwn(choices, current) && <option value={current}>失效选项 · {current}</option>}{Object.entries(choices).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></InlineField>;
+    return <InlineField key={key} label={fieldLabel(key, label)}><select aria-label={accessibleLabel(key, label)} value={current} onChange={event => set(key, event.target.value)}><option value="">请选择</option>{current && !Object.hasOwn(choices, current) && <option value={current} disabled={!!retiredName}>{retiredName ? retiredName + '（旧脚本已停用）' : '失效选项 · ' + current}</option>}{Object.entries(choices).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></InlineField>;
   };
   const list = (items: { id: string; name: string }[]) => Object.fromEntries(items.map(item => [item.id, item.name]));
   const fields: ReactNode[] = [], advancedFields: ReactNode[] = [];
+  if (surface === 'inspector' && node.type === 'playAudio') {
+    fields.push(<small key="audio-asset" className="blueprint-playback-hint">留空沿用音源的素材。试玩和发布时，请使用固定音频素材。</small>);
+  }
+  if (surface === 'inspector' && ['playUiAnimation', 'playUiAnimationPreset', 'animateUiProperty'].includes(node.type)) {
+    fields.push(<small key="animation-wait" className="blueprint-playback-hint">显示、定时或悬停时要执行下一步，请{node.type === 'animateUiProperty' ? '关闭「等待结束」' : '选「立即继续」'}。</small>);
+  }
   if (node.type === 'showCharacter') fields.push(<BlueprintActorInputMessages key="actor-inputs" project={project} graph={graph} node={node} />);
   const controlledPropertyHint = (target: BlueprintUiPropertyControl) => {
     const source = `参数“${target.parameterName}”`, mode = target.control.mode === 'follow' ? '单向跟随' : '双向同步';
@@ -252,8 +264,9 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
     const behavior = node.type === 'getUiDefault' ? '读取保存的设计默认值，不读取当前参数值。'
       : node.type === 'getUiProperty' ? '读取参数驱动的当前有效值。'
       : node.type === 'resetUiProperty' ? '清除临时覆盖与动画后继续使用参数；不修改参数，也不解除关联。'
-      : target.control.mode === 'follow' ? (node.type === 'animateUiProperty' ? '这项属性动画不会启动。' : '这次赋值不会改写这一项。') + '其他属性和控件事件仍可运行。'
-      : (node.type === 'animateUiProperty' ? '动画变化会写回参数。' : '赋值会写回参数。') + '共享此参数的属性随之更新；程序写入不触发用户改值事件。';
+      : node.type === 'animateUiProperty' ? 'Godot 试玩和发布不能对已关联的属性播放动画，请改用未关联的属性。'
+      : target.control.mode === 'follow' ? '这次赋值不会改写这一项。其他属性和控件事件仍可运行。'
+      : '赋值会写回参数。共享此参数的属性随之更新；程序写入不触发用户改值事件。';
     return <small key="property-control" role={target.control.mode === 'follow' && ['setUiProperty', 'animateUiProperty', 'setSpineSpeed'].includes(node.type) ? 'status' : undefined}>{mode}{source}。{behavior}</small>;
   };
   if (isStageObjectBlueprintNode(node.type) && surface === 'inspector') fields.push(<StageObjectNodeFields key="stage-object" project={project} graph={graph} node={node} edit={edit} />);
@@ -262,10 +275,13 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   if (isBlueprintChoiceType(node.type)) fields.push(<BlueprintChoiceFields key="choices" project={project} graph={graph} node={node} edit={edit} surface={surface} />);
   if (['callFunction', 'callMacro'].includes(node.type) && graphShowsActors(project, String(node.properties.graphId))) advancedFields.push(<ActorTransitionFields key="actorTransitions" label="本次角色过渡" sources={{ label: '蓝图内角色与节点设置', unresolved: true }} value={parseActorTransitions(node.properties.actorTransitions)} onChange={value => set('actorTransitions', value ? JSON.stringify(value) : '')} />);
   if (['showCharacter'].includes(node.type)) advancedFields.push(<BlueprintActorTransitionFields key="actorTransitions" project={project} graph={graph} node={node} onChange={value => set('actorTransitions', value ? JSON.stringify(value) : '')} />);
-  else if (['showBackground', 'hideCharacter', 'switchScene'].includes(node.type)) fields.push(select(node.type === 'switchScene' ? 'mode' : 'transition', '过渡', node.type === 'hideCharacter' ? transitionOptions : { none: '无', dissolve: '溶解', fade: '淡入淡出' }, 'none'));
+  else if (['hideCharacter', 'switchScene'].includes(node.type)) fields.push(select(node.type === 'switchScene' ? 'mode' : 'transition', '过渡', node.type === 'hideCharacter' ? stageTransitionModes : backgroundTransitions, 'none'));
   advancedFields.push(...blueprintActorMotionFields({ project, graph, node, edit }));
   if (node.type === 'camera') fields.push(select('easing', '缓动', uiAnimationEasings, 'ease'));
-  if (node.type === 'round') fields.push(select('mode', '取整方式', blueprintRoundModes, 'nearest'));
+  const numericDefinition = numericNodeDefinition(node.type);
+  if (numericDefinition) {
+    for (const field of numericDefinition.selectFields) fields.push(select(field.id, field.label, field.options, field.defaultValue));
+  }
   if (node.type === 'math') fields.push(select('operation', '运算', blueprintMathOperations, 'add'));
   if (node.type === 'compare' || node.type === 'literal' || node.type === 'getMinigameValue') {
     const pin = node.pins.find(pin => pin.dataType !== 'exec'), actual = pin?.dataType ?? 'string';
@@ -278,7 +294,13 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
   if (node.type === 'getGameData') fields.push(<label key="gameData" className="blueprint-inline-field"><span>游戏数据</span><select aria-label={node.name + ' · 游戏数据'} value={String(node.properties.field ?? '')} onChange={event => edit(target => { target.properties.field = event.target.value; })}><option value="">选择只读数据</option>{gameDataGroups(gameData.filter(entry => !entry.list)).map(group => <optgroup key={group.name} label={group.name}>{group.entries.map(entry => <option key={entry.key} value={entry.key}>{entry.name}</option>)}</optgroup>)}</select></label>);
   if (node.type === 'getInput') fields.push(select('inputId', '输入参数', list(graph.exposedInputs)));
   if (node.type === 'setOutput') fields.push(select('outputId', '输出参数', list(graph.exposedOutputs)));
-  if (['callFunction', 'callMacro'].includes(node.type)) { const called = projectGraphs(project).find(item => item.id === node.properties.graphId); fields.push(select('graphId', isTimelineComponent(called) ? '时间轴预设' : '调用蓝图', list(projectGraphs(project).filter(item => item.id !== graph.id && (isTimelineComponent(called) === isTimelineComponent(item)))))); }
+  if (['callFunction', 'callMacro'].includes(node.type)) {
+    const graphs = projectGraphs(project);
+    const called = graphs.find(item => item.id === node.properties.graphId);
+    const candidates = graphs.filter(item => !item.native && item.id !== graph.id && isTimelineComponent(called) === isTimelineComponent(item));
+    fields.push(select('graphId', isTimelineComponent(called) ? '时间轴预设' : '调用蓝图', list(candidates), '', called?.native ? called.name : undefined));
+    if (called?.native) fields.push(<small key="retired" role="alert">「{called.name}」来自已停用的 Ren’Py 扩展，请更换蓝图。</small>);
+  }
   if (node.type === 'effect') fields.push(select('effectId', '演出效果', list(project.effects)));
   if (isUiControlOptionNode(node.type)) fields.push(<BlueprintControlOptionFields key="control-options" project={project} graph={graph} node={node} edit={edit} />);
   if (node.type === 'focusUiComponent') fields.push(<small key="focus-contract">“请求已接受”只表示已排队；后一个被接受的请求替换前一个。实际焦点在宿主刷新后通过只读“输入焦点”查询。隐藏、禁用、只读、模态遮挡或离页取消旧请求，程序聚焦/释放不触发文字提交。</small>);
@@ -303,10 +325,12 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
     else if (propertyControls.contextDependent(graph, node) && node.type === 'resetUiProperty') fields.push(<small key="property-control">重置清除临时覆盖与动画，保留运行时控件的参数关联。</small>);
     if (!target && component && info && surface === 'inspector') fields.push(<small key="property-sources">{uiPropertySources(component, node.properties.property as UiProperty).join(' → ')}</small>);
   }
-  if(['playUiAnimation','stopUiAnimationPlayback'].includes(node.type))fields.push(select('animationId','界面动画',list((project.ui.animations??[]).map(a=>({...a,name:a.name+' / '+(a.pageId.startsWith('ui:')?uiPageNames[a.pageId.slice(3) as keyof typeof uiPageNames]:uiIndex().customPageById.get(a.pageId)?.name??'缺失页面')+(a.uiInstanceId&&a.uiInstanceId!=='base'?' / '+(project.ui.instances?.find(i=>i.id===a.uiInstanceId)?.name??'缺失方案'): '')})))));
+  if (node.type === 'playUiAnimation' || node.type === 'stopUiAnimationPlayback') fields.push(<InlineField key="animationId" label="界面动画">
+    <PlaybackClipField {...{ project, graph, node, edit, surface }} label={accessibleLabel('animationId', '界面动画')} />
+  </InlineField>);
   if(node.type==='playUiAnimationPreset') fields.push(select('presetId','通用动画预设',list(uiAnimationPresets(project.ui).map(preset=>({id:preset.id,name:preset.name+' · '+preset.duration+' 秒'})))));
-  if(node.type==='playUiAnimation') {
-    fields.push(select('playMode','播放方向',uiAnimationPlayModes,'forward'));
+  if (node.type === 'playUiAnimation') fields.push(select('playMode', '播放方向', uiAnimationPlayModes, 'forward'));
+  if (node.type === 'playUiAnimation' && surface === 'inspector') {
     const controlled = propertyControls.writes(graph, node), invalid = controlled.find(item => item.problem), following = controlled.filter(item => item.control.mode === 'follow'), syncing = controlled.filter(item => item.control.mode === 'sync');
     if (invalid) fields.push(<small key="animation-invalid" role="status">{invalid.problem} 请先修复对应轨道属性的来源；这段动画不会启动。</small>);
     else if (following.length) fields.push(<small key="animation-follow" role="status">{blueprintUiPropertyControlTargets(following)}为单向跟随参数，这段动画不会启动。请调整对应轨道，或将属性改为双向同步/默认设置。</small>);
@@ -330,9 +354,13 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
     else if (target) fields.push(<small key="spine-loop-control">循环方式{target.control.mode === 'follow' ? `单向跟随参数“${target.parameterName}”，播放仍会执行，循环输入沿用参数值。` : `与参数“${target.parameterName}”双向同步，本次循环输入会写回参数。`}</small>);
   }
   if (['getPlayerPreference', 'setPlayerPreference'].includes(node.type)) fields.push(select('preference', '玩家选项', Object.fromEntries(Object.entries(playerPreferences).map(([key, value]) => [key, value.name])), 'musicVolume'));
-  if (['playSound', 'stopMusic'].includes(node.type)) fields.push(select('channel', '通道', { ...(node.type === 'stopMusic' ? { music: '背景音乐' } : {}), sound: '音效', ambient: '环境音' }, node.type === 'stopMusic' ? 'music' : 'sound'));
-  if (node.type === 'playMusic' || node.type === 'setMusicVolume' || node.type === 'stopMusic' && (node.properties.channel ?? 'music') === 'music') {
-    fields.push(<InlineField key="music-track" label="背景音乐轨道"><MusicTrackInput value={typeof node.properties.track === 'number' ? node.properties.track : undefined} label={accessibleLabel('track', '背景音乐轨道')} onChange={track => edit(target => { if (track === 1) delete target.properties.track; else target.properties.track = track; })} /></InlineField>);
+  const route = stageNodeDefinition(node.type)?.route;
+  if (route && 'select' in route) {
+    const field = route.select;
+    fields.push(select(field.id, field.label, field.options, field.defaultValue));
+  }
+  if (route && stageTrackVisible(route, node.properties)) {
+    fields.push(<InlineField key="music-track" label="背景音乐轨道"><MusicTrackInput value={typeof node.properties.track === 'number' ? node.properties.track : undefined} label={accessibleLabel('track', '背景音乐轨道')} onChange={track => edit(target => { if (track === firstMusicTrack) delete target.properties.track; else target.properties.track = track; })} /></InlineField>);
   }
   if (node.type === 'eventClick' || node.type === 'eventButton') fields.push(<ButtonEventTargetField key="componentId" project={project} graph={graph} node={node} edit={edit} surface={surface} />);
   if (node.type === 'eventTextCommitted' || node.type === 'eventValueChanged') {
@@ -342,8 +370,11 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
     fields.push(select('componentId', textCommit ? '输入控件' : '控件', list(choices)));
   }
   if (node.type === 'eventImage') fields.push(select('componentId', '图片', list((graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all).filter(c => c.kind === 'image').map(c => ({ id: c.id, name: c.name || c.text || c.id })))), select('trigger', '触发时机', uiImageEvents, 'loaded'));
-  if (node.type === 'eventSpine') fields.push(select('componentId', '骨骼', list((graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all).filter(c => c.kind === 'spine').map(c => ({ id: c.id, name: c.name || c.text || c.id })))), select('trigger', '触发时机', uiSpineEvents, 'completed'));
-  if (node.type === 'eventVideo') fields.push(select('componentId', '视频', list((graph.uiPageId ? (uiIndex().byPage.get(graph.uiPageId) ?? noUiComponents) : uiIndex().all).filter(c => c.kind === 'video').map(c => ({ id: c.id, name: c.name || c.text || c.id })))), select('trigger', '触发时机', uiVideoEvents, 'ended'));
+  if (node.type === 'eventSpine' || node.type === 'eventVideo') {
+    const spine = node.type === 'eventSpine', label = spine ? '骨骼' : '视频';
+    fields.push(<InlineField key="componentId" label={label}><PlaybackTargetField {...{ project, graph, node, edit, surface }} label={accessibleLabel('componentId', label)} kind={spine ? 'spine' : 'video'} /></InlineField>,
+      select('trigger', '触发时机', spine ? uiSpineEvents : uiVideoEvents, spine ? 'completed' : 'ended'));
+  }
   if(node.type==='eventButton')fields.push(select('trigger','触发时机',Object.fromEntries(Object.entries(uiButtonEvents).map(([id,e])=>[id,e.name+' · '+e.unreal])),'hover'));
   if (!graph.uiPageId&&(node.type === 'eventKey' || node.type === 'eventTimer')) fields.push(select('pageId', '界面', list([...project.ui.customPages, ...standardUiEventPages.filter(page => !project.ui.disabledPages?.includes(page.name)).map(page => ({...page,name:uiPageNames[page.name as keyof typeof uiPageNames]}))])));
   if (!graph.uiPageId&&['eventKey','eventTimer'].includes(node.type) && String(node.properties.pageId ?? '').startsWith('ui:')) fields.push(select('uiInstanceId', '作用方案', {'':'所有方案',base:'默认界面',...Object.fromEntries((project.ui.instances??[]).map(instance=>[instance.id,instance.name]))}));

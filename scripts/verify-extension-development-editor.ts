@@ -324,7 +324,7 @@ try {
   for (const directory of [developmentParent, draftParent, packages]) await fs.mkdir(directory);
   process.env.VNS_CONTENT_ROOT = contentRoot; delete process.env.VNS_TEST_ROOT;
   evidence.build = await builtFiles(); evidence.productSources = await fingerprints(productSources);
-  evidence.scope = { editor: '统一构建后的源码开发版', fixture: '本轮合成工程、PNG、独立profile与空内容根', runtime: '本脚本不运行Ren’Py或付费AI' };
+  evidence.scope = { editor: '统一构建后的源码开发版', fixture: '本轮合成工程、PNG、独立profile与空内容根', runtime: '仅验收编辑器，不调用付费 AI' };
   fixture = await createStorageFixture(scratch); sourceHashes = await storageTreeHashes(fixture.folder);
   authorHashes = await storageTreeHashes(path.dirname(fixture.authorFile)); originalImage = await fs.readFile(fixture.authorImage);
   await openEditor(fixture.recipientFile);

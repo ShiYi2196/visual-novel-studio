@@ -3,7 +3,7 @@ import type { UiScriptBehavior } from './behavior-script-schema';
 import { behaviorScriptProblem } from './behavior-script';
 import { projectGraphs } from './project-resources';
 import { projectUiInputEventComponents, uiControlValueType, uiTextInput } from './ui-control-events';
-import { parameterSuits } from './game-data';
+import { componentParameterValueProblem } from './component-parameter';
 import { uiRepeatDataProblem, uiRepeatRow } from './ui-repeat';
 import { isUiBehaviorDefinition, uiBehaviorDefinitionProblem, uiBehaviorIsRouteOnly } from './ui-behavior-definition';
 import { uiObjectComponentHasInput } from './ui-object-projection';
@@ -48,7 +48,6 @@ function version2InputProblems(project: Project, peers: readonly UiComponent[], 
     const issue = (problem: string) => issues.push(`输入“${pin.name}”：${problem}`);
     const fallback = componentInputDefault(graph, pin, field);
     if (!input && !pin.required && fallback === '' && componentReferenceField(field)) continue;
-    const expected = componentFieldPinType(field);
     if (input?.source === 'source') {
       if (field.type !== 'object' && field.type !== 'component') { issue('触发对象来源只用于对象或组件字段。'); continue; }
       const customPage = host.page === 'custom' ? project.ui.customPages.find(page => page.components.some(component => component.id === host.id)) : undefined;
@@ -60,13 +59,14 @@ function version2InputProblems(project: Project, peers: readonly UiComponent[], 
     }
     if (input?.source === 'messageName' && field.type === 'variable') { issue('消息名称是文字，不能作为作品变量引用。'); continue; }
     if (input?.source === 'parameter') {
-      const variable = project.variables.find(variable => variable.id === input.parameterId);
-      if (!variable || !parameterSuits(variable) || variable.type !== expected) issue('参数来源不存在或值类型不符。');
+      const problem = componentParameterValueProblem(project, field, input.parameterId, '参数来源不存在或值类型不符。');
+      if (problem) issue(problem);
       const rowProblem = uiRepeatDataProblem(project, peers, host, input.parameterId);
       if (rowProblem) issue(rowProblem);
       if (field.type === 'variable') issue('作品变量字段需要选择变量引用，不能读取后只传当前值。');
       continue;
     }
+    const expected = componentFieldPinType(field);
     if (input?.source === 'pageInput') {
       const pageId = host.page === 'custom' ? project.ui.customPages.find(page => page.components.some(component => component.id === host.id))?.id : 'ui:' + host.page;
       const parameter = project.ui.pageInterfaces?.[input.pageId]?.inputs.find(parameter => parameter.id === input.parameterId);

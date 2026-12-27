@@ -1,4 +1,5 @@
 import type { Condition, GalleryGroup, Project, UiComponent, VariableValue } from './model';
+import { conditionParameterIds } from './condition-description';
 import { matches } from './preview-route';
 import { managedCollectionItems } from './ui-managed-collection-data';
 
@@ -37,9 +38,7 @@ export function galleryUnlockCondition(component: UiComponent, group: GalleryGro
   return group.variantUnlockWhen?.[id] ?? group.unlockWhen ?? component.list?.galleryUnlockWhen?.[id];
 }
 
-export function conditionParameterIds(condition: Condition): string[] {
-  return condition.kind === 'compare' ? [condition.variableId] : condition.kind === 'not' ? conditionParameterIds(condition.condition) : [...new Set(condition.conditions.flatMap(conditionParameterIds))];
-}
+export { conditionParameterIds };
 
 export function galleryUnlockedAssets(component: UiComponent, group: GalleryGroup, unlocks?: readonly string[], values: Record<string, VariableValue> = {}): string[] {
   if (unlocks === undefined) return group.assetIds;

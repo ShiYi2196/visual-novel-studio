@@ -359,7 +359,7 @@ try {
     await detail().getByRole('combobox', { name: '联动属性', exact: true }).selectOption('visible'); await expect(detail().getByRole('combobox', { name: '属性控制方式', exact: true })).toHaveValue('sync');
     await expect(detail().getByRole('combobox', { name: '联动参数', exact: true })).toHaveValue('sidebar_visible');
     await library().getByRole('button', { name: '页面设置', exact: true }).click(); await expectDetail('page-settings', 'page-settings');
-    await detail().getByRole('button', { name: '页面使用位置', exact: true }).click(); const dialog = page!.getByRole('dialog', { name: '页面使用位置', exact: true }); await expect(dialog).toBeVisible(); await dialog.getByRole('button', { name: '关闭页面使用位置', exact: true }).click();
+    await detail().getByRole('button', { name: '页面入口', exact: true }).click(); const dialog = page!.getByRole('dialog', { name: '页面入口', exact: true }); await expect(dialog).toBeVisible(); await dialog.getByRole('button', { name: '关闭页面入口', exact: true }).click();
     await assertBrowsingOnly(bytes); await screenshot('04-page-settings-entry');
   });
   await check('属性关联切换本图设置后保留本地控件和未应用表单', async () => {

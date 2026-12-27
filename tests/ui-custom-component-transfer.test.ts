@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-script';
 import { buildExtension } from '../src/core/extension-authoring';
 import { extensionResourceModified, planExtension } from '../src/core/extensions';
-import { createProject, projectSchema, type BlueprintGraph } from '../src/core/model';
+import { createProject, projectSchema, type BlueprintGraph, type UiComponent } from '../src/core/model';
 import { componentV2ProjectFormat } from '../src/core/project-format';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { hideInheritedUiObject, removeUiObject } from '../src/core/ui-hierarchy-edit';
+import { insertUiObject, uiObjectRoot } from '../src/core/ui-objects';
 import { createUiPrefab, instantiateUiPrefab } from '../src/core/ui-prefab';
-import { control, expectCandidate, install, packageSource, sha256 } from './helpers/extension-packages';
+import { expectCandidate, install, packageSource, sha256 } from './helpers/extension-packages';
 
 function fixture() {
   const project = createProject('自定义组件复制');
@@ -17,14 +18,18 @@ function fixture() {
   const graph: BlueprintGraph = { id: 'update_text', name: '更新文字组件', kind: 'function', nodes: [], links: [],
     script: { language: 'vns-ts', version: 2, source }, ...behaviorScriptPins(compileBehaviorScript(source, { version: 2 })),
     componentDefinition: { version: 2, targets: { text: 'text' } } };
-  const owner = control('owner', 'main', 'panel', { objectRoot: true, name: '装载对象', scriptBehaviors: [{ version: 2 as const, id: 'update_instance', name: '此处文字',
-    graphId: graph.id, definition: true, event: 'click', sourceId: 'trigger', inputs: { text: { source: 'component', componentId: 'text' } } }] });
-  const trigger = control('trigger', 'main', 'button', { parentId: owner.id, name: '触发按钮' });
-  const label = control('text', 'main', 'text', { parentId: owner.id, name: '目标文字' });
-  project.ui.components = [owner, trigger, label];
   project.ui.pages = { main: { layout: 'custom' }, pause: { layout: 'custom' } };
+  const owner = insertUiObject(project, 'ui:main', undefined, { name: '装载对象' });
+  const triggerRoot = insertUiObject(project, 'ui:main', undefined, { parentId: owner.id, name: '触发按钮' });
+  const labelRoot = insertUiObject(project, 'ui:main', undefined, { parentId: owner.id, name: '目标文字' });
+  const sharedRect = { x: 0, y: 0, width: 1, height: 1 };
+  const trigger: UiComponent = { ...sharedRect, id: 'trigger', page: 'main', kind: 'button', objectId: triggerRoot.id, text: '更新' };
+  const label: UiComponent = { ...sharedRect, id: 'text', page: 'main', kind: 'text', objectId: labelRoot.id, text: '目标文字' };
+  project.ui.components.push(trigger, label);
+  owner.scriptBehaviors = [{ version: 2, id: 'update_instance', name: '此处文字', graphId: graph.id, definition: true,
+    event: 'click', sourceId: trigger.id, inputs: { text: { source: 'component', componentId: label.id } } }];
   project.blueprints = [graph];
-  return { project, owner, trigger, label, graph };
+  return { project, owner, triggerRoot, trigger, label, graph };
 }
 
 function verifyCopy(project: ReturnType<typeof createProject>, rootId: string, graphId: string) {
@@ -33,10 +38,14 @@ function verifyCopy(project: ReturnType<typeof createProject>, rootId: string, g
   const input = behavior.inputs.text;
   assert.equal(behavior.graphId, graphId);
   assert.equal(behavior.name, '此处文字');
-  assert.equal(source?.parentId, rootId);
-  assert.equal(source?.kind, 'button');
-  assert.equal(input?.source, 'component');
-  assert.equal(project.ui.components.find(item => item.id === (input?.source === 'component' ? input.componentId : ''))?.parentId, rootId);
+  assert.equal(root.objectRoot, true);
+  assert.ok(source?.kind === 'button');
+  assert.equal(uiObjectRoot(project.ui.components, source.id)?.parentId, rootId);
+  assert.ok(input?.source === 'component');
+  const target = project.ui.components.find(item => item.id === input.componentId);
+  assert.ok(target?.kind === 'text');
+  assert.equal(uiObjectRoot(project.ui.components, target.id)?.parentId, rootId);
+  assert.notEqual(source.objectId, target.objectId);
   return behavior;
 }
 
@@ -51,15 +60,20 @@ test('custom component copy remaps internal targets and trigger but not its publ
 });
 
 test('deleting, hiding and cross-page cutting a remaining custom component trigger are refused atomically', () => {
-  const { project, trigger } = fixture();
+  const { project, triggerRoot, trigger } = fixture();
   project.ui.instances = [{ id: 'other', name: '继承方案', components: [] }];
   const before = structuredClone(project);
-  assert.throws(() => removeUiObject(project, trigger.id), /自定义组件/);
-  assert.throws(() => pasteUiSelection(project, captureUiSelection(project, 'ui:main', [trigger.id], { cut: true }), 'ui:pause'), /装载对象.*的组件还在使用所选控件/);
+  assert.throws(() => removeUiObject(project, triggerRoot.id), /组件“装载对象”仍引用“更新”/);
+  assert.deepEqual(project, before);
+  const cut = captureUiSelection(project, 'ui:main', [trigger.id], { cut: true });
+  assert.deepEqual(cut.roots, [triggerRoot.id]);
+  assert.throws(() => pasteUiSelection(project, cut, 'ui:pause'), /装载对象.*的组件还在使用所选控件/);
   assert.deepEqual(project, before);
   project.ui.activeInstanceId = 'other';
-  assert.throws(() => hideInheritedUiObject(project, trigger.id), /自定义组件.*触发来源/);
+  const inherited = structuredClone(project);
+  assert.throws(() => hideInheritedUiObject(project, triggerRoot.id), /自定义组件.*触发来源/);
   assert.equal(project.ui.instances[0].hiddenComponentIds, undefined);
+  assert.deepEqual(project, inherited);
 });
 
 test('copy retains settings for a missing definition but capturing a shareable prefab reports what to recover', () => {

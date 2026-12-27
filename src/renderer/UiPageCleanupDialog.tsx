@@ -18,7 +18,8 @@ export function UiPageCleanupDialog({ project, commit, onClose }: { project: Pro
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
   }}>
     <h2>清理多余系统页面</h2>
-    <p>删除所选页面及其布局，可撤销。普通文字输入、角色音量管理和素材会保留。</p>
+    <p>删除所选页面在全部界面方案中的布局和页面数据，可撤销。剧情章节、普通文字输入、角色音量管理和素材会保留。</p>
+    {ids.includes('ui:pause') && project.ui.menuShortcutPage === 'pause' && <p>删除暂停菜单后，菜单快捷键会改用可用的存读档或设置页面。</p>}
     <div className="ui-page-cleanup-list">{pages.map(page => {
       const problem = problems.find(item => item.pageId === page.id);
       return <div key={page.id}><label><input type="checkbox" checked={ids.includes(page.id)} onChange={event => { setError(''); setSelected(previous => event.target.checked ? [...previous, page.id] : previous.filter(id => id !== page.id)); }} /><span>{page.name}</span></label>{problem && <p className="error-text" role="alert">{problem.message}</p>}</div>;

@@ -1,13 +1,13 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUiPropertyFixture } from '../scripts/lib/ui-property-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { uiProperties, uiPropertyDefaults, uiPropertyDefault, uiPropertyValueProblem, uiPropertySources, uiPropertyFallbacks } from '../src/core/ui-properties';
+import { uiProperties, uiPropertyDefaults, uiPropertyDefault, uiPropertyValueProblem, uiPropertyFallbacks } from '../src/core/ui-properties';
 import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { createUiParameterBinding } from '../src/core/ui-logic';
 import { projectForExport } from '../src/core/export-assets';
-import { compileProject } from '../src/runtime/compiler';
 
 function sample(f: ReturnType<typeof createUiPropertyFixture>, events: UiPreviewEvent[]) {
   return previewUiLogic(f.project, f.page.components, f.page.id, {}, events, { trace: true });
@@ -89,17 +89,8 @@ test('color alpha, ranges, capability sources and blueprint-only sound collectio
   assert.ok(uiPropertyValueProblem(f.project, 'borderWidth', -1)); assert.equal(uiPropertyValueProblem(f.project, 'borderWidth', 33), undefined); assert.ok(uiPropertyValueProblem(f.project, 'shadowBlur', Infinity));
   assert.ok(uiPropertyValueProblem(f.project, 'clickSound', 'missing'));
   assert.ok(projectForExport(f.project).assets.some(asset => asset.id === 'click_tone'));
-  assert.ok(uiPropertySources(f.page.components[6], 'background').some(source => source.includes('页面实例覆盖')));
-  const compiled = compileProject(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = Object.values(compiled.files).join('\n');
-  assert.match(source, /for _vn_component index _vn_component in vn_ui_layer_order/);
-  assert.match(source, /use expression .*_component_/);
-  assert.match(source, /vn_ui_box[(]/);
-  assert.match(source, /此属性是只读的运行观察值/);
-  assert.match(source, /vn_ui_play_click/);
+  assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
 });
-
 
 test('progress fill remains independent of the track and hover background', () => {
   const f = createUiPropertyFixture(), component = { id: 'fill', kind: 'progress' as const, page: 'custom' as const, text: '', x: 0, y: 0, width: 1, height: .1, style: { background: '#122233', hoverBackground: '#445566' } };

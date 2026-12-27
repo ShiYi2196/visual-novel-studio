@@ -2,8 +2,10 @@ import { NumberInput } from './NumberInput';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDownToLine, FileText, FolderOpen, Gamepad2, Palette, Play, Search, Settings2, Sparkles, X } from 'lucide-react';
-import { projectSchema, type Project, type VariableValue } from '../core/model';
-import type { PreviewMode, StudioBridge } from '../core/bridge';
+import { projectSchema, type Project } from '../core/model';
+import type { StudioBridge } from '../core/bridge';
+import { PreviewModeSelect } from './PreviewControls';
+import type { PreviewSettings } from './usePreviewPreferences';
 import type { Commit } from './editor';
 import { Field, IconButton, TargetSelect, ValueInput } from './components';
 import { ExportSettingsPanel, type ExportSettingsEdits } from './ExportSettingsPanel';
@@ -29,16 +31,15 @@ const settingsSections = [
 
 const sectionLabel = (id: SettingsSection) => settingsSections.find(section => section.id === id)?.label;
 
-export function ProjectSettings({ project, commit, themeProject = project, commitTheme = commit, playMode, setPlayMode, testEntry, setTestEntry, testVariables, setTestVariables, selectedNodeId, onClose, onPreview, busy, initialSection = 'project', bridge, assetUrl, onExport, exportEdits, onOpenGameRuntime }: {
-  project: Project; commit: Commit; playMode: PreviewMode; setPlayMode: (mode: PreviewMode) => void;
-  testEntry?: string; setTestEntry: (id?: string) => void; testVariables: Record<string, VariableValue>;
-  setTestVariables: (values: Record<string, VariableValue>) => void; selectedNodeId?: string;
+export function ProjectSettings({ project, commit, themeProject = project, commitTheme = commit, previewSettings, playActive, selectedNodeId, onClose, onPreview, busy, initialSection = 'project', bridge, assetUrl, onExport, exportEdits, onOpenGameRuntime }: {
+  project: Project; commit: Commit; previewSettings: PreviewSettings; playActive: boolean; selectedNodeId?: string;
   onClose: () => void; onPreview: () => void; busy: boolean;
-  initialSection?: SettingsSection; bridge: StudioBridge; assetUrl: (id?: string) => string | undefined; onExport: () => void;
+  initialSection?: SettingsSection; bridge: StudioBridge; assetUrl: (id?: string) => string | undefined; onExport: (signingId?: string) => void;
   themeProject?: Project; commitTheme?: Commit;
   onOpenGameRuntime?: OpenGameRuntime;
   exportEdits: ExportSettingsEdits;
 }) {
+  const { values: { mode, entryId, variables: testVariables }, update } = previewSettings;
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -48,6 +49,7 @@ export function ProjectSettings({ project, commit, themeProject = project, commi
   const [query, setQuery] = useState('');
   const [destination, setDestination] = useState<{ topic: SettingsTopic }>();
   const [exportReady, setExportReady] = useState(false);
+  const [signingId, setSigningId] = useState<string>();
   const [exportStatus, setExportStatus] = useState('');
   const [resourceError, setResourceError] = useState('');
   const [resourceOpenError, setResourceOpenError] = useState('');
@@ -85,7 +87,7 @@ export function ProjectSettings({ project, commit, themeProject = project, commi
     <header><Settings2 size={18} /><h2>作品设置</h2><div className="spacer" /><IconButton title="关闭作品设置" onClick={onClose}><X size={18} /></IconButton></header>
     <div className="project-settings-find">
       <form role="search" onSubmit={event => { event.preventDefault(); if (results.length) locate(results[0]); }}>
-        <Search size={16} aria-hidden="true" /><input ref={search} aria-label="查找作品设置" type="search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (query && event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); setQuery(''); } }} placeholder="查找设置，例如：故事入口、游戏图标" />
+        <Search size={16} aria-hidden="true" /><input ref={search} aria-label="查找作品设置" type="search" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (query && event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); setQuery(''); } }} placeholder="查找设置，例如：故事入口、导出文件位置" />
       </form>
       {query.trim() && <div className="project-settings-results"><p role="status">{results.length ? `找到 ${results.length} 项设置，选择后定位到原位置。` : '未找到匹配的设置。换个关键词，或使用下方分类。'}</p>
         {results.length > 0 && <ul aria-label="设置查找结果">{results.map(topic => <li key={topic.label}><button type="button" className="small-button" onClick={() => locate(topic)}>{topic.label}<small>{sectionLabel(topic.section)}</small></button></li>)}</ul>}
@@ -112,15 +114,17 @@ export function ProjectSettings({ project, commit, themeProject = project, commi
           {resources.syncFolders === false && <p className="muted">当前仅素材未启用目录同步，素材显示位置可能与实际文件不同。勾选后，下次保存按项目目录整理。</p>}
           {bridge.openResourceDirectory && <button type="button" className="small-button" disabled={resourceOpening} onClick={() => void openResources()}><FolderOpen size={15} />{resourceOpening ? '正在打开文件夹…' : resourceOpenError ? '重试打开项目资源文件夹' : '打开项目资源文件夹'}</button>}
           {resourceOpenError && <p role="alert" className="settings-resource-error">{resourceOpenError} 请确认工程已保存、资源位置可用，再重试。</p>}
-        </> : section === 'export' ? <ExportSettingsPanel {...exportEdits} project={project} bridge={bridge} assetUrl={assetUrl} onReady={setExportReady} onStatus={setExportStatus} /> : section === 'ai' ? <AiSettings bridge={bridge} /> : section === 'editor' ? <EditorAppearance /> : <><h3>试玩设置</h3><p className="muted">工具栏的「试玩」和 F5 使用这里的设置。只影响这台电脑的试玩，不改变发布的游戏。</p>
-          <div className="settings-play-mode"><Field label="试玩方式"><select value={playMode} onChange={event => setPlayMode(event.target.value as PreviewMode)}><option value="embedded">编辑器内试玩</option><option value="window">独立游戏窗口</option></select></Field></div>
-          <Field label="从这里开始"><TargetSelect project={project} label="从这里开始" value={testEntry} onChange={setTestEntry} empty="作品的故事入口" /></Field>
-          <div className="settings-inline-actions"><button type="button" className="small-button" disabled={!selectedNodeId} onClick={() => setTestEntry(selectedNodeId)}>使用当前段落</button><button type="button" className="text-button" onClick={() => { setTestEntry(undefined); setTestVariables({}); }}>恢复默认试玩设置</button></div>
-          <details className="ui-property-group settings-test-states" open={Object.keys(testVariables).length > 0}><summary>测试初始状态{Object.keys(testVariables).length > 0 ? ` · 已调整 ${Object.keys(testVariables).length} 项` : ` · ${project.variables.length} 项`}</summary><div className="test-variables">{project.variables.length ? project.variables.map(variable => <Field key={variable.id} label={variable.name}><ValueInput label={variable.name} project={project} variable={variable} value={testVariables[variable.id] ?? variable.initial} onChange={value => setTestVariables({ ...testVariables, [variable.id]: value })} /></Field>) : <p className="muted">尚未创建状态，添加后可在这里指定测试值。</p>}</div></details>
+        </> : section === 'export' ? <ExportSettingsPanel {...exportEdits} project={project} bridge={bridge} onReady={setExportReady} onSigning={setSigningId} onStatus={setExportStatus} /> : section === 'ai' ? <AiSettings bridge={bridge} /> : section === 'editor' ? <EditorAppearance /> : <><h3>试玩设置</h3>
+          <p className="muted">「试玩本段」「从本句」「试玩互动」和「试玩探索」仅对本次试玩生效。按 F5 从本次起点重新运行。</p>
+          <div className="settings-play-mode"><Field label="试玩方式" layout="inline"><PreviewModeSelect label="试玩方式" preferred={mode} onChange={mode => update({ mode })} /></Field></div>
+          {playActive && <p className="muted">新的显示方式在下次开始试玩时生效。</p>}
+          <Field label="从这里开始"><TargetSelect project={project} label="从这里开始" value={entryId} onChange={entryId => update({ entryId })} empty="默认启动流程（显示标题）" /></Field>
+          <div className="settings-inline-actions"><button type="button" className="small-button" disabled={!selectedNodeId} onClick={() => update({ entryId: selectedNodeId })}>使用当前段落</button><button type="button" className="text-button" onClick={() => update({ entryId: undefined, variables: {} })}>恢复默认试玩设置</button></div>
+          <details className="ui-property-group settings-test-states" open={Object.keys(testVariables).length > 0}><summary>测试初始状态{Object.keys(testVariables).length > 0 ? ` · 已调整 ${Object.keys(testVariables).length} 项` : ` · ${project.variables.length} 项`}</summary><div className="test-variables">{project.variables.length ? project.variables.map(variable => <Field key={variable.id} label={variable.name}><ValueInput label={variable.name} project={project} variable={variable} value={testVariables[variable.id] ?? variable.initial} onChange={value => update({ variables: { ...testVariables, [variable.id]: value } })} /></Field>) : <p className="muted">尚未创建状态，添加后可在这里指定测试值。</p>}</div></details>
           <p className="test-state-note">片段试玩从所选节点重新建立舞台。测试状态不会改写剧情中的初始值。</p>
         </>}
       </section>
     </div>
-    <footer><span>{section === 'editor' ? '编辑器配色自动保存在本机。' : section === 'ai' ? 'AI 配置仅保存在本机，填写后请在此页保存。' : section === 'play' ? '试玩设置不改变发布的游戏。' : section === 'export' ? exportStatus || '正在准备导出设置…' : '设置随工程保存。完成只关闭此窗口。'}</span><div className="spacer" />{section === 'play' && <button type="button" className="small-button" disabled={busy} onClick={onPreview}><Play size={14} />开始试玩</button>}{section === 'export' && <button type="button" className="primary" disabled={busy || !exportReady} onClick={onExport}><ArrowDownToLine size={14} />导出</button>}<button type="button" className={section === 'export' ? 'small-button' : 'primary'} onClick={onClose}>完成</button></footer>
+    <footer><span>{section === 'editor' ? '编辑器配色自动保存在本机。' : section === 'ai' ? 'AI 配置仅保存在本机，填写后请在此页保存。' : section === 'play' ? '试玩设置不改变发布的游戏。' : section === 'export' ? exportStatus || '正在准备导出设置…' : '设置随工程保存。完成只关闭此窗口。'}</span><div className="spacer" />{section === 'play' && <button type="button" className="small-button" disabled={busy} onClick={onPreview}><Play size={14} />开始试玩</button>}{section === 'export' && <button type="button" className="primary" disabled={busy || !exportReady} onClick={() => onExport(signingId)}><ArrowDownToLine size={14} />导出</button>}<button type="button" className={section === 'export' ? 'small-button' : 'primary'} onClick={onClose}>完成</button></footer>
   </dialog>, document.body);
 }

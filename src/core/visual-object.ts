@@ -5,7 +5,7 @@ import { displayPresetPlacement } from './character-presets';
 import { portraitGeometry } from './portrait';
 import { visualInputKey, visualInstancePath } from './visual-selection';
 import { textEffectInputs } from './ui-text-effects';
-import { visualParameterEntries } from './visual-parameters';
+import { assertSafeVisualParameterPath, visualParameterEntries } from './visual-parameter-entries';
 import { addVisualScalarInputs } from './visual-effect-variables';
 import { defaultParticleEmissionRect, defaultParticleEmitter, particleNumberFieldValues, particleNumberSettings, particleNumberValid } from './particle-authoring';
 import { isVisualVariableMode, resolveVisualVariablePose, visualVariableFrameValue, visualVariableKey } from './composition-variable';
@@ -108,11 +108,24 @@ function collectVisualInputFields(object: VisualObject, clipCandidates: boolean)
 export const visualInputFields = (object: VisualObject) => collectVisualInputFields(object, false);
 export const visualClipInputFields = (object: VisualObject) => collectVisualInputFields(object, true);
 
-export function applyVisualInputs(object: VisualObject, values: Record<string, VariableValue | undefined>, timeScales?: Map<string, number>, includeParameterDefaults = true): VisualObject {
+export type VisualInputValues = Record<string, VariableValue | undefined>;
+
+export function applyVisualInputs(object: VisualObject, values: VisualInputValues, timeScales?: Map<string, number>, includeParameterDefaults = true): VisualObject {
+  const result = applyVisualInputsWithAuthoredVideoDuration(object, values, timeScales, includeParameterDefaults);
+  const limitSources = (item: VisualObject) => {
+    if (item.content === 'video' && item.sourceDuration !== undefined) item.duration = Math.max(0, Math.min(item.duration, videoDurationLimit(item)));
+    item.children?.forEach(limitSources);
+  };
+  limitSources(result);
+  return result;
+}
+
+export function applyVisualInputsWithAuthoredVideoDuration(object: VisualObject, values: VisualInputValues, timeScales?: Map<string, number>, includeParameterDefaults = true): VisualObject {
   const result = cloneData(object);
   // Apply child overrides before scaling their containing performance.
   const entries = visualInputFields(object).filter(field => values[field.key] !== undefined).map(field => ({ path: field.path, value: values[field.key]! }));
   for (const field of visualParameterEntries(object, entries, includeParameterDefaults)) {
+    assertSafeVisualParameterPath(field.path);
     let target = result as unknown as Record<string | number, unknown>;
     const pose = visualInputPoseKey(field.path);
     const variableMode = visualVariableModeAtPath(result, field.path);
@@ -136,8 +149,10 @@ export function applyVisualInputs(object: VisualObject, values: Record<string, V
     let ownerOffset = 0;
     while (field.path[ownerOffset] === 'children') { owner = owner.children![Number(field.path[ownerOffset + 1])]; ownerOffset += 2; }
     for (const part of field.path.slice(0, -1)) {
-      if (target[part] === undefined) target[part] = plainRect && part === 'rect' ? { ...defaultParticleEmissionRect } : {};
-      target = target[part] as Record<string | number, unknown>;
+      if (!Object.hasOwn(target, part) || target[part] === undefined) target[part] = plainRect && part === 'rect' ? { ...defaultParticleEmissionRect } : {};
+      const next = target[part];
+      if (next === null || typeof next !== 'object') throw new Error('视觉参数路径目标无效。');
+      target = next as Record<string | number, unknown>;
     }
     if ((property === 'maskAssetId' || property === 'assetId' && target.content !== 'video') && value === '') { delete target[property]; continue; }
     if (property === 'fontAssetId' && value === '') continue; // Empty input retains the authored font.
@@ -164,11 +179,6 @@ export function applyVisualInputs(object: VisualObject, values: Record<string, V
     }
     else target[property] = resolvedValue;
   }
-  const limitSources = (item: VisualObject) => {
-    if (item.content === 'video' && item.sourceDuration !== undefined) item.duration = Math.max(0, Math.min(item.duration, videoDurationLimit(item)));
-    item.children?.forEach(limitSources);
-  };
-  limitSources(result);
   return result;
 }
 
@@ -434,7 +444,7 @@ export function visualCurve(object: Pick<VisualObject, 'curves'>, key: VisualCur
   }
   return visualVariableFrameValue(base, previous);
 }
-/** A nonlooping video becomes transparent at its end, just like Ren'Py Movie. */
+
 export function videoPlaybackState(object: Pick<VisualObject, 'duration' | 'persistent' | 'loop' | 'mediaOffset'>, elapsed: number, sourceDuration: number) {
   const start = object.mediaOffset ?? 0;
   const available = Number.isFinite(sourceDuration) ? Math.max(0, sourceDuration - start) : Infinity;

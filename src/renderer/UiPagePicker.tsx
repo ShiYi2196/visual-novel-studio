@@ -6,7 +6,10 @@ import { builtinUiPages, type BuiltinUiPage } from '../core/ui-page-catalog';
 import type { UiPageDescriptor } from '../core/ui-pages';
 import { searchUiPageDirectory, uiPickerDirectory } from '../core/ui-page-directory';
 import { uiAuthoringPages } from '../core/ui-page-authoring-visibility';
+import { uiSelectionFallback } from '../core/ui-page-authoring';
+import { optionalUiPanels } from '../core/ui-optional-panels';
 import type { UiPageUsage } from '../core/ui-page-usages';
+import { useUiPageRequest } from './UiReferenceSelect';
 import './ui-page-picker.css';
 
 interface Props {
@@ -26,6 +29,16 @@ export function UiPagePicker({ project, selectedId, advanced, usages, onSelect }
   const filtered = useMemo(() => searchUiPageDirectory(directories, query), [directories, query]);
   const currentGroup = directories.find(group => group.pages.some(page => page.id === selectedId));
   const current = currentGroup?.pages.find(page => page.id === selectedId);
+  const request = useUiPageRequest();
+  useLayoutEffect(() => {
+    if (request?.pageId) {
+      request.select(undefined);
+      if (available.some(page => page.id === request.pageId && !page.disabled)) onSelect(request.pageId);
+    } else if (!current && optionalUiPanels.some(role => selectedId === 'ui:' + role && !project.ui.disabledPages?.includes(role))) {
+      const fallback = uiSelectionFallback(project);
+      onSelect(fallback.page === 'custom' ? fallback.customPageId ?? 'custom' : 'ui:' + fallback.page);
+    }
+  }, [request, available, current, selectedId, project, onSelect]);
   const value = (page: UiPageDescriptor) => page.template && !advanced ? page.kind : !advanced && Object.hasOwn(builtinUiPages, page.id) ? '@page:' + page.id : page.id;
   const caption = (page: UiPageDescriptor) => page.name + (page.disabled ? '（已停用）' : page.template && builtinUiPages[page.kind as BuiltinUiPage].group === 'legacy' ? '（旧版布局）' : '');
   const select = (id: string) => {

@@ -23,11 +23,12 @@ export function textCommandLinks(document: TextDocument, parsed: TextParseResult
     const projection = document.projection[location.sourceLine - 1];
     if (!projection || projection.hidden) return [];
     const row = rows[location.sourceLine - 1] ?? '';
-    const command = row.match(/^(\s*[@／/]\s*(?:剧本跳转|剧本调用|跳转|调用|jump)(?:\s*[:：]\s*|\s+))(.*)$/i);
+    const command = row.match(/^(\s*[@／/]\s*(剧本跳转|剧本调用|跳转|调用|jump|探索出口)(?:\s*[:：]\s*|\s+))(.*)$/i);
     if (!command) return [];
     try {
       const argumentsStart = command[1].length;
-      const binding = bindArguments(command[2], commandSignature('跳转')!.parameters, true).bindings.find(item => item.index === 0);
+      const parameters = commandSignature(command[2])!.parameters;
+      const binding = bindArguments(command[3], parameters, true).bindings.find(item => parameters[item.index]?.kind === 'target');
       if (!binding?.token.raw) return [];
       const { token } = binding;
       const value = argumentText(token.raw), identity = value.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1];
@@ -37,7 +38,7 @@ export function textCommandLinks(document: TextDocument, parsed: TextParseResult
       let from = argumentsStart + token.valueStart, to = argumentsStart + token.end;
       while (to > from && /\s/.test(row[to - 1])) to--;
       if ((row[from] === '"' || row[from] === "'") && row[to - 1] === row[from]) { from++; to--; }
-      const legacy = row.slice(from, to).search(/[-，,\s](?:切换方式|参数)\s*[:：-]/);
+      const legacy = command[2] === '探索出口' ? -1 : row.slice(from, to).search(/[-，,\s](?:切换方式|参数)\s*[:：-]/);
       if (legacy >= 0) to = from + legacy;
       const start = visibleTextOffset(document, projection.rawStart + from), end = visibleTextOffset(document, projection.rawStart + to);
       if (start >= end || sourceTextOffset(document, start) < projection.rawStart) return [];

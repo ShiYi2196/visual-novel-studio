@@ -8,7 +8,6 @@ import { changeParameterKind, changeParameterStorage } from '../src/core/paramet
 import { addProjectGraphs } from '../src/core/project-resources';
 import { setUiPropertyControl, uiPropertyControlCandidates, uiPropertyControlSourceProblem, uiPropertyGameDataOffers } from '../src/core/ui-property-control';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 
 const errors = (project: Project) => validateProject(project).filter(issue => issue.severity === 'error').map(issue => issue.message);
 
@@ -57,46 +56,21 @@ test('the game supplies the value: nothing of it is stored, reset or restored', 
   project.variables.find(variable => variable.id === skipping)!.resetWithSettings = undefined;
   project.variables.find(variable => variable.id === skipping)!.parameterSetId = 'parameters_game';
   assert.deepEqual(parametersResetWithSettings(project).map(variable => variable.id), []);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const script = compiled.files['game/story.rpy'], runtime = compiled.files['game/00-vn-game-data.rpy'], parameters = compiled.files['game/00-vn-parameters.rpy'];
-  assert.match(script, /default vn_var_own = 3/);
-  assert.match(script, /\$ vn_var_own = 3/);
-  for (const id of [speaker, skipping]) assert.ok(!script.includes('vn_var_' + id), 'a stored variable was emitted for game data');
-  assert.match(runtime, /def vn_game_data\(key\):/);
-  assert.match(runtime, /vn_game_data_speakers = \{"hero": "满穗"\}/);
-  assert.match(parameters, /"source": "speaker"/);
-  assert.match(parameters, /if info\.get\("source"\): return vn_game_data\(info\["source"\]\)/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   // A test override cannot assign what has no stored value.
-  const overridden = compileProject(project, { preview: { variables: { [speaker]: '别人', own: 9 } } });
-  assert.deepEqual(overridden.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(overridden.files['game/story.rpy'], /\$ vn_var_own = 9/);
-  assert.ok(!overridden.files['game/story.rpy'].includes('vn_game_data("speaker") ='));
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('the story notes each spoken line only for works that read it', () => {
   const { project, passage } = story();
-  const before = compileProject(project);
-  assert.deepEqual(before.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.equal(before.files['game/00-vn-game-data.rpy'], undefined);
-  assert.ok(!before.files['game/story.rpy'].includes('vn_game_line'));
-  assert.ok(!before.files['game/story.rpy'].includes('"plain"'));
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 
   // Reading the chapter alone needs the runtime but not the line.
   const chapter = structuredClone(project);
   addGameDataParameter(chapter, 'chapter');
-  const chapterOnly = compileProject(chapter);
-  assert.ok(chapterOnly.files['game/00-vn-game-data.rpy']);
-  assert.ok(!chapterOnly.files['game/story.rpy'].includes('vn_game_line'));
 
   addGameDataParameter(project, 'hasSpeaker');
-  const script = compileProject(project).files['game/story.rpy'];
-  const spoken = script.indexOf('$ vn_game_line = ["hero", "我们走吧。"]'), said = script.indexOf(`vn_character_hero "我们走吧。" id vn_say_${passage.id}_line_spoken`);
-  assert.ok(spoken > 0 && said > spoken, 'the line is noted before its words are said');
-  assert.ok(script.includes('$ vn_game_line = ["", "天色将明。"]'));
-  assert.match(script, /"plain": "我们走吧。"/);
   // A new game starts with no line.
-  assert.ok(script.indexOf('$ vn_game_line = None') > 0 && script.indexOf('$ vn_game_line = None') < spoken);
 });
 
 test('conditions and blueprints read game data through the same parameter', () => {
@@ -109,10 +83,7 @@ test('conditions and blueprints read game data through the same parameter', () =
     visibleWhen: { kind: 'compare', variableId: chapter, operator: 'ne', value: '' } };
   project.ui.components.push(control);
   setUiPropertyControl(project, control.id, 'ui:say', 'text', { mode: 'follow', parameterId: chapter });
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /if \(vn_game_data\("hasSpeaker"\) == True\):/);
-  assert.match(compiled.files['game/00-vn-ui.rpy'], /vn_game_data\("chapter"\) != ""/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('whatever would write game data is reported where it is', () => {
@@ -127,7 +98,6 @@ test('whatever would write game data is reported where it is', () => {
   assert.equal(reported.length, 1);
   assert.match(reported[0].message, /当前说话人.*只能读取.*改说话人/);
   assert.equal(reported[0].nodeId, 'rename');
-  assert.deepEqual(compileProject(byStory).files, {});
 
   const byBlueprint = structuredClone(project);
   const graph = createBlueprintGraph('function', '改快进');

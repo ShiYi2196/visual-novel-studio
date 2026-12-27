@@ -11,7 +11,7 @@ import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/bluepri
 import { blueprintChoiceCatalog, blueprintChoiceDefinition, type BlueprintChoiceType } from '../src/core/blueprint-choice';
 import { projectSchema, type Project, type BlueprintNode } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Only isolated development acceptance is permitted.');
 const root = path.resolve('.'), output = path.resolve('artifacts/blueprint-choice-editor', new Date().toISOString().replaceAll(':', '-'));
@@ -68,7 +68,7 @@ try {
   phase = 'type edits retain errors'; const beforeType = selected;
   await inspector().getByLabel(group.select.name + ' · 结果类型', { exact: true }).selectOption('boolean'); saved = await save();
   assert.equal(graph(saved, group.graph.id).nodes.find(node => node.id === group.select.id)!.properties.case_hard, 7); assert.deepEqual(graph(saved, group.graph.id).links, group.graph.links);
-  await expect(inspector().locator('.blueprint-value-error').first()).toBeVisible(); assert.ok(compileProject(saved).diagnostics.some(issue => issue.severity === 'error' && issue.nodeId === group.select.id));
+  await expect(inspector().locator('.blueprint-value-error').first()).toBeVisible(); assert.ok(validateProject(saved).some(issue => issue.severity === 'error' && issue.nodeId === group.select.id));
   await page!.getByRole('button', { name: '撤销', exact: true }).click(); saved = await save(); assert.deepEqual(graph(saved, group.graph.id).nodes.find(node => node.id === group.select.id), beforeType);
   checks.push('A type change preserves incompatible constants and links as visible errors; one undo restores the exact typed interface.');
   phase = 'delete impact'; await select(group.branch); const beforeDelete = graph(saved, group.graph.id);
@@ -80,7 +80,7 @@ try {
   phase = 'save reopen'; const expected = graph(saved, group.graph.id); await close(); await launch(); await openGraph(group.graph.id); assert.deepEqual(graph(await read(), group.graph.id), expected); await select(group.branch); await page!.screenshot({ path: path.join(output, 'choice-rows-reopened.png') });
   phase = 'page draft'; await page!.locator('[data-workspace-tab="ui"]').click(); await page!.getByLabel('界面编辑模式').getByRole('button', { name: '设计', exact: true }).click(); await page!.getByLabel('设计页面', { exact: true }).selectOption(f.page.id); await page!.getByLabel('界面编辑模式').getByRole('button', { name: '事件图', exact: true }).click(); await page!.getByLabel('当前页面事件图', { exact: true }).selectOption(f.pageGraph.id);
   const diskPage = graph(await read(), f.pageGraph.id); await add('selectByKey', 'Select By Key'); assert.deepEqual(graph(await read(), f.pageGraph.id), diskPage); saved = await save(true); assert.ok(graph(saved, f.pageGraph.id).nodes.some(node => node.type === 'selectByKey'));
-  await fs.writeFile(path.join(output, 'authored-project.json'), JSON.stringify(saved, null, 2)); assert.deepEqual(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error'), []); assert.deepEqual(errors, []);
+  await fs.writeFile(path.join(output, 'authored-project.json'), JSON.stringify(saved, null, 2)); assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []); assert.deepEqual(errors, []);
   checks.push('Saved graph interfaces reopen unchanged; the same nodes use isolated page-event drafts.'); report.status = 'passed';
 } catch (error) { report.status = 'failed'; report.phase = phase; report.error = String(error); if (page) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); console.error(error); process.exitCode = 1; }
 finally {

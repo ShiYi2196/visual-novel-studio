@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createProject, type Project } from '../src/core/model';
 import { applyTextScript } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { saveProject } from '../src/desktop/project-store';
 import { openStoryMode } from './lib/story-workspace';
 
@@ -47,7 +47,7 @@ const parsed = applyTextScript(inputProject, source);
 expect(parsed.issues).toEqual([]);
 parsed.project.scriptText = { format: 'vns-text-1', content: source };
 await saveProject(projectFile, parsed.project);
-const runtimeBefore = compileProject(parsed.project).files;
+expect(validateProject(parsed.project).filter(issue => issue.severity === 'error')).toEqual([]);
 const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**'] } } });
 await server.listen();
 const env = Object.fromEntries(Object.entries({ ...process.env, VNS_PROJECT_PATH: projectFile, VNS_USER_DATA: path.join(output, 'profile'), VNS_DEV_URL: `http://127.0.0.1:${(server.httpServer!.address() as { port: number }).port}` }).filter((entry): entry is [string, string] => entry[1] !== undefined));
@@ -128,12 +128,16 @@ try {
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
   const stored = JSON.parse(await fs.readFile(projectFile, 'utf8')) as Project;
   expect(stored.nodes).toEqual(parsed.project.nodes);
-  expect(compileProject(stored).files).toEqual(runtimeBefore);
+  expect(stored.entryId).toBe(parsed.project.entryId);
+  expect(stored.chapters).toEqual(parsed.project.chapters);
+  expect(stored.scenes).toEqual(parsed.project.scenes);
+  expect(stored.ui.chapterTransition).toEqual(parsed.project.ui.chapterTransition);
+  expect(validateProject(stored).filter(issue => issue.severity === 'error')).toEqual([]);
   await page.reload(); await openStoryMode(page, 'text');
   await expect(input).toHaveValue(appliedText);
   await at('@章节题图'); await expect(page.locator('.chapter-preview.is-static')).toBeVisible();
   expect(errors).toEqual([]);
-  checks.push('保存重开仍可预览，节点身份、连接与生成的游戏脚本保持不变。');
+  checks.push('保存重开仍可预览，入口、章节演出、节点身份和连接保持不变，工程校验通过。');
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, errors, packaged: false, userProjectModified: false }, null, 2));
   console.log(`PASS: ${checks.length} checks. ${output}`);
 } catch (error) {

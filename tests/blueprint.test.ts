@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { createProject, projectSchema } from '../src/core/model';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { compileProject } from '../src/runtime/compiler';
 import { blueprintVerificationProject } from '../scripts/fixtures/blueprint-project';
 
 const sample = projectSchema.parse(JSON.parse(readFileSync(new URL('../resources/example/project.vns.json', import.meta.url), 'utf8')));
@@ -15,9 +15,6 @@ test('blueprint character positions accept coordinates outside the screen', () =
   node.properties.x = -.5; node.properties.y = 1.4;
   assert.deepEqual(validateBlueprints(project).filter(issue => issue.severity === 'error'), []);
   assert.equal(projectSchema.safeParse(project).success, true);
-  const story = compileProject(project).files['game/story.rpy'];
-  assert.match(story, /vn_bp_position\(x, "角色横向位置"\)/);
-  assert.match(story, /vn_bp_position\(y, "角色纵向位置"\)/);
   node.properties.y = Infinity;
   assert.ok(validateBlueprints(project).some(issue => issue.nodeId === node.id && /纵向位置/.test(issue.message)));
 });
@@ -25,22 +22,8 @@ test('blueprint character positions accept coordinates outside the screen', () =
 test('Chinese semantic nodes, typed reusable calls, nested loops and resource links compile together', () => {
   const project = blueprintVerificationProject(sample);
   const original = JSON.stringify(project);
-  const result = compileProject(project);
-  assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
   assert.equal(JSON.stringify(project), original);
-  assert.deepEqual(compileProject(project), result);
-  const story = result.files['game/story.rpy'];
-  for (const nodeId of ['bp_background', 'bp_show', 'bp_music', 'bp_sound', 'bp_open_menu', 'bp_hide', 'bp_stop', 'bp_transfer_scene']) {
-    assert.ok(Object.values(result.sourceMap).some(origin => origin.nodeId === nodeId), `Missing source mapping for ${nodeId}`);
-  }
-  assert.match(story, /transform vn_animate_/);
-  assert.match(story, /vn_bp_number/);
-  assert.match(story, /while vn_bp_task_alive\(vn_bp_task\) and vn_bp_local\("vn_bp_index_bp_outer"\) <= vn_bp_local\("vn_bp_last_bp_outer"\):\n        if not vn_bp_task_alive\(vn_bp_task\):\n            \$ vn_bp_leave_frame\(\)\n            return\n        \$ vn_bp_execution_step\(\)\n        \$ vn_ui_lifecycle_require_operation\("forLoop", None\)\n        \$ vn_bp_index_bp_inner/);
-  assert.match(story, /\$ vn_bp_result_bp_call_first_doubled = vn_bp_out_bp_values_doubled/);
-  assert.match(story, /\$ vn_parameter_set\("first_result", vn_bp_local\("vn_bp_result_bp_call_first_doubled"\), False\)/);
-  assert.match(story, /call vn_blueprint_bp_values\(2, False, "雨夜"\)/);
-  assert.match(story, /call vn_blueprint_bp_values\(5, True, ""\)/);
-  assert.match(result.files['game/screens.rpy'], /vn_music_entries/);
 });
 
 test('interface edits synchronize every caller and migrate positional values and connections', () => {
@@ -129,7 +112,6 @@ test('missing resources, invalid numbers and raw screen names identify the respo
   assert.ok(diagnostics.some(issue => issue.nodeId === show.id && /角色大小/.test(issue.message)));
   assert.ok(diagnostics.some(issue => issue.nodeId === music.id && /音频/.test(issue.message)));
   assert.ok(diagnostics.some(issue => issue.nodeId === menu.id));
-  assert.deepEqual(compileProject(project).files, {});
 });
 
 test('invalid imported data cycles and recursive user nodes are diagnosed before preview', () => {

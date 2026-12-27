@@ -7,12 +7,12 @@ import { requireProjectFormat, withAuthorWorkflowFormat, withStoredTextFormat } 
 import { sameProjectValue, shareProjectBranches, singleProjectChange } from '../core/project-history';
 import { mutateProject } from '../core/project-mutation';
 import { currentScriptText } from '../core/script-text';
-import { refreshUiTemplateFontSizes } from '../core/ui-component-templates';
+import { assertProjectUiObjects } from '../core/ui-authored-objects';
 import { withUiEditFormat } from './project-history-format';
 import { relocatedSavePoint, type ProjectSavePoint } from './project-save-point';
 
 type HistoryScope = 'export';
-export type CommitOptions = { separate?: boolean; scope?: HistoryScope } & ExtensionEditOptions;
+export type CommitOptions = { separate?: boolean; scope?: HistoryScope; storyEdit?: 'performance' } & ExtensionEditOptions;
 type Entry = { project: Project; scope?: HistoryScope };
 type Edit = (draft: Project, before: Project) => void;
 type Gesture = { before: Project; past: Entry[]; future: Entry[]; label?: string };
@@ -33,6 +33,10 @@ export class ProjectEditHistory {
   get hasSavePoint() { return this.savePoint.project !== null; }
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
+  undoRestoresEditorPage(id: string) {
+    if (this.project.editorPages?.some(page => page.id === id)) return;
+    return this.past.at(-1)?.project.editorPages?.find(page => page.id === id);
+  }
   getProject = () => this.project;
   isDirty = () => this.dirty;
 
@@ -79,6 +83,7 @@ export class ProjectEditHistory {
   private accept(label: string, prepared: Project, options?: CommitOptions, ui = false) {
     const before = this.project;
     const shared = shareProjectBranches(before, prepared);
+    assertProjectUiObjects(shared, before);
     const next = ui ? withUiEditFormat(before, shared) : withAuthorWorkflowFormat(shared, before);
     if (next === before || sameProjectValue(before, next)) return before;
     if (!options?.bypassExtensionEditGuard && !this.extensionEditGuard.allow(before, next)) return false;

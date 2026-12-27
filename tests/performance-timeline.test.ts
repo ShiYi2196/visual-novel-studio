@@ -4,12 +4,29 @@ import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
 import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs } from '../src/core/blueprint-authoring';
 import { blueprintNodeDefaults, connectBlueprintPins } from '../src/core/blueprint';
-import { addTimelineActorAnimation, arrangePerformanceTimeline, performanceTimeline, performanceLifetimes, setTimelineActorEnd, moveTimelineActorLifetime, timelinePropertyObject } from '../src/core/performance-timeline';
+import { addTimelineActorAnimation, insertTimelineAction, arrangePerformanceTimeline, performanceTimeline, performanceLifetimes, setTimelineActorEnd, moveTimelineActorLifetime, timelinePropertyObject } from '../src/core/performance-timeline';
 import { createVisualObject, visualInputFields } from '../src/core/visual-object';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { initialPreviewStage, linePlaybackPlan, sampleLinePlayback } from '../src/core/line-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';
+
+test('独立时间轴的显隐指令共用界面轨，重开后按播放头恢复，且不占用角色轨道', () => {
+  const project = createProject();
+  const graph = blueprintFromPerformance(project, [{ kind: 'startDialogue' }]);
+  addProjectGraphs(project, graph);
+  const hidden = insertTimelineAction(project, graph, { kind: 'hideInterface' }, .5);
+  const shown = insertTimelineAction(project, graph, { kind: 'showInterface' }, 1.5);
+  const saved = projectSchema.parse(JSON.parse(JSON.stringify(project)));
+  const reopened = projectGraphs(saved).find(item => item.id === graph.id)!;
+  const timeline = performanceTimeline(saved, reopened);
+  assert.equal(timeline.reason, undefined);
+  assert.deepEqual(timeline.clips.filter(clip => clip.trackId === 'track_interface').map(clip => [clip.nodeId, clip.at, clip.duration]), [[hidden, .5, 0], [shown, 1.5, 0]]);
+  assert.deepEqual(timeline.tracks.map(track => track.name), ['台词', '界面']);
+  const actions = expandPreviewActions(saved, [{ kind: 'blueprint', blueprintId: graph.id }], previewActionContext(saved));
+  const before = initialPreviewStage(), plan = linePlaybackPlan(before, actions);
+  const visible = (at: number) => sampleLinePlayback(before, plan, at).state.interfaceVisible !== false;
+  assert.deepEqual([0, 500, 1499, 1500, 1000].map(visible), [true, false, false, true, false]);
+});
 
 test('property clocks follow linked parent and child retiming, including keys initially at zero', () => {
   const project = createProject();
@@ -279,7 +296,7 @@ test('timeline motion targets a named instance and survives blueprint and saved-
   assert.ok(Math.abs(sample.state.actors.get('instance:left')!.x - .4) < .001);
   assert.equal(sample.state.actors.get('instance:right')!.x, .8);
   assert.equal(performanceTimeline(parsed, projectGraphs(parsed)[0]).until, 1);
-  assert.deepEqual(compileProject(parsed).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(parsed).filter(d => d.severity === 'error'), []);
 });
 test('tracks overlap ordinary nodes and finish after the longest effect', () => {
   const { project, graph } = fixture(), model = performanceTimeline(project, graph);
@@ -298,11 +315,7 @@ test('public duration overrides change the final wait without breaking track sta
   const plan = linePlaybackPlan(initialPreviewStage(), expanded);
   assert.equal(plan.dialogueAt, 7500);
   assert.equal(plan.steps.find(step => step.action.kind === 'camera')?.at, 1000);
-  const code = compileProject(project); assert.deepEqual(code.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.ok(code.files['game/story.rpy'].includes('vn_bp_timeline_end_' + graph.id));
-  assert.match(code.files['game/story.rpy'], /renpy\.show_screen\("vn_chapter_title",.*_vn_wait=False.*_layer="master".*_zorder=/);
-  assert.match(code.files['game/story.rpy'], /vn_performance_pause\(max\(0.0, vn_bp_timeline_end_/);
-  assert.match(code.files['game/screens.rpy'], /timer duration action \(Return\(True\) if _vn_wait else Hide/);
+ assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
 });
 test('moving a clip preserves resource inputs, IDs and saved timeline metadata', () => {
   const { project, graph } = fixture();

@@ -413,7 +413,7 @@ tests/ai-workflow.test.ts 18 项专项通过，证据 artifacts/ai-long-text-ser
 
 需求复核发现 AI 上下文始终取 aiParsed/project，忽略 UI 草稿，应用建议与创作方案也固定写工程历史。修正为当前 UI 页面使用 uiProject（包括当前方案预览）和 UI 撤销能力；首次打开独立窗口也传同一草稿。AI 建议／创作方案在 UI 页面通过 commitUi 应用，其他页面继续走工程历史；原签名同步和文本重建保留。
 
-476 项全量测试、类型检查、前端与桌面构建通过（artifacts/ai-ui-draft-tests.log、ai-ui-draft-build.log）。scripts/verify-ai-ui-draft.ts 实际手动添加未保存文字，模拟提供方确认请求包含该组件 ID，AI 更改其文字，画布即时更新；UI 撤销恢复手动初值、重做恢复 AI 文字；离开时提示保存，选择不保存撤回全部草稿，磁盘始终原样。报告 artifacts/ai-ui-draft/2026-10-02T05-20-02.161Z/report.json。尚未新增 UI 模式整份创作方案的独立桌面验证，也未调用真实外部模型；完整目标继续。
+476 项全量测试、类型检查、前端与桌面构建通过（artifacts/ai-ui-draft-tests.log、ai-ui-draft-build.log）。当时的 AI 界面草稿专项脚本已退役。该次验收手动添加未保存文字，模拟提供方确认请求包含该组件 ID，AI 更改其文字，画布即时更新。UI 撤销恢复手动初值，重做恢复 AI 文字。离开时提示保存，选择不保存撤回全部草稿，磁盘始终原样。报告 artifacts/ai-ui-draft/2026-10-02T05-20-02.161Z/report.json。当时尚未独立验证 UI 模式的整份创作方案，也未调用真实外部模型。
 
 
 ### 2026-10-02 UI 内 AI 创作方案与显式保存验收

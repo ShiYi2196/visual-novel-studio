@@ -1,12 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, AudioLines, Boxes, Code2, ExternalLink, Gamepad2, Monitor, Plus, Trash2, Volume2, Captions } from 'lucide-react';
-import { addGameRuntimeBuiltin, addGameRuntimeObject, convertPlayerSettingsToGameRuntime, gameRuntimeBuiltinFields, gameRuntimeBuiltinNames, gameRuntimeComponentGraphProblem, gameRuntimeProblems } from '../core/game-runtime';
+import { addGameRuntimeBuiltin, addGameRuntimeObject, convertPlayerSettingsToGameRuntime, gameRuntimeBuiltinFields, gameRuntimeBuiltinNames, gameRuntimeComponentGraphProblem, gameRuntimeEventNames, gameRuntimeProblems } from '../core/game-runtime';
 import { gameRuntimeGraphExecutionProblem } from '../core/game-runtime-dispatch';
+import { attachGameRuntimeBlueprint, createGameRuntimeBlueprint, createGameRuntimeParameter, gameRuntimeBlueprintTemplates } from '../core/game-runtime-blueprint-authoring';
 import { gameRuntimeAuthoringBuiltinTypes, gameRuntimeDisplayName, gameRuntimeResourceName, type GameRuntimeBuiltinType, type GameRuntimeComponent, type GameRuntimeObject } from '../core/game-runtime-schema';
 import { gameRuntimeDisplayComponents } from '../core/game-runtime-volume-authoring';
 import { isGameRuntimeVolume } from '../core/game-runtime-bindings';
 import { GameRuntimeVolumeList } from './GameRuntimeVolumeList';
-import { makeId, type BlueprintGraph, type Project } from '../core/model';
+import type { BlueprintGraph, Project } from '../core/model';
 import { playerPreferences } from '../core/preferences';
 import { projectGraphs } from '../core/project-resources';
 import { uiRuntimeComponentName } from '../core/ui-object-inventory';
@@ -16,13 +17,12 @@ import { ComponentInstanceFields } from './ComponentInstanceFields';
 import { ParameterNameInput } from './ParameterNameInput';
 import type { GameRuntimeTarget } from './game-runtime-navigation';
 import { RuntimeBindingField } from './RuntimeBindingField';
-import { ensureGameRuntimeUiObject, ensureGameRuntimeUiPage } from '../core/game-runtime-ui';
+import { enableGameRuntimeCanvas } from '../core/game-runtime-ui';
 import { ComponentDefinitionMenu } from './ComponentDefinitionMenu';
 import './compact-parameters.css';
 import './game-runtime-editor.css';
 
 const builtinIcons = { audioSettings: AudioLines, windowSettings: Monitor, dialogueSettings: Captions, characterVolume: Volume2, characterVolumeList: Volume2 };
-const runtimeEvents = { show: '游戏启动', hide: '游戏退出', timer: '定时', message: '收到消息' };
 const objectNameProblem = (name: string) => !name.trim() ? '请输入对象名称。' : undefined;
 
 interface GameRuntimeEditorProps {
@@ -99,33 +99,24 @@ export function GameRuntimeLogicEditor({ project, commit, target, onOpenDefiniti
   };
   const addComponent = () => {
     if (!addChoice) return;
-    if (updateObject('添加常驻组件', (object, draft) => {
+    const template = gameRuntimeBlueprintTemplates.find(item => item.id === addChoice);
+    if (updateObject(template?.name ?? '添加常驻组件', (object, draft) => {
       if (object.components.length >= 32) throw new Error('当前对象的组件数量已达上限。');
       if (gameRuntimeAuthoringBuiltinTypes.some(type => type === addChoice)) { addGameRuntimeBuiltin(draft, object.id, addChoice as GameRuntimeBuiltinType); return; }
-      const currentGraphs = new Map(projectGraphs(draft).map(graph => [graph.id, graph]));
-      const graph = currentGraphs.get(addChoice.slice('graph:'.length));
-      if (!graph) throw new Error('组件定义已不存在。');
-      const problem = gameRuntimeComponentGraphProblem(graph) ?? gameRuntimeGraphExecutionProblem(graph, currentGraphs);
-      if (problem) throw new Error(problem);
-      const id = makeId('gamecomponent');
-      const event = graph.componentDefinition?.version === 2 ? graph.componentDefinition.events?.[0]?.event : undefined;
-      object.components.push({ id, behavior: { id, graphId: graph.id, event: event ?? 'show', version: 2, definition: true, inputs: {} } });
+      if (template) createGameRuntimeBlueprint(draft, object.id, template.kind);
+      else attachGameRuntimeBlueprint(draft, object.id, addChoice.slice('graph:'.length));
     })) setAddChoice('');
   };
 
   return <div className="game-runtime-workspace" aria-label={gameRuntimeResourceName} data-game-runtime-editor>
     <div className="workspace-toolbar"><Gamepad2 size={17} aria-hidden="true" /><strong>{gameRuntimeDisplayName(resource)}</strong>
-      {onReturnToCanvas ? <button type="button" className="small-button" onClick={onReturnToCanvas}>返回常驻画布</button> : resource && <button type="button" className="small-button" title="为已有常驻对象建立可编辑的对象根，沿用组件、参数与实例。可整步撤销。" onClick={() => update('启用常驻画布', draft => {
-        ensureGameRuntimeUiPage(draft);
-        for (const object of draft.gameRuntime!.objects) ensureGameRuntimeUiObject(draft, object.id);
-      })}>启用常驻画布</button>}
+      {onReturnToCanvas ? <button type="button" className="small-button" onClick={onReturnToCanvas}>返回常驻画布</button> : resource && <button type="button" className="small-button" title="为已有常驻对象建立可编辑的对象根，沿用组件、参数与实例。可整步撤销。" onClick={() => update('启用常驻画布', enableGameRuntimeCanvas)}>启用常驻画布</button>}
     </div>
     {error && <p className="game-runtime-problem" role="alert">{error}</p>}
     {problems.filter(problem => !problem.componentId).map(problem => <p key={problem.message} className="game-runtime-problem" role="status">{problem.message}</p>)}
     {!resource ? <Empty title="尚未创建游戏运行时常驻对象"><button type="button" className="primary small-button" title="创建常驻画布和基础设置对象，保留已有玩家设置值。" onClick={() => update('创建游戏运行时常驻对象', draft => {
-      const runtime = convertPlayerSettingsToGameRuntime(draft);
-      ensureGameRuntimeUiPage(draft);
-      for (const object of runtime.objects) ensureGameRuntimeUiObject(draft, object.id);
+      convertPlayerSettingsToGameRuntime(draft);
+      enableGameRuntimeCanvas(draft);
     })}><Plus size={14} />创建游戏运行时常驻对象</button></Empty> :
       <div className="game-runtime-layout">
         <nav aria-label="常驻对象" className="game-runtime-objects"><header><h2>常驻对象</h2><IconButton title="添加常驻对象" disabled={resource.objects.length >= 128} onClick={addObject}><Plus size={15} /></IconButton></header>
@@ -145,12 +136,13 @@ export function GameRuntimeLogicEditor({ project, commit, target, onOpenDefiniti
             </header>
             <div className="game-runtime-add"><Field label="添加组件"><select aria-label="添加常驻组件" value={addChoice} onChange={event => setAddChoice(event.currentTarget.value)}>
               <option value="">选择组件…</option><optgroup label="内置组件">{gameRuntimeAuthoringBuiltinTypes.filter(type => type !== 'characterVolumeList' || !selected.components.some(isGameRuntimeVolume)).map(type => <option key={type} value={type}>{gameRuntimeBuiltinNames[type]}</option>)}</optgroup>
+              <optgroup label="新建蓝图">{gameRuntimeBlueprintTemplates.map(template => <option key={template.id} value={template.id} title={template.description} disabled={project.blueprints.length >= 256}>{template.name}{project.blueprints.length >= 256 ? '（蓝图数量已达上限）' : ''}</option>)}</optgroup>
               {definitions.length > 0 && <optgroup label="自定义组件">{definitions.map(graph => <option key={graph.id} value={`graph:${graph.id}`}>{graph.name}（{graph.script ? '脚本' : '蓝图'}实现）</option>)}</optgroup>}
             </select></Field><IconButton title="挂载常驻组件" disabled={!addChoice || selected.components.length >= 32} onClick={addComponent}><Plus size={15} /></IconButton></div>
             <div className="game-runtime-components">{gameRuntimeDisplayComponents(selected).map((component, componentIndex) => isGameRuntimeVolume(component) ? <article key={component.id} className="game-runtime-component" aria-label="角色音量管理"><h3>角色音量管理</h3><GameRuntimeVolumeList project={project} object={selected} edit={updateObject} onParameter={onOpenParameters} /></article> : <RuntimeComponentCard key={component.id} object={selected} component={component} project={project}
               graph={component.behavior ? graphs.get(component.behavior.graphId) : undefined} problems={problems.filter(problem => problem.componentId === component.id).map(problem => problem.message)}
               onOpenDefinition={onOpenDefinition} onOpenParameters={onOpenParameters}
-              edit={(label, edit, separate) => updateObject(label, object => { const mount = object.components.find(item => item.id === component.id); if (mount) edit(mount); }, separate)}
+              edit={(label, edit, separate) => updateObject(label, (object, draft) => { const mount = object.components.find(item => item.id === component.id); if (mount) edit(mount, draft); }, separate)}
               remove={() => updateObject('移除常驻组件', object => { object.components = object.components.filter(item => item.id !== component.id); })}
               move={direction => updateObject('调整常驻组件顺序', object => {
                 const from = object.components.findIndex(item => item.id === component.id), to = from + direction;
@@ -165,7 +157,7 @@ export function GameRuntimeLogicEditor({ project, commit, target, onOpenDefiniti
 export function RuntimeComponentCard({ project, object, component, graph, problems, edit, remove, move, canMoveUp, canMoveDown, onOpenDefinition, onOpenParameters, inline }: {
   project: Project; object: GameRuntimeObject; component: GameRuntimeComponent; graph?: BlueprintGraph; problems: string[];
   inline?: boolean;
-  edit: (label: string, change: (component: GameRuntimeComponent) => void, separate?: boolean) => void;
+  edit: (label: string, change: (component: GameRuntimeComponent, draft: Project) => void, separate?: boolean) => void;
   remove: () => void; move: (direction: -1 | 1) => void; canMoveUp: boolean; canMoveDown: boolean;
   onOpenDefinition?: (graphId: string) => void; onOpenParameters?: (parameterId: string) => void;
 }) {
@@ -189,8 +181,10 @@ export function RuntimeComponentCard({ project, object, component, graph, proble
     {builtin && <div className="game-runtime-fields">{gameRuntimeBuiltinFields[builtin.type].map(field => <RuntimeBindingField key={field} project={project} field={field} binding={builtin.fields[field]} onOpenParameter={onOpenParameters}
       onChange={(binding, separate) => edit(`设置${playerPreferences[field].name}`, mount => { if (mount.builtin) { if (binding) mount.builtin.fields[field] = binding; else delete mount.builtin.fields[field]; } }, separate)} />)}</div>}
     {behavior && graph && <>
-      {graph.componentDefinition?.version === 2 && !!graph.componentDefinition.events?.length && <ul className="game-runtime-event-list" aria-label="常驻组件事件">{graph.componentDefinition.events.map(event => <li key={event.id}>{runtimeEvents[event.event as keyof typeof runtimeEvents] ?? event.event}{event.event === 'timer' ? ` · ${event.intervalSeconds ?? 1} 秒` : event.message ? ` · ${event.message}` : ''}</li>)}</ul>}
-      <ComponentInstanceFields project={project} graph={graph} instance={behavior} runtimeObjectId={object.id} edit={(_id, label, change) => edit(label, mount => { if (mount.behavior) change(mount.behavior); })} />
+      {graph.componentDefinition?.version === 2 && !!graph.componentDefinition.events?.length && <ul className="game-runtime-event-list" aria-label="常驻组件事件">{graph.componentDefinition.events.map(event => <li key={event.id}>{gameRuntimeEventNames[event.event] ?? event.event}{event.event === 'timer' ? ` · ${event.intervalSeconds ?? 1} 秒` : event.message ? ` · ${event.message}` : ''}</li>)}</ul>}
+      <ComponentInstanceFields project={project} graph={graph} instance={behavior} runtimeObjectId={object.id}
+        onCreateParameter={fieldId => edit('新建并关联常驻组件参数', (mount, draft) => { createGameRuntimeParameter(draft, object.id, mount.id, graph.id, fieldId); }, true)}
+        edit={(_id, label, change) => edit(label, mount => { if (mount.behavior) change(mount.behavior); })} />
     </>}
   </article>;
 }

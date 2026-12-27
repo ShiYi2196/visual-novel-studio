@@ -18,7 +18,7 @@ const digest = async (file: string) => {
 
 /** Run the same UI acceptance against development or the actual installed binaries. */
 export async function launchDesktopFixture(options: {
-  root: string; profile: string; projectFile?: string; devUrl?: string; sdkRoot?: string; timeout?: number; projectHub?: boolean;
+  root: string; profile: string; projectFile?: string; devUrl?: string; timeout?: number; projectHub?: boolean;
   /** Keep the editor's save-on-close prompt; by default unsaved fixture edits are discarded on close. */
   confirmClose?: boolean; reviewNetwork?: boolean;
   /** Only historical acceptance may opt into a different, hash-pinned release. */
@@ -46,7 +46,6 @@ export async function launchDesktopFixture(options: {
     VNS_SKIP_PROJECT_HUB: options.projectHub ? '' : '1',
     VNS_TEST_DISCARD_ON_CLOSE: options.confirmClose ? '' : '1',
     VNS_PROJECT_PATH: executable ? path.join(profile, 'invalid-development-project') : options.projectFile,
-    VNS_RENPY_SDK: executable ? path.join(profile, 'invalid-development-sdk') : options.sdkRoot ?? path.join(options.root, 'resources/runtime'),
     VNS_DEV_URL: executable ? 'http://127.0.0.1:1' : options.devUrl ?? '',
   }).filter((entry): entry is [string, string] => entry[1] !== undefined));
   delete env.ELECTRON_RUN_AS_NODE;

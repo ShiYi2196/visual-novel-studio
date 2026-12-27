@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 import { createProject, editableUiComponent, effectiveUiComponents, projectSchema } from '../src/core/model';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { normalizeChapterPerformances } from '../src/core/standalone-performance';
 import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
@@ -38,18 +38,26 @@ test('recursive blueprint preview ends with an incomplete flag', () => {
   assert.equal(context.incomplete, true);
 });
 
-test('hiding and locking an inherited design control preserves the base and keeps it in the game', () => {
+test('隐藏并锁定派生方案的控件仍保留原件，Godot 标题包含控件且不含编辑状态', () => {
   const project = createProject();
-  project.ui.components = [{ id: 'caption', page: 'main', kind: 'text', text: '作品', x: 0.1, y: 0.1, width: 0.5, height: 0.1 }];
+  project.ui.components = [
+    { id: 'caption', page: 'main', kind: 'text', text: '作品', x: 0.1, y: 0.1, width: 0.5, height: 0.1 },
+    { id: 'begin', page: 'main', kind: 'button', action: 'start', text: '开始游戏', x: 0.1, y: 0.4, width: 0.2, height: 0.1 },
+  ];
   project.ui.instances = [{ id: 'variant', name: '派生', components: [] }]; project.ui.activeInstanceId = 'variant';
   const override = editableUiComponent(project.ui, 'caption')!; override.editor = { hidden: true, locked: true }; override.name = '标题文字';
   const restored = projectSchema.parse(JSON.parse(JSON.stringify(project)));
   assert.equal(restored.ui.components[0].editor, undefined);
-  assert.equal(effectiveUiComponents(restored.ui)[0].editor?.hidden, true);
-  const compiled = compileProject(restored);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(compiled.files['game/screens.rpy'], /id "vn_component_caption"/);
-  assert.doesNotMatch(compiled.files['game/00-vn-ui.rpy'], /"hidden": True|"locked": True/);
+  const caption = effectiveUiComponents(restored.ui).find(component => component.id === 'caption');
+  assert.equal(caption?.editor?.hidden, true);
+  assert.equal(caption?.editor?.locked, true);
+  const compiled = compileGodotStory(restored, { engine: 'godot', flowStart: 'title' }, 'preview');
+  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
+  const title = compiled.book.title;
+  assert.ok(title);
+  assert.equal(title.items.find(layer => layer.id === 'caption')?.text, '作品');
+  assert.equal(title.items.find(layer => layer.id === 'begin')?.action, 'start');
+  assert.doesNotMatch(JSON.stringify(title), /"(editor|hidden|locked)":/);
 });
 
 test('editing Chinese dialogue retains chapter artwork, effect and music references', () => {

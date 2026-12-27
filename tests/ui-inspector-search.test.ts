@@ -5,18 +5,35 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createProject, type UiComponent } from '../src/core/model';
-import { uiInspectorButtonBehaviorSearchLabels, uiInspectorSearchLabels, uiInspectorSoundSearchLabels, uiInspectorTextSearchLabels, type UiInspectorSearchGroup } from '../src/core/ui-inspector-search';
+import { createProject, type Project, type UiComponent } from '../src/core/model';
+import { projectUiObjectComponents } from '../src/core/ui-object-projection';
+import { uiInspectorButtonBehaviorSearchLabels, uiInspectorMemberSearch, uiInspectorSearchLabels, uiInspectorSoundSearchLabels, uiInspectorTextSearchLabels, type UiInspectorSearchGroup } from '../src/core/ui-inspector-search';
 import { uiInspectorContentTitle, uiInspectorTextProperties, uiInspectorUsesTextSection } from '../src/core/ui-inspector-content';
 import { uiInspectorSearchMatches } from '../src/core/ui-inspector-session';
+import { uiInspectorMemberDescription } from '../src/core/ui-inspector-sections';
+import { uiInspectorPartMatch } from '../src/core/ui-inspector-collection';
+import { uiComponentKinds } from '../src/core/ui-component-catalog';
+import { collectionSupports } from '../src/core/ui-collection-layout';
+import { actionAdd, actionSlotsFixture, mountActionSlots } from './fixtures/ui-action-slots';
 
-const component = (kind: UiComponent['kind'], values: Partial<UiComponent> = {}): UiComponent => ({ id: 'control', kind, page: 'main', text: '', x: 0, y: 0, width: .2, height: .1, ...values });
+function component(kind: UiComponent['kind'], values: Partial<UiComponent> = {}): UiComponent {
+  const identity = kind === 'panel'
+    ? { id: 'owner', objectRoot: true as const, width: .2, height: .1 }
+    : { id: 'control', objectId: 'owner', width: 1, height: 1 };
+  return { ...identity, kind, page: 'main', text: '', x: 0, y: 0, ...values };
+}
+
+function projectedText() {
+  const title = component('text');
+  const peers = [component('panel'), component('button', { id: 'click' }), title];
+  return projectUiObjectComponents(peers).find(item => item.id === title.id)!;
+}
 const groups: readonly UiInspectorSearchGroup[] = ['layout', 'visibility', 'content', 'appearance', 'interaction', 'collection-layout', 'children', 'bindings'];
 
 type GroupRenderer = typeof import('../src/renderer/UiPropertyGroup') & typeof import('../src/renderer/UiInspectorContext');
 let groupRendererPromise: Promise<GroupRenderer> | undefined;
-type ShelfRenderer = typeof import('../src/renderer/UiComponentShelf') & typeof import('../src/renderer/UiInspectorContext') & typeof import('../src/renderer/UiPropertyControl') & typeof import('../src/renderer/UiPropertyGroup') & typeof import('../src/renderer/UiInspectorInteraction');
-let shelfRendererPromise: Promise<ShelfRenderer> | undefined;
+type MemberRenderer = typeof import('../src/renderer/UiInlineObjectCards') & typeof import('../src/renderer/UiInspectorContext') & typeof import('../src/renderer/UiPropertyControl') & typeof import('../src/renderer/UiObjectComponents') & typeof import('../src/renderer/UiInspectorInteraction');
+let memberRendererPromise: Promise<MemberRenderer> | undefined;
 
 /** The real JSX and contexts share one in-memory bundle; no temporary files. */
 function groupRenderer() {
@@ -34,47 +51,47 @@ function groupRenderer() {
   });
 }
 
-/** Real shelf and field providers, with React shared with the server renderer.
- * Browser-only dependencies are bundled rather than required as ESM from CJS. */
-function shelfRenderer() {
-  return shelfRendererPromise ??= build({
+function memberRenderer() {
+  return memberRendererPromise ??= build({
     stdin: {
-      contents: "export { UiComponentShelf } from './src/renderer/UiComponentShelf'; export { UiInspectorProvider } from './src/renderer/UiInspectorContext'; export { UiPropertyControlProvider } from './src/renderer/UiPropertyControl'; export { UiPropertyGroup } from './src/renderer/UiPropertyGroup'; export { UiInspectorInteraction } from './src/renderer/UiInspectorInteraction';",
+      contents: `
+        export { UiInlineObjectCards } from './src/renderer/UiInlineObjectCards';
+        export { UiInspectorProvider } from './src/renderer/UiInspectorContext';
+        export { UiPropertyControlProvider } from './src/renderer/UiPropertyControl';
+        export { UiObjectButtonBehaviors } from './src/renderer/UiObjectComponents';
+        export { UiInspectorInteraction } from './src/renderer/UiInspectorInteraction';`,
       resolveDir: fileURLToPath(new URL('..', import.meta.url)), loader: 'ts',
     },
     bundle: true, write: false, platform: 'node', format: 'cjs',
     external: ['react', 'react/*', 'react-dom', 'react-dom/*'],
     loader: { '.css': 'empty' }, logLevel: 'silent',
   }).then(result => {
-    const module = { exports: {} as ShelfRenderer };
+    const module = { exports: {} as MemberRenderer };
     new Function('module', 'exports', 'require', result.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
     return module.exports;
   });
 }
 
-function shelfSearchMarkup(api: ShelfRenderer, project: ReturnType<typeof createProject>, target: UiComponent, query: string) {
-  const commit = () => { throw new Error('搜索不得修改工程'); };
-  const fields = createElement(api.UiComponentShelf, {
-    project, component: target, peers: project.ui.components, pageId: 'ui:main', commit, assetUrl: () => undefined,
-    disabled: false, actualKind: target.kind === 'button' ? '按钮' : '空控件', onReveal: () => undefined,
+const refuseEdits = () => { throw new Error('搜索不得修改工程'); };
+
+function memberSearchMarkup(api: MemberRenderer, project: Project, root: UiComponent, query: string) {
+  const fields = createElement(api.UiInlineObjectCards, {
+    project, root, peers: project.ui.components, pageId: 'ui:main', query, memberLabels: new Map(),
+    commit: refuseEdits, makeMemberCommit: () => refuseEdits, makeMemberEdit: () => refuseEdits,
+    disabled: false, assetUrl: () => undefined, state: 'idle', controllerTitle: '页面控制器',
+    arrangeEnabled: false, scrollEnabled: false, repeatEnabled: false,
+    onEnableArrange: refuseEdits, onEnableScroll: refuseEdits, onEnableRepeat: refuseEdits,
   });
-  const controlled = createElement(api.UiPropertyControlProvider, { project, component: target, pageId: 'ui:main', commit, children: fields });
-  return renderToStaticMarkup(createElement(api.UiInspectorProvider, { taskKey: 'behavior-search-regression', query, children: controlled }));
+  return renderToStaticMarkup(createElement(api.UiInspectorProvider, { taskKey: 'member-search', query, children: fields }));
 }
 
-function interactionSearchMarkup(api: ShelfRenderer, project: ReturnType<typeof createProject>, target: UiComponent, query: string) {
-  const commit = () => { throw new Error('搜索不得修改工程'); };
-  const fields = createElement(api.UiInspectorInteraction, {
-    project, component: target, pageId: 'ui:main', commit, assetUrl: () => undefined,
-    edit: () => { throw new Error('搜索不得修改按钮'); }, includeVisibility: false,
-  });
-  const group = createElement(api.UiPropertyGroup, {
-    id: 'interaction', title: '交互',
-    searchChildren: target.kind === 'button' ? 'title' : undefined,
-    searchKeywords: uiInspectorSearchLabels(project, target, 'interaction'), children: fields,
-  });
-  const controlled = createElement(api.UiPropertyControlProvider, { project, component: target, pageId: 'ui:main', commit, children: group });
-  return renderToStaticMarkup(createElement(api.UiInspectorProvider, { taskKey: 'sound-interaction-search-regression', query, children: controlled }));
+function interactionSearchMarkup(api: MemberRenderer, project: Project, target: UiComponent, query: string) {
+  const props = { project, component: target, pageId: 'ui:main', edit: refuseEdits };
+  const fields = target.kind === 'button'
+    ? createElement(api.UiObjectButtonBehaviors, props)
+    : createElement(api.UiInspectorInteraction, { ...props, commit: refuseEdits, assetUrl: () => undefined, includeVisibility: false });
+  const controlled = createElement(api.UiPropertyControlProvider, { project, component: target, pageId: 'ui:main', commit: refuseEdits, children: fields });
+  return renderToStaticMarkup(createElement(api.UiInspectorProvider, { taskKey: 'interaction-search', query, children: controlled }));
 }
 
 function groupState(markup: string, id: string) {
@@ -151,9 +168,9 @@ test('真实分组继承精确策略但默认保留旧祖先索引，搜索后�
 });
 
 test('搜索完整中文标签可跨过未挂载的外层组', () => {
-  const project = createProject(), text = component('text');
-  for (const name of ['父对象', '控件整体旋转', '横向附加偏移']) assert.equal(uiInspectorSearchMatches(name, uiInspectorSearchLabels(project, text, 'layout')), true, name);
-  for (const name of ['容器滚动方向', '横向初始位置']) assert.equal(uiInspectorSearchMatches(name, uiInspectorSearchLabels(project, text, 'children')), true, name);
+  const project = createProject(), root = component('panel'), text = component('text');
+  for (const name of ['父对象', '控件整体旋转', '横向附加偏移']) assert.equal(uiInspectorSearchMatches(name, uiInspectorSearchLabels(project, root, 'layout')), true, name);
+  for (const name of ['容器滚动方向', '横向初始位置']) assert.equal(uiInspectorSearchMatches(name, uiInspectorSearchLabels(project, root, 'children')), true, name);
   for (const name of ['阴影柔化', '阴影扩展', '文字对齐', '描边不透明度']) assert.equal(uiInspectorSearchMatches(name, uiInspectorSearchLabels(project, text, 'content')), true, name);
   const image = component('image', { style: { imageFit: 'nineSlice' } });
   for (const name of ['四角', '切片', '源图像素']) assert.equal(uiInspectorSearchMatches(name, uiInspectorSearchLabels(project, image, 'content')), true, name);
@@ -191,7 +208,7 @@ test('普通文字不索引系统内容选项；只有已保存的旧绑定能�
 test('能力过滤不把字体显示给进度条，也保留暂不适用设置的查找入口', () => {
   const project = createProject(), progress = component('progress');
   assert.equal(uiInspectorSearchMatches('字体', uiInspectorSearchLabels(project, progress, 'appearance')), false);
-  assert.equal(uiInspectorSearchMatches('鼠标经过图片', uiInspectorSearchLabels(project, component('text', { parentId: 'button', inheritState: true }), 'appearance')), false);
+  assert.equal(uiInspectorSearchMatches('鼠标经过图片', uiInspectorSearchLabels(project, projectedText(), 'appearance')), false);
   assert.equal(uiInspectorSearchMatches('外观预览状态', uiInspectorSearchLabels(project, component('text'), 'appearance')), false);
   const invalid = component('preference', { parameterId: 'deleted', controlRange: { min: 0, max: 100, step: 1 }, slider: { trackHeight: 12 } });
   assert.equal(uiInspectorSearchMatches('恢复绑定源范围', uiInspectorSearchLabels(project, invalid, 'content')), true);
@@ -264,10 +281,15 @@ test('属性联动独立于内容来源，控件范围和素材参数继续在�
   for (const name of ['parameterId', '值来源', '绑定设置或参数', '控件范围下限', '控件数值范围', '恢复绑定源范围', '在参数集中查看']) {
     assert.deepEqual(groups.filter(group => uiInspectorSearchMatches(name, uiInspectorSearchLabels(project, slider, group))), ['content'], name);
   }
-  for (const [kind, name] of [['image', '图片来源'], ['video', '视频来源']] as const) {
-    const target = component(kind, { assetParameterId: 'asset_parameter' });
-    for (const query of [name, 'assetParameterId', '素材绑定', '素材参数', '查看来源参数', '参数为空时显示']) assert.deepEqual(groups.filter(group => uiInspectorSearchMatches(query, uiInspectorSearchLabels(project, target, group))), ['content'], query);
+  const image = component('image', { assetParameterId: 'asset_parameter' });
+  const video = component('video', { assetParameterId: 'asset_parameter' });
+  for (const [target, names] of [
+    [image, ['默认图片', '旧素材参数', '解除旧素材关联', '按下图标']],
+    [video, ['视频来源', '素材绑定', '素材参数', '参数为空时显示']],
+  ] as const) {
+    for (const query of [...names, 'assetParameterId', '查看来源参数']) assert.deepEqual(groups.filter(group => uiInspectorSearchMatches(query, uiInspectorSearchLabels(project, target, group))), ['content'], query);
   }
+  assert.equal(uiInspectorSearchMatches('图片来源', uiInspectorSearchLabels(project, image, 'content')), false);
 });
 
 test('集合排列从整控件几何中拆出，不把内部部件或容器字段混进列表排列', () => {
@@ -289,9 +311,154 @@ test('集合排列从整控件几何中拆出，不把内部部件或容器字�
   assert.deepEqual(uiInspectorSearchLabels(project, component('panel'), 'collection-layout'), []);
 });
 
+test('列表标题、当前摘要、部件入口与编辑区共用描述，搜索不会创建列表默认值', () => {
+  const project = createProject();
+  for (const kind of uiComponentKinds.filter(kind => collectionSupports({ kind }))) {
+    const list = component(kind);
+    const before = structuredClone(list);
+    const panel = uiInspectorMemberDescription(project, list);
+    const search = uiInspectorMemberSearch(project, list, panel);
+    assert.ok(panel.collection, kind);
+    assert.equal(panel.sections.filter(section => section.defaultOpen).length, 1);
+    for (const section of panel.sections) {
+      assert.ok(section.editors.length, kind + section.title);
+      assert.ok(search.labels.includes(section.title), kind + section.title);
+      if (section.summary) assert.ok(search.labels.includes(section.summary), section.summary);
+      const matches = panel.sections.filter(candidate => uiInspectorSearchMatches(section.title, search.sections.get(candidate.id)!));
+      assert.deepEqual(matches.map(candidate => candidate.id), [section.id], kind + section.title);
+    }
+    const editors = panel.sections.flatMap(section => section.editors);
+    assert.equal(new Set(editors).size, editors.length, kind);
+    assert.equal(panel.sections.some(section => section.title === '列表交互'), kind !== 'choiceList', kind);
+    assert.deepEqual(list, before);
+  }
+});
+
+test('列表按浏览方式提供分页字段与部件，按真实开关显示从属设置', () => {
+  const project = createProject();
+  const list = component('voiceCollection', { list: { columns: 2 } });
+  const scrolling = uiInspectorMemberDescription(project, list);
+  const before = uiInspectorMemberSearch(project, list, scrolling);
+  assert.equal(scrolling.summary, '2 列 · 滚动列表');
+  for (const term of ['分页按钮', '每页行数', '删除收藏提示']) assert.equal(uiInspectorSearchMatches(term, before.labels), false, term);
+  list.list = { ...list.list, rows: 4, voiceRemoveConfirm: true };
+  const paged = uiInspectorMemberDescription(project, list);
+  const after = uiInspectorMemberSearch(project, list, paged);
+  assert.equal(paged.summary, '每页 2 列 × 4 行');
+  for (const [term, section] of [['分页按钮', 'collection-appearance'], ['每页行数', 'collection-layout'], ['删除收藏提示', 'collection-interaction']]) {
+    assert.deepEqual([...after.sections].filter(([, labels]) => uiInspectorSearchMatches(term, labels)).map(([id]) => id), [section], term);
+  }
+});
+
+test('搜索部件字段可直接进入对应部件的位置或样式，多个部件匹配时保留选择', async () => {
+  const api = await memberRenderer(), project = createProject(), root = component('panel');
+  const save = component('saveSlots', { id: 'save' });
+  project.ui.components = [root, save];
+  const original = structuredClone(project);
+  const { collection } = uiInspectorMemberDescription(project, save);
+  assert.ok(collection);
+  assert.deepEqual(uiInspectorPartMatch(save, collection, '自定义存档日期位置'), { part: 'date', reveal: 'layout' });
+  assert.deepEqual(uiInspectorPartMatch(save, collection, '对白摘要字体'), { part: 'caption', reveal: 'appearance' });
+  assert.equal(uiInspectorPartMatch(save, collection, '字号'), undefined);
+  const markup = memberSearchMarkup(api, project, root, '对白摘要字体');
+  assert.equal(groupState(markup, 'member-save-collection-appearance').open, true);
+  assert.equal(groupState(markup, 'member-save-collection-common').hidden, true);
+  assert.match(markup, /<option value="caption" selected="">对白摘要<\/option>/);
+  assert.deepEqual(project, original);
+});
+
+test('从对象卡片搜索列表标题只打开对应栏目，共用外观与部件编辑入口平级', async () => {
+  const api = await memberRenderer(), project = createProject();
+  const host = component('panel');
+  const chapter = component('chapterList', { id: 'chapters', name: '重温故事', list: { columns: 1, rows: 6 } });
+  project.ui.components = [host, chapter, component('text', { id: 'caption', text: '目录' })];
+  const before = structuredClone(project);
+  const groups = ['content', 'layout', 'interaction', 'appearance', 'common'];
+  for (const [query, section, field] of [
+    ['列表内容', 'content', '显示已读和当前位置'], ['列表排列', 'layout', '章节列表浏览方式'],
+    ['列表交互', 'interaction', '锁定未到达的剧情'], ['跳转前确认', 'interaction', '游戏中跳转前确认'],
+    ['重温故事 点击音效', 'interaction', '浏览点击时'], ['条目与部件样式', 'appearance', '编辑列表部件'], ['条目默认外观', 'common', '字号'],
+  ]) {
+    const markup = memberSearchMarkup(api, project, host, query);
+    assert.equal(groupState(markup, 'member-chapters').open, true, query);
+    assert.equal(groupState(markup, 'member-caption').hidden, true, query);
+    for (const group of groups) assert.equal(groupState(markup, 'member-chapters-collection-' + group).hidden, group !== section, query + group);
+    assert.ok(markup.includes(field), query + field);
+    assert.doesNotMatch(markup, /data-ui-inspector-group="interaction-more-chapters"|>条目排列<|>更多交互设置</);
+  }
+  const cleared = memberSearchMarkup(api, project, host, '');
+  for (const group of groups) assert.equal(groupState(cleared, 'member-chapters-collection-' + group).open, group === 'content');
+  assert.deepEqual(project, before);
+});
+
+test('图像、文字和点击的编辑入口随能力变化，保留值不冒充当前字段', async () => {
+  const api = await memberRenderer(), project = createProject(), host = component('panel');
+  const image = component('image', { id: 'picture', name: '头像', imageMode: 'color', assetId: 'portrait', skin: { hover: 'highlight' } });
+  const text = component('text', { id: 'caption', name: '标题' });
+  const click = component('button', { id: 'receiver', name: '返回', skin: { hideText: true }, buttonBehaviors: { sound: false, tooltip: false, shortcut: false },
+    style: { background: '#00000000', hoverBackground: '#00000000', pressedBackground: '#00000000', selectedBackground: '#00000000', disabledBackground: '#00000000' } });
+  project.ui.components = [host, image, text, click];
+  const before = structuredClone(project);
+  for (const query of ['默认图片', '图片缩放', '交互图标', '左右翻转', '图片加载成功时']) {
+    const markup = memberSearchMarkup(api, project, host, query);
+    assert.equal(groupState(markup, 'member-picture').hidden, true, query);
+  }
+  const color = memberSearchMarkup(api, project, host, '色块颜色');
+  assert.match(color, /data-ui-design-field="background"/);
+  assert.doesNotMatch(color, /data-ui-inspector-group="image-interaction-icons"/);
+  const shadow = memberSearchMarkup(api, project, host, '标题 阴影柔化');
+  assert.equal(groupState(shadow, 'appearance-text-effects').open, true);
+  assert.equal(groupState(shadow, 'member-caption-visibility').hidden, true);
+  assert.equal(groupState(shadow, 'member-caption-appearance').hidden, true);
+  const shortcut = memberSearchMarkup(api, project, host, '启用快捷键');
+  assert.equal(groupState(shortcut, 'interaction-more-receiver').open, true);
+  assert.equal(groupState(shortcut, 'object-button-shortcut').open, true);
+  assert.equal(groupState(shortcut, 'object-button-tooltip').hidden, true);
+  assert.equal(groupState(shortcut, 'interaction-sounds').hidden, true);
+  assert.doesNotMatch(shortcut, /member-receiver-(?:legacy-appearance|visibility)/);
+  assert.deepEqual(project, before);
+  image.imageMode = 'image';
+  const picture = memberSearchMarkup(api, project, host, '按下图标');
+  assert.equal(groupState(picture, 'image-interaction-icons').open, true);
+  assert.equal(groupState(picture, 'member-picture-interaction').hidden, true);
+  const event = memberSearchMarkup(api, project, host, '图片加载成功时');
+  assert.equal(groupState(event, 'member-picture-interaction').open, true);
+  assert.match(event, /aria-label="添加图片加载成功时事件"/);
+});
+
+test('点击卡片可通过步骤中的操作和参数名称查找，纯点击组件只显示自身能力', () => {
+  const project = actionSlotsFixture();
+  const button = project.ui.components.find(item => item.id === 'slot_blank')!;
+  mountActionSlots(project, button, [actionAdd('add_total'), actionAdd('add_before', 'before')]);
+  const before = structuredClone(project);
+  const panel = uiInspectorMemberDescription(project, button);
+  const search = uiInspectorMemberSearch(project, button, panel);
+  assert.equal(panel.summary, '2 项点击操作');
+  for (const term of ['修改作品参数', '执行次数', '请求次数', '更多交互设置']) {
+    assert.equal(uiInspectorSearchMatches(term, search.labels), true, term);
+    assert.deepEqual([...search.sections].filter(([, fields]) => uiInspectorSearchMatches(term, fields)).map(([id]) => id), ['interaction']);
+  }
+  assert.deepEqual(project, before);
+});
+
+test('接线接管值时隐藏原输入与条件索引，独立排版、外观和透明度仍能查找', () => {
+  const project = createProject();
+  const text = component('text', { text: '静态标题' });
+  const panel = uiInspectorMemberDescription(project, text, { driven: ['text', 'visible'], source: '当前说话人', visibilitySource: '来自页面控制器' });
+  const search = uiInspectorMemberSearch(project, text, panel);
+  for (const term of ['固定文字', '静态标题', '显示条件']) assert.equal(uiInspectorSearchMatches(term, search.labels), false, term);
+  for (const term of ['当前说话人', '文字排版', '字体', '控件不透明度', '来自页面控制器']) assert.equal(uiInspectorSearchMatches(term, search.labels), true, term);
+  const progress = component('progress', { value: .5 });
+  const linked = uiInspectorMemberDescription(project, progress, { driven: ['value'], source: '当前进度' });
+  assert.equal(linked.fields.progress, false);
+  const labels = uiInspectorMemberSearch(project, progress, linked).labels;
+  assert.equal(uiInspectorSearchMatches('进度条初始值', labels), false);
+  assert.equal(uiInspectorSearchMatches('填充颜色', labels), true);
+});
+
 test('已装文字的字体、对齐、颜色和效果统一在文字中查找，背景和图片仍可单独查找', () => {
   const project = createProject();
-  for (const target of [component('button'), component('text', { parentId: 'button', inheritState: true })]) {
+  for (const target of [component('button'), projectedText()]) {
     assert.equal(uiInspectorUsesTextSection(target), true);
     const content = uiInspectorSearchLabels(project, target, 'content'), appearance = uiInspectorSearchLabels(project, target, 'appearance');
     for (const property of uiInspectorTextProperties) {
@@ -327,7 +494,7 @@ test('移除标题的按钮不搜索隐藏文字及其参数，已保存关联�
 });
 
 test('普通单状态文字不索引隐藏状态颜色，跟随父按钮的文字保留状态颜色和来源', () => {
-  const project = createProject(), plain = component('text'), inherited = component('text', { parentId: 'button', inheritState: true });
+  const project = createProject(), plain = component('text'), inherited = projectedText();
   for (const name of ['鼠标经过文字颜色', '按住文字颜色', '开启文字颜色', '不可用文字颜色', '文字颜色状态']) {
     assert.equal(uiInspectorSearchMatches(name, uiInspectorTextSearchLabels(project, plain)), false, name);
     assert.equal(uiInspectorSearchMatches(name, uiInspectorTextSearchLabels(project, inherited)), true, name);
@@ -339,7 +506,7 @@ test('普通单状态文字不索引隐藏状态颜色，跟随父按钮的文�
   assert.equal(uiInspectorSearchMatches('标题开启颜色来源', uiInspectorSearchLabels(project, inherited, 'bindings')), true);
 });
 
-test('集合和系统控件的共用文字保持外观归属，模板文字复用实际标题对象的字段与来源', () => {
+test('集合和系统组件的共用文字保持外观归属，标题组件索引自己的字段与来源', () => {
   const project = createProject();
   for (const kind of ['choiceList', 'saveSlots', 'historyList', 'preference', 'preferenceChoice', 'chapterTitle'] as const) {
     const target = component(kind, kind === 'preference' || kind === 'preferenceChoice' ? { preference: 'musicVolume' } : {});
@@ -350,8 +517,8 @@ test('集合和系统控件的共用文字保持外观归属，模板文字复�
     }
   }
   project.variables.push({ id: 'title_size', name: '本行字号来源', type: 'number', initial: 32, persistent: false });
-  const root = component('panel', { template: { kind: 'volumeRow' } });
-  const title = component('text', { id: 'title', parentId: root.id, templatePart: 'title', propertyControls: { fontSize: { mode: 'follow', parameterId: 'title_size' } } });
+  const root = component('panel');
+  const title = component('text', { id: 'title', objectId: root.id, propertyControls: { fontSize: { mode: 'follow', parameterId: 'title_size' } } });
   const saved = JSON.stringify({ project, root, title });
   assert.deepEqual(uiInspectorTextSearchLabels(project, root), []);
   assert.deepEqual(uiInspectorTextSearchLabels(project, title), uiInspectorSearchLabels(project, title, 'content'));
@@ -386,7 +553,7 @@ test('提示和按钮音效分别索引自身来源，音效归交互而文字�
   assert.equal(JSON.stringify({ project, target }), saved);
 });
 
-test('子点击层的行为参数不来自宿主或兄弟控件，卸下行为和无按钮对象不索引保留字段', () => {
+test('点击组件独立索引行为参数，卸下行为和无按钮对象不索引保留字段', () => {
   const project = createProject();
   project.variables.push(
     { id: 'parent_tip', name: '宿主提示来源', type: 'string', initial: '宿主', persistent: false },
@@ -394,9 +561,10 @@ test('子点击层的行为参数不来自宿主或兄弟控件，卸下行为�
     { id: 'sibling_tip', name: '另一按钮提示来源', type: 'string', initial: '另一按钮', persistent: false },
   );
   const host = component('panel', { propertyControls: { tooltip: { mode: 'follow', parameterId: 'parent_tip' } } });
-  const child = component('button', { id: 'click_part', parentId: host.id, templatePart: 'button', skin: { hideText: true }, buttonBehaviors: { tooltip: true, sound: false }, propertyControls: { tooltip: { mode: 'sync', parameterId: 'child_tip' } } });
-  const sibling = component('button', { id: 'other_button', propertyControls: { tooltip: { mode: 'follow', parameterId: 'sibling_tip' } } });
-  project.ui.components = [host, child, sibling];
+  const child = component('button', { id: 'click_part', objectId: host.id, skin: { hideText: true }, buttonBehaviors: { tooltip: true, sound: false }, propertyControls: { tooltip: { mode: 'sync', parameterId: 'child_tip' } } });
+  const other = component('panel', { id: 'other_owner' });
+  const sibling = component('button', { id: 'other_button', objectId: other.id, propertyControls: { tooltip: { mode: 'follow', parameterId: 'sibling_tip' } } });
+  project.ui.components = [host, child, other, sibling];
   const labels = uiInspectorButtonBehaviorSearchLabels(project, child, 'tooltip');
   assert.equal(uiInspectorSearchMatches('点击层提示来源', labels), true);
   for (const name of ['宿主提示来源', '另一按钮提示来源']) assert.equal(uiInspectorSearchMatches(name, labels), false, name);
@@ -425,70 +593,62 @@ test('悬停提示恢复入口按默认值和来源显隐，丢失参数仍能�
   assert.equal(restore(), false);
 });
 
-test('真实组件栏的提示参数仍展开提示组件，音效参数转入实际按钮交互', async () => {
-  const api = await shelfRenderer();
-  for (const childLayer of [false, true]) {
-    const project = createProject();
-    project.variables = [
-      { id: 'tip_source', name: '精准提示来源', type: 'string', initial: '按钮说明', persistent: false },
-      { id: 'hover_source', name: '精准经过声音来源', type: 'asset', assetKind: 'audio', initial: '', persistent: false },
-      { id: 'click_source', name: '精准激活声音来源', type: 'asset', assetKind: 'audio', initial: '', persistent: false },
-      { id: 'host_tip', name: '容器恢复数据来源', type: 'string', initial: '容器', persistent: false },
-    ];
-    const target = component('button', { id: 'actual_button', skin: { hideText: true }, buttonBehaviors: { sound: true, tooltip: true, shortcut: false }, propertyControls: {
-      tooltip: { mode: 'follow', parameterId: 'tip_source' }, hoverSound: { mode: 'follow', parameterId: 'hover_source' }, clickSound: { mode: 'sync', parameterId: 'click_source' },
-    } });
-    const host = childLayer ? component('panel', { propertyControls: { tooltip: { mode: 'follow', parameterId: 'host_tip' } } }) : target;
-    if (childLayer) Object.assign(target, { parentId: host.id, templatePart: 'button' });
-    project.ui.components = childLayer ? [host, target] : [target];
-    const saved = JSON.stringify(project);
-    for (const [query, kind, field] of [['精准提示来源', 'tooltip', '悬停提示']] as const) {
-      const markup = shelfSearchMarkup(api, project, host, query);
-      assert.deepEqual([...markup.matchAll(/data-ui-installed-component="([^"]+)"/g)].map(match => match[1]), [kind], `${childLayer}: ${query}`);
-      assert.deepEqual([...markup.matchAll(/data-ui-installed-settings="([^"]+)"/g)].map(match => match[1]), [kind], `${childLayer}: ${query}`);
-      assert.ok(markup.includes(`aria-label="${field}控制来源"`), `${childLayer}: ${query}`);
-      assert.ok(markup.includes(query), `${childLayer}: ${query}`);
-      assert.equal(markup.includes('容器恢复数据来源'), false, query);
+test('成员卡片按按钮自身的提示和音效参数展开对应字段，清空搜索恢复折叠', async () => {
+  const api = await memberRenderer(), project = createProject();
+  project.variables = [
+    { id: 'tip_source', name: '精准提示来源', type: 'string', initial: '按钮说明', persistent: false },
+    { id: 'hover_source', name: '精准经过声音来源', type: 'asset', assetKind: 'audio', initial: '', persistent: false },
+    { id: 'click_source', name: '精准激活声音来源', type: 'asset', assetKind: 'audio', initial: '', persistent: false },
+    { id: 'host_tip', name: '容器恢复数据来源', type: 'string', initial: '容器', persistent: false },
+  ];
+  const host = component('panel', { propertyControls: { tooltip: { mode: 'follow', parameterId: 'host_tip' } } });
+  const target = component('button', { id: 'actual_button', skin: { hideText: true }, buttonBehaviors: { sound: true, tooltip: true, shortcut: false }, propertyControls: {
+    tooltip: { mode: 'follow', parameterId: 'tip_source' }, hoverSound: { mode: 'follow', parameterId: 'hover_source' }, clickSound: { mode: 'sync', parameterId: 'click_source' },
+  } });
+  const title = component('text', { id: 'caption', text: '开始' });
+  project.ui.components = [host, target, title];
+  const saved = JSON.stringify(project);
+  for (const [query, field, group] of [
+    ['精准提示来源', '悬停提示', 'object-button-tooltip'],
+    ['精准经过声音来源', '鼠标移入时', 'interaction-sounds'],
+    ['精准激活声音来源', '点击时', 'interaction-sounds'],
+  ]) {
+    const markup = memberSearchMarkup(api, project, host, query);
+    for (const id of [`member-${target.id}`, `interaction-more-${target.id}`, group]) {
+      assert.deepEqual(groupState(markup, id), { hidden: false, open: true, matched: true }, `${query} ${id}`);
     }
-    for (const [query, field] of [['精准经过声音来源', '鼠标移入时'], ['精准激活声音来源', '点击时']] as const) {
-      const shelf = shelfSearchMarkup(api, project, host, query);
-      const markup = childLayer ? shelf : interactionSearchMarkup(api, project, target, query);
-      assert.equal(shelf.includes('data-ui-installed-component="sound"'), false, query);
-      assert.deepEqual([...shelf.matchAll(/data-ui-installed-settings="([^"]+)"/g)].map(match => match[1]), childLayer ? ['button'] : [], `${childLayer}: ${query}`);
-      assert.ok(markup.includes(`aria-label="${field}控制来源"`), `${childLayer}: ${query}`);
-      assert.ok(markup.includes(query), `${childLayer}: ${query}`);
-      assert.deepEqual(groupState(markup, 'interaction-sounds'), { hidden: false, open: true, matched: true }, `${childLayer}: ${query}`);
-      assert.equal(markup.includes('容器恢复数据来源'), false, query);
-    }
-    const absent = shelfSearchMarkup(api, project, host, '容器恢复数据来源');
-    assert.equal(absent.includes('data-ui-installed-component='), false);
-    const clear = shelfSearchMarkup(api, project, host, '');
-    assert.equal(clear.includes('data-ui-installed-settings='), false);
-    assert.equal(clear.includes('data-ui-installed-component="sound"'), false);
-    assert.equal(clear.includes('添加交互音效组件'), false);
-    target.buttonBehaviors!.tooltip = false;
-    const removed = shelfSearchMarkup(api, project, host, '精准提示来源');
-    assert.equal(removed.includes('data-ui-installed-component='), false);
-    target.buttonBehaviors!.tooltip = true;
-    assert.equal(JSON.stringify(project), saved);
+    assert.equal(groupState(markup, `member-${title.id}`).hidden, true, query);
+    assert.ok(markup.includes(`aria-label="${field}控制来源"`), query);
+    assert.ok(markup.includes(query), query);
+    assert.equal(markup.includes('容器恢复数据来源'), false, query);
   }
+  const absent = memberSearchMarkup(api, project, host, '容器恢复数据来源');
+  assert.equal(groupState(absent, `member-${target.id}`).hidden, true);
+  const clear = memberSearchMarkup(api, project, host, '');
+  assert.equal(groupState(clear, `interaction-more-${target.id}`).open, false);
+  assert.equal(clear.includes('添加交互音效组件'), false);
+  assert.equal(JSON.stringify(project), saved);
+  target.buttonBehaviors!.tooltip = false;
+  const removed = interactionSearchMarkup(api, project, target, '精准提示来源');
+  assert.equal(groupState(removed, 'object-button-tooltip').hidden, true);
+  assert.equal(removed.includes('aria-label="悬停提示控制来源"'), false);
 });
 
-test('真实组件栏只在提示恢复按钮可见时匹配恢复搜索词', async () => {
-  const api = await shelfRenderer(), project = createProject();
+test('点击组件只在提示恢复按钮可见时匹配恢复搜索词', async () => {
+  const api = await memberRenderer(), project = createProject();
   const target = component('button', { skin: { hideText: true }, buttonBehaviors: { tooltip: true, sound: false, shortcut: false }, tooltip: '本项说明' });
-  project.ui.components = [target];
+  project.ui.components = [component('panel'), target];
   const query = '恢复默认悬停提示';
-  let markup = shelfSearchMarkup(api, project, target, query);
-  assert.ok(markup.includes('data-ui-installed-settings="tooltip"'));
+  let markup = interactionSearchMarkup(api, project, target, query);
+  assert.deepEqual(groupState(markup, 'object-button-tooltip'), { hidden: false, open: true, matched: true });
   assert.ok(markup.includes(`>${query}</button>`));
   target.propertyControls = { tooltip: { mode: 'follow', parameterId: 'deleted' } };
-  markup = shelfSearchMarkup(api, project, target, query);
-  assert.equal(markup.includes('data-ui-installed-component='), false);
+  markup = interactionSearchMarkup(api, project, target, query);
+  assert.equal(groupState(markup, 'object-button-tooltip').hidden, true);
   delete target.propertyControls;
   delete target.tooltip;
-  markup = shelfSearchMarkup(api, project, target, query);
-  assert.equal(markup.includes('data-ui-installed-component='), false);
+  markup = interactionSearchMarkup(api, project, target, query);
+  assert.equal(groupState(markup, 'object-button-tooltip').hidden, true);
 });
 
 test('按钮音效索引保留旧称和实际触发名称，旧停用状态只暴露入口且无来源字段', () => {
@@ -547,43 +707,57 @@ test('没有点击能力的普通控件不索引音效恢复数据，原声音�
   }
 });
 
-test('真实根按钮、图文按钮和子点击层通过音效新旧名称打开实际音效组，组件栏不再装卸音效', async () => {
-  const api = await shelfRenderer();
-  for (const variant of ['root', 'template', 'child'] as const) {
-    const project = createProject();
-    const target = component('button', { id: 'sound_button', action: 'preferences', skin: { hideText: true }, buttonBehaviors: { sound: true, tooltip: false, shortcut: false },
-      ...(variant === 'template' ? { template: { kind: 'imageButton' } as const } : {}) });
-    const host = variant === 'child' ? component('panel') : target;
-    if (variant === 'child') Object.assign(target, { parentId: host.id, templatePart: 'button' });
-    project.ui.components = variant === 'child' ? [host, target] : [target];
+test('带图文的按钮成员可搜索文字、字体和状态图，纯点击组件省略图文编辑', async () => {
+  const api = await memberRenderer(), project = createProject();
+  const host = component('panel');
+  const target = component('button', { text: '开始游戏', skin: { idle: 'normal', hover: 'highlight' } });
+  project.assets.push(
+    { id: 'normal', name: '普通', kind: 'image', path: 'assets/normal.png' },
+    { id: 'highlight', name: '悬停', kind: 'image', path: 'assets/highlight.png' },
+  );
+  project.ui.components = [host, target];
+  const saved = JSON.stringify(project);
+  for (const query of ['文字', '字体', '普通图片']) {
+    const markup = memberSearchMarkup(api, project, host, query);
+    assert.deepEqual(groupState(markup, `member-${target.id}`), { hidden: false, open: true, matched: true });
+    assert.match(markup, /<input[^>]*aria-label="文字"[^>]*value="开始游戏"/);
+    assert.ok(markup.includes(`data-ui-text-style="${target.id}"`));
+    assert.ok(markup.includes('data-ui-property="idleImage"'));
+  }
+  assert.equal(JSON.stringify(project), saved);
+  target.skin = { hideText: true };
+  target.style = { background: '#00000000', hoverBackground: '#00000000', pressedBackground: '#00000000', selectedBackground: '#00000000', disabledBackground: '#00000000' };
+  const click = memberSearchMarkup(api, project, host, '点击动作');
+  assert.equal(groupState(click, `member-${target.id}`).open, true);
+  assert.doesNotMatch(click, /aria-label="文字"|data-ui-text-style=|data-ui-property="idleImage"/);
+});
+
+test('对象和子对象上的按钮可通过音效名称打开真实交互字段', async () => {
+  const api = await memberRenderer();
+  for (const nested of [false, true]) {
+    const project = createProject(), parent = component('panel', { id: 'parent' });
+    const host = component('panel', nested ? { parentId: parent.id } : {});
+    const target = component('button', { id: 'sound_button', action: 'preferences', skin: { hideText: true }, buttonBehaviors: { sound: true, tooltip: false, shortcut: false } });
+    project.ui.components = nested ? [parent, host, target] : [host, target];
     const saved = JSON.stringify(project);
     for (const query of ['按钮音效', '交互音效', '启用按钮音效', '点击音效', '悬停音效', '点击时', '鼠标移入时']) {
-      const shelf = shelfSearchMarkup(api, project, host, query);
-      const markup = variant === 'child' ? shelf : interactionSearchMarkup(api, project, target, query);
-      assert.equal(shelf.includes('data-ui-installed-component="sound"'), false, `${variant}: ${query}`);
-      assert.equal(shelf.includes('添加交互音效组件'), false, `${variant}: ${query}`);
-      assert.equal(shelf.includes('移除交互音效组件'), false, `${variant}: ${query}`);
-      assert.deepEqual(groupState(markup, 'interaction-sounds'), { hidden: false, open: true, matched: true }, `${variant}: ${query}`);
-      assert.ok(markup.includes('aria-label="启用按钮音效"'), `${variant}: ${query}`);
-      assertSoundBrowsers(markup, 'inherit', `${variant}: ${query}`);
-      if (variant === 'child') assert.ok(markup.includes('data-ui-installed-settings="button"'), query);
-      else assert.equal(groupState(markup, 'interaction').open, true, `${variant}: ${query}`);
-      if (query === '交互音效') {
-        assert.equal(markup.includes('data-ui-inspector-group="interaction-click-order"'), false, `${variant}: 只有一个动作时不显示冗余的执行顺序`);
-        for (const id of ['interaction-button-events', 'interaction-condition-enabledWhen', 'interaction-condition-selectedWhen', 'interaction-existing-graphs']) {
-          assert.equal(groupState(markup, id).hidden, true, `${variant}: ${id}`);
-        }
+      const markup = memberSearchMarkup(api, project, host, query);
+      for (const id of [`member-${target.id}`, `interaction-more-${target.id}`, 'interaction-sounds']) {
+        assert.deepEqual(groupState(markup, id), { hidden: false, open: true, matched: true }, `${query} ${id}`);
       }
+      assert.doesNotMatch(markup, /添加交互音效组件|移除交互音效组件|data-ui-inspector-group="interaction-click-order"/);
+      assert.ok(markup.includes('aria-label="启用按钮音效"'), query);
+      assertSoundBrowsers(markup, 'inherit', query);
     }
     assert.equal(JSON.stringify(project), saved);
   }
 });
 
 test('真实声音反馈列表保留音效名称搜索和两种触发设置', async () => {
-  const api = await shelfRenderer(), project = createProject();
+  const api = await memberRenderer(), project = createProject();
   for (const kind of ['flowchart', 'chapterList', 'musicTrackList', 'voiceCollection', 'historyList'] as const) {
     const target = component(kind);
-    project.ui.components = [target];
+    project.ui.components = [component('panel'), target];
     const saved = JSON.stringify(project);
     for (const query of ['声音反馈', '悬停音效', '点击音效', '使用页面默认音效', '不播放']) {
       const markup = interactionSearchMarkup(api, project, target, query);
@@ -597,11 +771,11 @@ test('真实声音反馈列表保留音效名称搜索和两种触发设置', as
 });
 
 test('真实静音按钮仍显示启用开关和可写触发字段', async () => {
-  const api = await shelfRenderer(), project = createProject();
+  const api = await memberRenderer(), project = createProject(), host = component('panel');
   const target = component('button', { clickSoundId: null, hoverSoundId: null, buttonBehaviors: { sound: true, tooltip: false, shortcut: false } });
-  project.ui.components = [target];
+  project.ui.components = [host, target];
   const saved = JSON.stringify(project);
-  const markup = interactionSearchMarkup(api, project, target, '按钮音效');
+  const markup = memberSearchMarkup(api, project, host, '按钮音效');
   assert.deepEqual(groupState(markup, 'interaction-sounds'), { hidden: false, open: true, matched: true });
   assert.ok(markup.includes('aria-label="启用按钮音效"'));
   assert.ok(markup.includes('data-ui-property="clickSound"'));
@@ -610,23 +784,23 @@ test('真实静音按钮仍显示启用开关和可写触发字段', async () =>
   assert.equal(JSON.stringify(project), saved);
 });
 
-test('真实组件栏无点击时不生成音效入口，旧停用按钮仍可搜索启用组而不出现可写触发字段', async () => {
-  const api = await shelfRenderer(), project = createProject();
+test('空对象省略按钮音效，停用音效的成员可搜索启用开关并隐藏触发字段', async () => {
+  const api = await memberRenderer(), project = createProject();
   const host = component('panel');
   project.ui.components = [host];
-  const absent = shelfSearchMarkup(api, project, host, '交互音效');
-  assert.equal(absent.includes('data-ui-installed-component='), false);
+  const absent = memberSearchMarkup(api, project, host, '交互音效');
+  assert.equal(absent.includes('data-ui-object-component='), false);
   assert.equal(absent.includes('interaction-sounds'), false);
-  const target = component('button', { id: 'disabled_sound_button', parentId: host.id, templatePart: 'button', skin: { hideText: true },
+  const target = component('button', { id: 'disabled_sound_button', objectId: host.id, skin: { hideText: true },
     buttonBehaviors: { sound: false, tooltip: false, shortcut: false } });
-  project.ui.components.push(target);
+  project.ui.components = [host, target];
   for (const query of ['交互音效', '按钮音效', '启用按钮音效', '点击时', '鼠标移入时']) {
-    const markup = shelfSearchMarkup(api, project, host, query);
-    assert.ok(markup.includes('data-ui-installed-settings="button"'), query);
+    const markup = memberSearchMarkup(api, project, host, query);
+    assert.ok(markup.includes(`data-ui-object-component="${target.id}"`), query);
     assert.deepEqual(groupState(markup, 'interaction-sounds'), { hidden: false, open: true, matched: true }, query);
     assert.ok(markup.includes('aria-label="启用按钮音效"'), query);
     assert.equal(markup.includes('data-ui-property="clickSound"'), false, query);
     assert.equal(markup.includes('data-ui-property="hoverSound"'), false, query);
-    assert.equal(markup.includes('data-ui-installed-component="sound"'), false, query);
+    assert.equal(markup.includes('data-ui-sound-field='), false, query);
   }
 });

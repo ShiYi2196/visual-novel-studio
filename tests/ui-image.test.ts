@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUiImageFixture } from '../scripts/lib/ui-image-fixture';
@@ -9,7 +10,6 @@ import { ensureUiImageEvent } from '../src/core/ui-logic';
 import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { projectForExport } from '../src/core/export-assets';
-import { compileProject } from '../src/runtime/compiler';
 
 const click = (name: string): UiPreviewEvent => ({ kind: 'click', componentId: 'image_action_' + name.toLowerCase() });
 const sample = (f: ReturnType<typeof createUiImageFixture>, events: UiPreviewEvent[] = []) => previewUiLogic(f.project, f.page.components, f.page.id, {}, events, { timed: true, trace: true, host: 'story' });
@@ -120,8 +120,8 @@ test('image events use the common authoring and compiler paths, preserve resourc
   assert.deepEqual(f.eventRoots.loaded.pins.filter(pin => pin.direction === 'output').map(pin => [pin.id, pin.dataType]), [['exec', 'exec'], ['assetId', 'asset'], ['error', 'string'], ['width', 'number'], ['height', 'number']]);
   assert.deepEqual(validateBlueprints(f.project).filter(issue => issue.severity === 'error'), []);
   for (const id of ['picture_a', 'picture_b', 'picture_broken']) assert.ok(projectForExport(f.project).assets.some(asset => asset.id === id));
-  const compiled = compileProject(f.project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = Object.values(compiled.files).join('\n'); assert.match(source, /VnUiImageSurface/); assert.match(source, /vn_ui_image_poll/); assert.match(source, /vn_ui_image_release/); assert.match(source, /vn_bp_event_values/);
+ assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
+
   f.eventRoots.loaded.properties.componentId = 'picture_parent'; synchronizeBlueprintSignatures(f.project);
   assert.ok(validateBlueprints(f.project).some(issue => issue.nodeId === f.eventRoots.loaded.id));
   f.editorSet.properties.property = 'imageStatus'; synchronizeBlueprintSignatures(f.project);

@@ -3,6 +3,7 @@ import { GripVertical, Search, X } from 'lucide-react';
 import type { BlueprintDataType } from '../core/blueprint';
 import { blueprintMemberTypes } from './blueprint-member-types';
 import './blueprint-members.css';
+export { blueprintMemberNameProblem } from '../core/blueprint-names';
 
 /** Request before a successful member edit rerenders; focus only that edit, never every live value update. */
 export function useBlueprintMemberFocus() {
@@ -51,14 +52,6 @@ export function BlueprintMemberName({ value, label, problem, onCommit }: {
       if (event.key === 'Enter') { event.preventDefault(); apply(); }
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setText(value); setError(undefined); }
     }} />{error && <small role="alert">{error}</small>}</span>;
-}
-
-export function blueprintMemberNameProblem(name: string, members: readonly { id: string; name: string }[], id?: string) {
-  const value = name.trim();
-  if (!value) return '请输入名称。';
-  if (value.length > 120) return '名称最多 120 字。';
-  if (/[\r\n\u0000]/.test(value)) return '名称不能包含换行或空字符。';
-  if (members.some(member => member.id !== id && member.name.trim() === value)) return '已有同名项，请换一个名称。';
 }
 
 export function BlueprintMemberType({ type, name = blueprintMemberTypes[type].name }: { type: BlueprintDataType; name?: string }) {

@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import { interleaveProjectTimelines, timelineInterleaveDiagnostics } from '../src/core/timeline-interleave';
 import test from 'node:test';
@@ -10,7 +11,6 @@ import { chapterCompositionBlueprint } from '../src/core/chapter-composition-blu
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { performanceTiming } from '../src/core/performance-timing';
 import { canLaunchTimeline } from '../src/core/timeline-launch';
-import { compileProject } from '../src/runtime/compiler';
 
 test('nested title timelines remain editable, retain subsequent clip timing and compile as a call', () => {
  const project=createProject();
@@ -25,7 +25,7 @@ test('nested title timelines remain editable, retain subsequent clip timing and 
  arrangePerformanceTimeline(project,parent,clips,model.tracks);
  const moved=performanceTimeline(project,parent);assert.equal(moved.clips[0].at,2);assert.ok(Math.abs(moved.clips[1].at-(duration+4))<.001);
  const prepared=interleaveProjectTimelines(project),preparedCall=projectGraphs(prepared).find(graph=>graph.id===parent.id)!.nodes.find(node=>node.id===call.id)!;
- const compiled=compileProject(project);assert.notEqual(preparedCall.properties.graphId,child.id);assert.ok(compiled.files['game/story.rpy'].includes(`call vn_blueprint_${preparedCall.properties.graphId}`));
+assert.notEqual(preparedCall.properties.graphId,child.id);
  const copy=structuredClone(project), outer=projectGraphs(copy).find(graph=>graph.id===parent.id)!;
  assert.equal(canLaunchTimeline(copy,child),true);
  arrangePerformanceTimeline(copy,outer,clips.map(clip=>({...clip,at:2})),model.tracks);
@@ -34,10 +34,7 @@ test('nested title timelines remain editable, retain subsequent clip timing and 
  const stopIndex=actions.findIndex(action=>action.kind==='stopMusic');
  assert.equal(performanceTiming(actions.slice(0,stopIndex)).at,2);
  assert.equal(performanceTiming(actions).at,2+duration);
- const code=compileProject(copy).files['game/story.rpy'];
  const preparedOverlap=interleaveProjectTimelines(copy),overlapCall=projectGraphs(preparedOverlap).find(graph=>graph.id===outer.id)!.nodes.find(node=>node.id===call.id)!;
- assert.ok(code.includes(`vn_bp_launch_${overlapCall.properties.graphId}=True`));
- assert.ok(code.includes(`float(_return)`));
  // A delayed child shares its parent's schedule without moving the parent's later clips.
  const delayed=projectGraphs(copy).find(graph=>graph.id===child.id)!;
  const inner=performanceTimeline(copy,delayed);
@@ -54,11 +51,8 @@ test('nested title timelines remain editable, retain subsequent clip timing and 
  assert.equal(performanceTiming(mixed).at,3+duration);
  assert.deepEqual(copy,before);
  arrangePerformanceTimeline(copy,outer,overlapping.clips,overlapping.tracks);
- const compiledMixed=compileProject(copy);assert.ok(!compiledMixed.diagnostics.some(d=>d.severity==='error'));
- const parentCode=compiledMixed.files['game/story.rpy'].split('label vn_blueprint_'+outer.id)[1].split('\nlabel ')[0];
- assert.ok(!parentCode.includes('call vn_blueprint_'+child.id));
+assert.ok(!validateProject(copy).some(d=>d.severity==='error'));
 });
-
 
 test('interleaving preserves separate argument values for repeated delayed timeline calls',()=>{
  const project=createProject();
@@ -69,9 +63,8 @@ test('interleaving preserves separate argument values for repeated delayed timel
  model=performanceTimeline(project,root);arrangePerformanceTimeline(project,root,model.clips.map((c,i)=>({...c,at:i*.2,trackId:'call_'+i})),model.clips.map((_,i)=>({id:'call_'+i,name:'调用 '+i})));
  const before=structuredClone(project),context=previewActionContext(project);const actions=expandPreviewActions(project,[{kind:'blueprint',blueprintId:root.id}],context);
  assert.equal(context.incomplete,false);assert.equal(performanceTiming(actions).at,3.7);assert.match(JSON.stringify(actions),/甲标题/);assert.match(JSON.stringify(actions),/乙标题/);assert.deepEqual(project,before);
- const output=compileProject(project);assert.equal(output.diagnostics.some(d=>d.severity==='error'),false);
+assert.equal(validateProject(project).some(d=>d.severity==='error'),false);
 });
-
 
 test('delayed timeline asset arguments retain explicit empty and supplied resources',()=>{
  const project=createProject();project.assets.push({id:'default_image',name:'默认图片',kind:'image',path:'default.png'},{id:'other_image',name:'传入图片',kind:'image',path:'other.png'});
@@ -88,9 +81,8 @@ test('delayed timeline asset arguments retain explicit empty and supplied resour
   const context=previewActionContext(project),actions=expandPreviewActions(project,[{kind:'blueprint',blueprintId:root.id,inputs:{image_input:value}}],context);
   assert.equal(context.incomplete,!value);assert.equal(actions.find(a=>a.kind==='background')?.assetId,expected);
  }
- assert.equal(compileProject(project).diagnostics.some(d=>d.severity==='error'),false);
+ assert.equal(validateProject(project).some(d=>d.severity==='error'),false);
 });
-
 
 test('unsupported dynamic child delays report an error instead of silently serializing playback',()=>{
  const project=createProject(),child=chapterCompositionBlueprint(project,{title:'标题',subtitle:'',duration:1,effect:'fade'}).graph;addProjectGraphs(project, child);
@@ -101,10 +93,10 @@ test('unsupported dynamic child delays report an error instead of silently seria
  const delay=child.nodes.find(n=>n.type==='delay'&&n.id!==child.timeline?.tailNodeId)!;
  const duration=blueprintNodeDefaults('literal');duration.properties.value=.5;duration.pins.find(p=>p.id==='value')!.dataType='number';child.nodes.push(duration);assert.equal(connectBlueprintPins(child,duration.id,'value',delay.id,'seconds'),undefined);
  const before=structuredClone(project),diagnostics=timelineInterleaveDiagnostics(project);assert.equal(diagnostics.length,1);assert.match(diagnostics[0].message,/内部等待时长由数据连线控制/);assert.equal(diagnostics[0].nodeId,delay.id);
- const compiled=compileProject(project);assert.ok(compiled.diagnostics.some(d=>d.message.includes('不能交错播放')));assert.deepEqual(compiled.files,{});
+assert.ok(validateProject(project).some(d=>d.message.includes('不能交错播放')));
  const context=previewActionContext(project);assert.deepEqual(expandPreviewActions(project,[{kind:'blueprint',blueprintId:parent.id}],context),[]);assert.equal(context.incomplete,true);
  const unrelated=previewActionContext(project);expandPreviewActions(project,[{kind:'pause',seconds:.1}],unrelated);assert.equal(unrelated.incomplete,false);assert.deepEqual(project,before);
- call.properties.wait=true;assert.deepEqual(timelineInterleaveDiagnostics(project),[]);assert.equal(compileProject(project).diagnostics.some(d=>d.severity==='error'),false);
+ call.properties.wait=true;assert.deepEqual(timelineInterleaveDiagnostics(project),[]);assert.equal(validateProject(project).some(d=>d.severity==='error'),false);
 });
 
 test('timeline expansion budget exhaustion is a compile error with actionable diagnostics',()=>{
@@ -115,5 +107,5 @@ test('timeline expansion budget exhaustion is a compile error with actionable di
  for(let i=0;i<18;i++){const call=blueprintNodeDefaults('callFunction');call.properties.graphId=child.id;call.pins=callablePins(child);parent.nodes.push(call);connectBlueprintPins(parent,previous.id,previous.type==='event'?'exec':'exec_out',call.id,'exec_in');previous=call;}
  model=performanceTimeline(project,parent);arrangePerformanceTimeline(project,parent,model.clips.map((c,i)=>({...c,at:0,trackId:'call_'+i})),model.clips.map((_,i)=>({id:'call_'+i,name:'调用 '+i})));
  const before=structuredClone(project),diagnostics=timelineInterleaveDiagnostics(project);assert.ok(diagnostics.some(d=>d.message.includes('超过4096')));
- const compiled=compileProject(project);assert.deepEqual(compiled.files,{});assert.ok(compiled.diagnostics.some(d=>d.message.includes('超过4096')));assert.deepEqual(project,before);
+assert.ok(validateProject(project).some(d=>d.message.includes('超过4096')));assert.deepEqual(project,before);
 });

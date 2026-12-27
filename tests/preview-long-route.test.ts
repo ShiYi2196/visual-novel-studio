@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { createProject, nodeSchema, type PassageNode, type StageAction } from '../src/core/model';
 import { createPreviewActionExpander } from '../src/core/preview-actions';
 import { linePreviewSnapshot } from '../src/core/line-preview';
@@ -74,6 +75,53 @@ test('合流后的调用返回与变量条件继承正确分支的父路径', ()
   assert.equal(snapshot.line?.voiceId, target.lines[0].voiceId);
 });
 
+for (const preference of ['musicVolume', 'characterVolume'] as const) test(`分支合流时按 ${preference} 区分相同的对白和变量，未调音路线仍能到达目标`, () => {
+  const { project, nodes } = chain(4);
+  const [quiet, normal, merge, target] = nodes;
+  project.characters.push({ id: 'guest', name: '来客', color: '#ffffff', expressions: [] });
+  project.variables = [{ id: 'heard', name: '读取的音量', type: 'number', initial: 0, persistent: false }];
+  project.playerDefaults = { [preference]: .8 };
+  const setting = { preference, ...(preference === 'characterVolume' ? { characterId: 'guest' } : {}) };
+  const lower = createBlueprintGraph('function', '调低音量');
+  const write = blueprintNodeDefaults('setPlayerPreference');
+  write.properties = { ...setting, value: .25 };
+  lower.nodes.push(write);
+  const inspect = createBlueprintGraph('function', '读取音量');
+  const read = blueprintNodeDefaults('getPlayerPreference');
+  read.properties = setting;
+  const store = blueprintNodeDefaults('setVariable');
+  store.properties = { variableId: 'heard', value: 0 };
+  inspect.nodes.push(read, store);
+  project.blueprints.push(lower, inspect);
+  synchronizeBlueprintSignatures(project);
+  assert.equal(connectBlueprintPins(lower, lower.nodes[0].id, 'exec', write.id, 'exec_in'), undefined);
+  assert.equal(connectBlueprintPins(inspect, inspect.nodes[0].id, 'exec', store.id, 'exec_in'), undefined);
+  assert.equal(connectBlueprintPins(inspect, read.id, 'value', store.id, 'value'), undefined);
+  quiet.lines[0].text = normal.lines[0].text;
+  quiet.lines[0].actions = [{ kind: 'blueprint', blueprintId: lower.id }];
+  quiet.next = merge.id;
+  merge.lines[0].actions = [{ kind: 'blueprint', blueprintId: inspect.id }];
+  merge.next = 'check';
+  project.entryId = 'choice';
+  const position = { sceneId: target.sceneId, x: 0, y: 0 };
+  project.nodes.push({ ...position, id: 'choice', name: '岔路', kind: 'choice', prompt: '音量', choices: [
+    { id: 'lower', text: '调低', target: quiet.id }, { id: 'keep', text: '保持', target: normal.id },
+  ] }, { ...position, id: 'check', name: '原音量', kind: 'condition', yes: target.id, no: 'end',
+    condition: { kind: 'compare', variableId: 'heard', operator: 'eq', value: .8 } },
+  nodeSchema.parse({ ...position, id: 'end', name: '结束', kind: 'end' }));
+  const original = structuredClone(project);
+  const route = previewRoute(project, target.id);
+  assert.deepEqual(route?.choices, ['保持']);
+  assert.equal(route?.incomplete, false);
+  assert.equal(previewRoute(project, target.id, { 'choice:0': 'lower' }), undefined);
+  const quieter = linePreviewSnapshot(project, { nodeId: merge.id, lineId: merge.lines[0].id, routeChoices: { 'choice:0': 'lower' } });
+  assert.equal(quieter.context.variables.heard, .25);
+  const reached = linePreviewSnapshot(project, { nodeId: target.id, lineId: target.lines[0].id });
+  assert.equal(reached.context.incomplete, false);
+  assert.equal(reached.context.variables.heard, .8);
+  assert.deepEqual(project, original);
+});
+
 test('空演出不调用展开器，进入动作与发言人仍按顺序传递', () => {
   const { project, nodes } = chain(3, 3);
   project.scenes[0].entryActions = [{ kind: 'pause', seconds: 0 }];
@@ -103,6 +151,7 @@ test('无动作对白仍清理上句临时角色，独立演出保留角色直�
   assert.equal(previewRoute(project, nodes[1].id), undefined);
   nodes[0].lines[1].silent = true;
   assert.deepEqual(previewRoute(project, nodes[1].id)?.nodes, [nodes[0], interaction, nodes[1]]);
+  assert.equal(linePreviewSnapshot(project, { nodeId: interaction.id }).after.actors.size, 1);
 });
 
 test('纯文字长路径保留前句、当前句、配音和发言人，且不改写原数据', () => {

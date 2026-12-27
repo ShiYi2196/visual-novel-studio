@@ -1,24 +1,29 @@
 import { cloneData } from "./project-mutation";
 import { createLinePerformance } from './line-performance';
+import { expandObjectEvent, isObjectEventAction, type ObjectEventAction } from './object-event-actions';
+import { storyEventBlueprintProblem } from './story-event-blueprint';
 import { projectGraphs } from './project-resources';
 import { characterDisplayPreset, characterFramingPreset } from './character-presets';
 import { actorTransformFields, parseTransformText, videoTransformFields } from './stage-transform-text';
 import { lineAuthoringProjectFormat, withAuthorWorkflowFormat } from './project-format';
 import { isStandaloneNode, normalizeChapterPerformances, standaloneChapter } from './standalone-performance';
-import { actionSchema, performancePlaybackSchema, textPresentationSchema, characterFeatureActions, createProject, effectiveCharacter, targets, type Diagnostic, type VariableValue, type EffectDefinition, type PerformancePlayback, type Project, type Scene, type SceneTransition, type StageAction, type StoryLine, type StoryNode, type TextAnimation, type TextPresentation } from './model';
+import { actionSchema, performancePlaybackSchema, textPresentationSchema, characterFeatureActions, createProject, effectiveCharacter, targets, type BlueprintGraph, type Diagnostic, type VariableValue, type EffectDefinition, type ExplorationNode, type PerformancePlayback, type Project, type Scene, type SceneTransition, type StageAction, type StoryLine, type StoryNode, type TextAnimation, type TextPresentation } from './model';
 import { pruneStoryGroups } from './story-groups';
 import { textPresets } from './text-presentation';
 import { dialogueMarkupRows, readMarkedRow, writeLineMarks, type TextMarkupSyntax } from './text-spans';
 import { actorInstanceNumber, actorLifetimes, parseActorInstance, parseActorLifetime } from './actor-instance-identity';
 import { blueprintActorInstanceTargets } from './blueprint-authoring';
 import { endingPerformanceId, availablePerformanceBlueprints, createEndingPerformance, installPerformanceBlueprint, sharePerformancePresets } from './builtin-performances';
-import { blueprintCallName, resolveBlueprintCall } from './blueprint-names';
+import { blueprintCallName, blueprintCallTarget, resolveBlueprintCall } from './blueprint-names';
 import { commandSignature, floatingTextStyleParameters } from './command-parameters';
 import { argumentTokens, bindArguments, argumentValue, argumentText } from './text-arguments';
-import { blueprintValueSchema, isUiTransform, type BlueprintValue } from './ui-transform-value';
+import { blueprintValueSchema, equalBlueprintValues, isUiTransform, type BlueprintValue } from './ui-transform-value';
 import { parseTextCondition, textCondition, textControlCondition } from './text-conditions';
 import { parameterAssetFromText, parameterAssetText, parameterReference, parameterTypeName } from './parameter-sets';
-import { parameterAssignmentPattern, parameterConditionalAssignment } from './parameter-references';
+import { blueprintBindingName, blueprintTextReference, parameterAssignmentPattern, parameterConditionalAssignment } from './parameter-references';
+import { validBlueprintInput } from './blueprint-input';
+import { blueprintInputBindingProblem } from './blueprint-input-bindings';
+import { blueprintOutputProblem } from './blueprint-results';
 import { textHeading } from './text-headings';
 import { headingParametersSchema, legacyHeadingParameters, readHeadingParameters, type HeadingParameters } from './story-heading-parameters';
 import { choiceCommandText, choiceFields, projectChoiceHints, readChoiceField } from './text-choice';
@@ -35,6 +40,8 @@ import { uiPageInterface } from './ui-page-interface';
 import { uiPages } from './ui-pages';
 import { scanTextComments } from './text-comments';
 import { expandTextControlFlow } from './text-control-flow';
+import { previewSceneObjects } from './scene-world-preview';
+import { explorationExitLimit } from './model';
 
 export interface TextIssue extends Diagnostic { sourceLine: number }
 export interface TextSourceLocation { sourceLine: number; nodeId: string; lineId: string; actionCount?: number; reference?: boolean; playback?: boolean; markupSyntax?: TextMarkupSyntax }
@@ -49,6 +56,8 @@ const key = (prefix: string, text: string) => {
 };
 const commandParts = (line: string) => {
   const text = line.trim();
+  const spacedExit = text.match(/^[@／/]?\s*探索出口\s+([^\s:：].*)$/);
+  if (spacedExit) return { name: '探索出口', value: spacedExit[1] };
   // "@独立演出 1【id】" calls a graph whose name starts like a command; an
   // explicit 【reference】 is never split into "command + value" at a space.
   const match = text.match(/^[@／/]?\s*([^:：]+?)\s*[:：]\s*(.*)$/) ?? (/【[^】]+】\s*$/.test(text) ? null : text.match(/^[@／/]?\s*([^\s:：]+)\s+(.*)$/));
@@ -137,7 +146,9 @@ export function serializeParameterValue(value: string | number | boolean): strin
 function blueprintParameterMap(source: string): Record<string, BlueprintValue> {
   const value: unknown = JSON.parse(source);
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('蓝图参数需要按名称填写。');
-  return Object.fromEntries(Object.entries(value).map(([name, item]) => {
+  const entries = Object.entries(value);
+  if (entries.length && argumentTokens(source.trim().slice(1, -1)).length !== entries.length) throw new Error('蓝图参数名称重复，请每项只填写一次。');
+  return Object.fromEntries(entries.map(([name, item]) => {
     const parsed = blueprintValueSchema.safeParse(item);
     if (!name.trim() || !parsed.success) throw new Error('蓝图参数需要文字、数值、开关或有效的界面变换。');
     return [name, parsed.data];
@@ -213,18 +224,47 @@ export function presetInputResources(project: Project, pageId: string, type: str
 
 const isSceneInteractionCommand = (name: string) => name === '场景交互';
 const presetSelector = (name: string) => isSceneInteractionCommand(name) ? { name: '场景', aliases: ['预设'] } : { name: '预设', aliases: [] };
-const presetReferenceArgument = (raw?: string) => raw?.startsWith('"') || raw?.startsWith("'") ? argumentText(raw) : raw?.trim() ?? '';
+const referenceArgumentText = (raw?: string) => raw?.startsWith('"') || raw?.startsWith("'") ? argumentText(raw) : raw?.trim() ?? '';
 function textPresetSelection(project: Project, text: string, command: string) {
   const selector = presetSelector(command);
   const raw = bindArguments(text, [selector], true).values[0];
   const scene = isSceneInteractionCommand(command);
-  const identity = scene ? presetReferenceArgument(raw) : argumentText(raw);
+  const identity = scene ? referenceArgumentText(raw) : argumentText(raw);
   const presets = project.gamePresets ?? [];
   return { identity, selector, preset: named(scene ? presets.filter(preset => preset.scene) : presets, identity) };
 }
 
 export function resolveTextGamePreset(project: Project, text: string, command = '玩法预设') {
   return textPresetSelection(project, text, command).preset;
+}
+
+export function explorationTextTriggers(project: Project, sceneId: string) {
+  return previewSceneObjects(project, sceneId).filter(object => object.collision === 'trigger');
+}
+
+function readExplorationExit(triggers: ReturnType<typeof explorationTextTriggers>, node: ExplorationNode, original: StoryNode | undefined, value: string) {
+  if (node.exits.length >= explorationExitLimit) throw new Error(`自由探索最多可以设置 ${explorationExitLimit} 个出口。`);
+  const [trigger, target, label] = bindArguments(value, commandSignature('探索出口')!.parameters).values.map(referenceArgumentText);
+  if (!trigger) throw new Error('探索出口需要本场景的触发区。');
+  if (!target) throw new Error('探索出口需要指定后续剧情。');
+  const object = named(triggers, trigger);
+  if (!object) throw new Error(`本场景的触发区不存在或名称有歧义：${trigger}`);
+  const objectId = object.id;
+  if (node.exits.some(exit => exit.objectId === objectId)) throw new Error('同一自由探索节点不能重复使用触发区：' + trigger);
+  const marker = label?.match(/【([a-z][a-z0-9_]{0,63})】$/);
+  const name = label?.slice(0, marker?.index) ?? object.name;
+  if (name.length > 120) throw new Error('探索出口名称最多 120 个字。');
+  const previous = original?.kind === 'exploration' ? original.exits.find(exit => exit.objectId === objectId) : undefined;
+  const id = marker?.[1] ?? previous?.id ?? key('exit', node.id + '/' + objectId);
+  if (node.exits.some(exit => exit.id === id)) throw new Error('探索出口的端口标识重复：' + id);
+  return { exit: { id, name, objectId }, target };
+}
+
+export function textBranchPorts(node: StoryNode): readonly { id: string; name: string }[] {
+  if (node.kind === 'choice') return node.choices.map(option => ({ id: option.id, name: option.text }));
+  if (node.kind === 'interaction') return node.hotspots;
+  if (node.kind === 'exploration') return node.exits;
+  return [];
 }
 
 function parseFlowTransition(text: string): { owner: string; port: string; transition: FlowTransition } {
@@ -243,11 +283,11 @@ function parseFlowTransition(text: string): { owner: string; port: string; trans
 
 /** Keep connection settings visible and removable, separate from node snapshots. */
 function nodeFlowTransitionText(node: StoryNode): string[] {
-  const branchName = (port: string) => node.kind === 'choice' ? node.choices.find(option => option.id === port)?.text : node.kind === 'interaction' ? node.hotspots.find(hotspot => hotspot.id === port)?.name : undefined;
-  const value = (text: string) => /[\r\n"'\\]/.test(text) ? JSON.stringify(text) : serializeParameterValue(text);
-  return Object.entries(node.transitions ?? {}).map(([port, transition]) => {
-    const label = branchName(port);
-    const prefix = `@连线过渡：模块=${value(textReference(node.name, node.id))}，出口=${value(label ? textReference(label, port) : port)}`;
+  if (!node.transitions) return [];
+  const branches = textBranchPorts(node);
+  return Object.entries(node.transitions).map(([port, transition]) => {
+    const label = branches.find(branch => branch.id === port)?.name;
+    const prefix = `@连线过渡：模块=${storyTargetArgument(textReference(node.name, node.id))}，出口=${storyTargetArgument(label ? textReference(label, port) : port)}`;
     if (transition.mode === 'none') return `${prefix}，方式=直接切换`;
     if (transition.mode === 'dissolve') return `${prefix}，方式=叠化，时长=${transition.duration}`;
     return `${prefix}，方式=纯色，淡出=${transition.outDuration}，停留=${transition.hold}，淡入=${transition.inDuration}，颜色=${transition.color}`;
@@ -296,6 +336,120 @@ export function textCommandAction(project: Project, text: string, strict = false
   try { return parseTextCommandAction(project, text); }
   catch (error) { if (strict) throw error; return undefined; }
 }
+
+function parseBlueprintCall(project: Project, value: string, graphs: BlueprintGraph[]): Extract<StageAction, { kind: 'blueprint' }> | undefined {
+  const target = blueprintCallTarget(value);
+  const graph = resolveBlueprintCall(graphs, target.trim().replace(/^(["'])(.*)\1$/, '$2'));
+  if (!graph) return;
+  const input: Record<string, BlueprintValue> = {};
+  const parameterSource = value.slice(target.length + 1).trim();
+  const parameters = parameterSource.startsWith('{')
+    ? Object.entries(blueprintParameterMap(parameterSource)).map(([name, raw]) => ({ pin: named(graph.exposedInputs, name), raw, name, source: undefined as string | undefined }))
+    : bindArguments(parameterSource, graph.exposedInputs).bindings.filter(({ token }) => token.raw !== '').map(({ token, index }) => ({ pin: graph.exposedInputs[index], raw: argumentValue(token.raw), name: token.name ?? String(index + 1), source: token.raw }));
+  for (const { pin, raw, name, source } of parameters) {
+    if (!pin) throw new Error(`蓝图“${graph.name}”没有输入“${name}”。`);
+    if (Object.hasOwn(input, pin.id)) throw new Error(`参数“${pin.name}”重复填写。`);
+    let argument = raw;
+    if (pin.dataType === 'uiTransform' || pin.dataType === 'any' && source?.trimStart().startsWith('{')) {
+      if (typeof raw === 'string') {
+        try { argument = JSON.parse(raw); } catch { throw new Error(`蓝图参数“${pin.name}”需要有效的界面变换字典。`); }
+      }
+      if (!isUiTransform(argument)) throw new Error(`蓝图参数“${pin.name}”需要有效的界面变换字典。`);
+    } else if (typeof raw === 'object' && pin.dataType !== 'any') throw new Error(`蓝图参数“${pin.name}”不能使用界面变换字典。`);
+    else if (blueprintActorInstanceTargets(graph, pin.id, { blueprints: graphs }).length) {
+      const token = source !== undefined && !/^["']/.test(source.trim()) ? source.trim() : typeof raw === 'number' ? String(raw) : raw;
+      if (typeof token !== 'string') throw new Error('第几个需要填写从 1 开始的整数。');
+      parseActorInstance(token);
+      argument = token;
+    } else if (typeof raw === 'string') {
+      if (pin.dataType === 'asset' && raw) argument = raw === '无' || raw.toLowerCase() === 'none' ? '' : named(project.assets, raw)?.id ?? raw;
+      else if (pin.dataType === 'character' && raw) argument = named(project.characters, raw)?.id ?? raw;
+      else if (pin.dataType === 'scene' && raw) argument = named(project.scenes, raw)?.id ?? raw;
+      else if (pin.dataType === 'story' && raw) argument = named(project.nodes.filter(node => node.kind === 'passage'), raw)?.id ?? reference(raw).id ?? raw;
+      else argument = reference(raw).id ?? raw;
+    }
+    if (['number', 'boolean', 'string'].includes(pin.dataType) && typeof argument !== pin.dataType) throw new Error(`蓝图参数“${pin.name}”需要${pin.dataType === 'number' ? '数值' : pin.dataType === 'boolean' ? '是或否' : '文字（数字文字请加引号）'}。`);
+    input[pin.id] = argument;
+  }
+  return { kind: 'blueprint', blueprintId: graph.id, ...(Object.keys(input).length ? { inputs: input } : {}) };
+}
+
+type StoryBlueprintCall = Extract<StageAction, { kind: 'blueprint' }>;
+type BlueprintBindingRow = { sourceLine: number; value: string };
+type BlueprintCallRows = { sourceLine: number; nodeId?: string; snapshot?: boolean; input?: BlueprintBindingRow; result?: BlueprintBindingRow };
+
+function readBlueprintBindings(project: Project, pins: BlueprintGraph['exposedInputs'], value: string, direction: '输入' | '输出') {
+  const bindings: Record<string, string> = {};
+  for (const token of argumentTokens(value)) {
+    if (!token.name || !token.raw) throw new Error(direction === '输入' ? '格式为 @传入参数：输入名=故事参数名。' : '格式为 @接收结果：输出名=故事参数名。');
+    const pin = named(pins, blueprintBindingName(token.name));
+    if (!pin) throw new Error('找不到蓝图' + direction + '或名称有歧义：' + token.name);
+    if (Object.hasOwn(bindings, pin.id)) throw new Error((direction === '输入' ? '重复传入蓝图输入' : '重复接收蓝图输出') + '「' + pin.name + '」。');
+    const variable = named(project.variables, blueprintBindingName(token.raw));
+    if (!variable) throw new Error('找不到故事参数或名称有歧义：' + token.raw);
+    bindings[pin.id] = variable.id;
+  }
+  return bindings;
+}
+
+function readTextBlueprintInputBindings(project: Project, graph: BlueprintGraph, call: StoryBlueprintCall, value?: string) {
+  const bindings = value === undefined ? call.inputBindings : readBlueprintBindings(project, graph.exposedInputs, value, '输入');
+  const problem = blueprintInputBindingProblem(project, graph, call.inputs, bindings);
+  if (problem) throw new Error(problem);
+  if (value !== undefined) call.inputBindings = bindings;
+}
+
+function fixedBlueprintInputProblem(project: Project, graph: BlueprintGraph, call: StoryBlueprintCall) {
+  if (Object.keys(call.inputs ?? {}).some(id => !graph.exposedInputs.some(pin => pin.id === id))) return '蓝图已移除部分固定输入，请重新填写。';
+  for (const pin of graph.exposedInputs) {
+    if (call.inputBindings && Object.hasOwn(call.inputBindings, pin.id)) continue;
+    const fixed = call.inputs && Object.hasOwn(call.inputs, pin.id) ? call.inputs[pin.id] : pin.defaultValue;
+    if (pin.required && (fixed === undefined || fixed === '')) return `请填写蓝图「${graph.name}」的必填输入「${pin.name}」。`;
+    if (!validBlueprintInput(project, pin, fixed)) return `蓝图「${graph.name}」的输入「${pin.name}」值或默认值无效。`;
+  }
+}
+
+function readTextBlueprintResults(project: Project, graph: BlueprintGraph, call: StoryBlueprintCall, value?: string) {
+  const outputs = value === undefined ? call.outputs : readBlueprintBindings(project, graph.exposedOutputs, value, '输出');
+  const problem = blueprintOutputProblem(project, graph, outputs);
+  if (problem) throw new Error(problem);
+  if (value !== undefined) call.outputs = outputs;
+}
+
+export function readTextObjectEvent(project: Project, owner: ObjectEventAction, value?: string) {
+  const graphs = projectGraphs(project);
+  if (value !== undefined) {
+    const call = parseBlueprintCall(project, value, graphs);
+    if (!call) throw new Error(`找不到对象事件使用的蓝图：${blueprintCallTarget(value)}`);
+    owner.afterBlueprintId = call.blueprintId;
+    if (call.inputs) owner.afterBlueprintInputs = call.inputs;
+    else delete owner.afterBlueprintInputs;
+  }
+  const graph = graphs.find(item => item.id === owner.afterBlueprintId);
+  if (!graph) throw new Error(`找不到对象事件使用的蓝图：${owner.afterBlueprintId}`);
+  const problem = storyEventBlueprintProblem(project, graph, owner.afterBlueprintInputs);
+  if (problem) throw new Error(problem);
+}
+
+export function readPerformanceSnapshot(project: Project, value: string, oldLines?: ReadonlyMap<string, StoryLine>) {
+  const snapshotReference = value.match(/^(.*?)\s+使用【([a-z][a-z0-9_]{0,63})】$/);
+  const ref = reference(snapshotReference?.[1] ?? value);
+  const lineId = ref.id ?? ref.name;
+  const sourceLine = oldLines ? oldLines.get(lineId) : project.nodes.flatMap(node => node.kind === 'passage' ? node.lines : []).find(line => line.id === lineId);
+  const snapshotId = snapshotReference?.[2] ?? key('performance', lineId);
+  const existing = project.effects.find(effect => effect.id === snapshotId);
+  const snapshot: EffectDefinition | undefined = existing ?? (sourceLine && {
+    id: snapshotId, name: `${(ref.name || '对白').slice(0, 118)}演出`, commands: [], actions: cloneData(sourceLine.actions),
+  });
+  if (!snapshot) throw new Error(`找不到演出实例：${ref.name}`);
+  const actions = cloneData(snapshot.actions ?? []);
+  for (const command of snapshot.commands) {
+    const action = textCommandAction(project, command, true);
+    if (!action) throw new Error(`演出实例“${ref.name}”中的指令无效：${command}`);
+    actions.push(action);
+  }
+  return { actions, created: existing ? undefined : snapshot, lineId: sourceLine?.id, voiceId: snapshotReference ? undefined : sourceLine?.voiceId };
+}
 const textActorBlends = { skip: '只播动画', after: '先过渡后动画', parallel: '同时播放' } as const;
 function actorMotionFromText(project: Project, characterId: string | undefined, phase: ActorMotionPhase, raw?: string, seconds?: string, amount?: string, blendText?: string): ActorMotionSelection {
   const label = actorMotionPhaseLabels[phase];
@@ -322,8 +476,8 @@ function appendActorMotionText(project: Project, characterId: string, phase: Act
   if (value.amount !== undefined) add(label + '幅度', value.amount);
   if (value.blend) add(label + '关系', textActorBlends[value.blend]);
 }
-function storyTargetArgument(target: string) {
-  return /[\r\n"'\\\[\]{}]/.test(target) ? JSON.stringify(target) : serializeParameterValue(target);
+export function storyTargetArgument(target: string) {
+  return /[\r\n"'\\\[\]{}＝]|^\s/.test(target) ? JSON.stringify(target) : serializeParameterValue(target);
 }
 export function jumpCommandText(target: string, transition?: SceneTransition) {
   const args = [storyTargetArgument(target)];
@@ -347,6 +501,7 @@ export function replaceLegacyJumpCommands(source: string) {
 function parseTextCommandAction(project: Project, text: string): StageAction | undefined {
   text = scanTextComments(text).masked;
   let command = commandParts(text);
+  if (command?.name === '自由探索' || command?.name === '探索出口') return;
   const bareGraph = /^[@／/]/.test(text.trim()) && !/[:：]/.test(text) ? resolveBlueprintCall(availablePerformanceBlueprints(project), text.trim().slice(1)) : undefined;
   if (bareGraph) command = { name: textReference(blueprintCallName(bareGraph), bareGraph.id), value: '' };
   if (!command) return;
@@ -519,38 +674,7 @@ function parseTextCommandAction(project: Project, text: string): StageAction | u
       const effect = named(project.effects, value);
       return effect ? { kind: 'effect', effectId: effect.id } : undefined;
     }
-    case '蓝图': case '通用蓝图': {
-      const split = command.value.search(/[，,]/);
-      const graph = resolveBlueprintCall(availablePerformanceBlueprints(project), split < 0 ? command.value : command.value.slice(0, split));
-      if (!graph) return;
-      const input: Record<string, BlueprintValue> = {};
-      const parameterSource = split < 0 ? '' : command.value.slice(split + 1);
-      const parameters = parameterSource.trim().startsWith('{') ? Object.entries(blueprintParameterMap(parameterSource)).map(([name, raw]) => ({ pin: named(graph.exposedInputs, name), raw, name, source: undefined as string | undefined })) : bindArguments(parameterSource, graph.exposedInputs).bindings.filter(({ token }) => token.raw !== '').map(({ token, index }) => ({ pin: graph.exposedInputs[index], raw: argumentValue(token.raw), name: token.name ?? String(index + 1), source: token.raw }));
-      for (const { pin, raw, name, source } of parameters) {
-        if (!pin) throw new Error(`蓝图“${graph.name}”没有输入“${name}”。`);
-        let argument = raw;
-        if (pin.dataType === 'uiTransform' || pin.dataType === 'any' && source?.trimStart().startsWith('{')) {
-          if (typeof raw === 'string') {
-            try { argument = JSON.parse(raw); } catch { throw new Error(`蓝图参数“${pin.name}”需要有效的界面变换字典。`); }
-          }
-          if (!isUiTransform(argument)) throw new Error(`蓝图参数“${pin.name}”需要有效的界面变换字典。`);
-        } else if (typeof raw === 'object' && pin.dataType !== 'any') throw new Error(`蓝图参数“${pin.name}”不能使用界面变换字典。`);
-        else if (blueprintActorInstanceTargets(graph, pin.id, { blueprints: availablePerformanceBlueprints(project) }).length) {
-          const token = source !== undefined && !/^["']/.test(source.trim()) ? source.trim() : typeof raw === 'number' ? String(raw) : raw;
-          if (typeof token !== 'string') throw new Error('第几个需要填写从 1 开始的整数。');
-          parseActorInstance(token);
-          argument = token;
-        } else if (typeof raw === 'string') {
-          if (pin.dataType === 'asset' && raw) argument = raw === '无' || raw.toLowerCase() === 'none' ? '' : named(project.assets, raw)?.id ?? raw;
-          else if (pin.dataType === 'character' && raw) argument = named(project.characters, raw)?.id ?? raw;
-          else if (pin.dataType === 'scene' && raw) argument = named(project.scenes, raw)?.id ?? raw;
-          else argument = reference(raw).id ?? raw;
-        }
-        if (['number', 'boolean', 'string'].includes(pin.dataType) && typeof argument !== pin.dataType) throw new Error(`蓝图参数“${pin.name}”需要${pin.dataType === 'number' ? '数值' : pin.dataType === 'boolean' ? '是或否' : '文字（数字文字请加引号）'}。`);
-        input[pin.id] = argument;
-      }
-      return { kind: 'blueprint', blueprintId: graph.id, ...(Object.keys(input).length ? { inputs: input } : {}) };
-    }
+    case '蓝图': case '通用蓝图': return parseBlueprintCall(project, command.value, availablePerformanceBlueprints(project));
     case '角色功能': case '角色-功能': {
       const values = args();
       const character = effectiveCharacter(project, named(project.characters, values[0])?.id ?? '');
@@ -588,7 +712,12 @@ export function expandStageAction(project: Project, action: StageAction, seen = 
     const next = new Set(seen).add(key);
     return characterFeatureActions(project, action.characterId, action.featureId).flatMap(item => expandStageAction(project, item, next));
   }
-  return [action];
+  return expandObjectEvent(action);
+}
+
+export function prepareStoryForPlayback(project: Project): Pick<TextParseResult, 'project' | 'issues'> {
+  const script = project.scriptText;
+  return script ? applyTextScript(project, script.content, script.sourceName) : { project, issues: [] };
 }
 
 export function applyTextScript(input: Project, source: string, sourceName?: string): TextParseResult {
@@ -646,7 +775,11 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       if (effects.some(effect => effect.id === definition!.id)) issue(`效果定义重复：${ref.name}`, index + 1);
       effects.push(definition);
     } else if (/^\s*[@／/]?效果结束\s*$/.test(raw)) definition = undefined;
-    else if (definition && raw.trim()) definition.commands.push(raw.trim().replace(/^[@／/]?动作\s*[:：]?\s*/, ''));
+    else if (definition && raw.trim()) {
+      const action = raw.trim().replace(/^[@／/]?动作\s*[:：]?\s*/, '');
+      if (commandParts(action)?.name === '传入参数') issue('传入参数只能紧接在台词或独立演出的蓝图调用后。', index + 1);
+      definition.commands.push(action);
+    }
   }
   project.effects = [...project.effects.filter(item => !effects.some(effect => effect.id === item.id)), ...effects];
   let chapter: Project['chapters'][number] = project.chapters[0] ?? { id: storyKey('chapter', project.id), name: '第一章' };
@@ -655,6 +788,8 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   const oldScenes = project.scenes;
   const oldChapters = project.chapters;
   let oldLines: Map<string, StoryLine> | undefined;
+  const objectEvents = new Map<ObjectEventAction, { sourceLine: number; nodeId?: string; value?: string }>();
+  const blueprintRows = new Map<StoryBlueprintCall, BlueprintCallRows>();
   project.chapters = [];
   project.scenes = [];
   project.nodes = [];
@@ -687,6 +822,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   let wasBlank = true;
   const links: { nodeId: string; port: string; name: string; sourceLine: number; transition?: SceneTransition }[] = [];
   const flowTransitions: (ReturnType<typeof parseFlowTransition> & { sourceLine: number })[] = [];
+  const triggersByScene = new Map<string, ReturnType<typeof explorationTextTriggers>>();
   const presetDeclarations = new Map<GamePresetStoryNode, { scene: boolean; sourceLine: number; inputs: { id: string; raw: string }[]; results: { value: string; sourceLine: number }[] }>();
   const sceneBases: { sceneId: string; value: string; sourceLine: number }[] = [];
   let entryReference: { value: string; sourceLine: number } | undefined;
@@ -764,9 +900,18 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       current = { ...cloneData(old), ...base };
       if (current.id !== old.id) {
         const ports = new Map<string, string>();
-        if (current.kind === 'passage') current.lines.forEach(line => { line.id = key('line', `${current!.id}/${line.id}`); });
-        if (current.kind === 'choice') current.choices.forEach(choice => { const id = key('option', `${current!.id}/${choice.id}`); ports.set(choice.id, id); choice.id = id; });
-        if (current.kind === 'interaction') current.hotspots.forEach(hotspot => { const id = key('hotspot', `${current!.id}/${hotspot.id}`); ports.set(hotspot.id, id); hotspot.id = id; });
+        const instanceId = current.id;
+        const renewPorts = (items: { id: string }[], prefix: string) => {
+          for (const item of items) {
+            const id = key(prefix, `${instanceId}/${item.id}`);
+            ports.set(item.id, id);
+            item.id = id;
+          }
+        };
+        if (current.kind === 'passage') current.lines.forEach(line => { line.id = key('line', `${instanceId}/${line.id}`); });
+        if (current.kind === 'choice') renewPorts(current.choices, 'option');
+        if (current.kind === 'interaction') renewPorts(current.hotspots, 'hotspot');
+        if (current.kind === 'exploration') renewPorts(current.exits, 'exit');
         remapStoryTransitionPorts(current, ports);
       }
       project.nodes.push(current);
@@ -775,6 +920,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     switch (kind) {
       case 'passage': current = { ...base, kind, lines: [] }; break;
       case 'start': current = { ...base, kind }; break;
+      case 'exploration': current = { ...base, kind, exits: [] }; break;
       case 'choice': current = { ...base, kind, prompt: '', choices: [] }; break;
       case 'condition': current = { ...base, kind, condition: { kind: 'all', conditions: [] } }; break;
       case 'set': current = { ...base, kind, variableId: project.variables[0]?.id ?? 'missing', operation: 'set', value: 0 }; break;
@@ -1137,25 +1283,42 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         locations.push({ sourceLine: index + 1, nodeId: current.id, line, ...(quotedDialogueRows.has(line) ? { markupSyntax: 'quoted' as const } : {}) });
         continue;
       }
-      if (name === '演出实例') {
-        const snapshotReference = value.match(/^(.*?)\s+使用【([a-z][a-z0-9_]{0,63})】$/);
-        const ref = reference(snapshotReference?.[1] ?? value);
-        if (!oldLines) {
-          oldLines = new Map();
-          for (const node of input.nodes) if (node.kind === 'passage') for (const line of node.lines) oldLines.set(line.id, line);
+      if (name === '传入参数' || name === '接收结果') {
+        const call = pendingActions.at(-1);
+        const rows = call?.kind === 'blueprint' ? blueprintRows.get(call) : undefined;
+        const previous = name === '接收结果' && rows?.input ? rows.input.sourceLine : rows?.sourceLine;
+        if (!rows || rows.snapshot || previous !== index || rows.result || (name === '传入参数' && rows.input)) {
+          issue(name === '传入参数' ? '请把传入参数紧接在一条蓝图调用后、接收结果前，多个输入用逗号分隔。' : '请把接收结果紧接在一条蓝图调用或其传入参数后，多个输出用逗号分隔。', index + 1, current?.id);
+          continue;
         }
-        const sourceLine = oldLines.get(ref.id ?? ref.name);
-        const snapshotId = snapshotReference?.[2] ?? key('performance', ref.id ?? ref.name);
-        let snapshot = project.effects.find(effect => effect.id === snapshotId);
-        if (!snapshot && sourceLine) {
-          snapshot = { id: snapshotId, name: `${(ref.name || '对白').slice(0, 118)}演出`, commands: [], actions: cloneData(sourceLine.actions) };
-          project.effects.push(snapshot);
-        }
-        if (!snapshot) { issue(`找不到演出实例：${ref.name}`, index + 1, current?.id); continue; }
-        pendingActions.push(...cloneData(snapshot.actions ?? []), ...snapshot.commands.flatMap(text => { const action = textCommandAction(project, text); return action ? [action] : []; }));
+        rows[name === '传入参数' ? 'input' : 'result'] = { sourceLine: index + 1, value };
         pendingLocations.push({ sourceLine: index + 1, actionCount: pendingActions.length });
-        if (sourceLine && !pendingLineId) pendingLineId = sourceLine.id;
-        if (!snapshotReference && sourceLine?.voiceId) pendingVoiceId = sourceLine.voiceId;
+        continue;
+      }
+      if (name === '对象事件') {
+        const owner = pendingActions.at(-1);
+        if (!isObjectEventAction(owner) || owner.afterBlueprintId || objectEvents.has(owner) || pendingLocations.at(-1)?.sourceLine !== index) {
+          issue('请把对象事件紧接在一条未绑定的角色或视觉对象指令后。', index + 1, current?.id);
+          continue;
+        }
+        objectEvents.set(owner, { sourceLine: index + 1, nodeId: current?.id, value });
+        pendingLocations.push({ sourceLine: index + 1, actionCount: pendingActions.length });
+        continue;
+      }
+      if (name === '演出实例') {
+        oldLines ??= new Map(input.nodes.flatMap(node => node.kind === 'passage' ? node.lines.map(line => [line.id, line] as const) : []));
+        try {
+          const snapshot = readPerformanceSnapshot(project, value, oldLines);
+          if (snapshot.created) project.effects.push(snapshot.created);
+          for (const action of snapshot.actions) {
+            if (action.kind === 'blueprint') blueprintRows.set(action, { sourceLine: index + 1, nodeId: current?.id, snapshot: true });
+            if (isObjectEventAction(action) && action.afterBlueprintId) objectEvents.set(action, { sourceLine: index + 1, nodeId: current?.id });
+          }
+          pendingActions.push(...snapshot.actions);
+          pendingLocations.push({ sourceLine: index + 1, actionCount: pendingActions.length });
+          pendingLineId ??= snapshot.lineId;
+          if (snapshot.voiceId) pendingVoiceId = snapshot.voiceId;
+        } catch (error) { issue(error instanceof Error ? error.message : '演出实例无效。', index + 1, current?.id); }
         continue;
       }
       if (name === '本句演出') {
@@ -1176,6 +1339,30 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
         if (pendingActions.some(action => action.kind === 'linePerformance' && action.id === sheet.id)) sheet.id = key('sheet', `${sheet.id}/${pendingActions.length}`);
         pendingActions.push(sheet);
         pendingLocations.push({ sourceLine: index + 1, actionCount: pendingActions.length });
+        continue;
+      }
+      if (name === '自由探索') {
+        flushActions();
+        if (value) issue('请把自由探索的名称写在段落标题中，用 @探索出口 指定触发区和后续剧情。', index + 1);
+        beginOperation('exploration', '自由探索');
+        continue;
+      }
+      if (name === '探索出口') {
+        flushActions();
+        if (current?.kind !== 'exploration' || instances.has(current.id)) {
+          issue('@探索出口 需要写在 @自由探索 后面。', index + 1, current?.id);
+          continue;
+        }
+        try {
+          let triggers = triggersByScene.get(current.sceneId);
+          if (!triggers) {
+            triggers = explorationTextTriggers(project, current.sceneId);
+            triggersByScene.set(current.sceneId, triggers);
+          }
+          const { exit, target } = readExplorationExit(triggers, current, oldNodesById.get(current.id), value);
+          current.exits.push(exit);
+          if (target !== '无') links.push({ nodeId: current.id, port: exit.id, name: target, sourceLine: index + 1 });
+        } catch (error) { issue(error instanceof Error ? error.message : '探索出口无效。', index + 1, current.id); }
         continue;
       }
       if (name === '玩法预设' || isSceneInteractionCommand(name)) {
@@ -1249,7 +1436,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
           if (name === '跳转') {
             const argumentsForScene = (sceneCall || value.trim().startsWith('"')) && argumentTokens(value);
             if (argumentsForScene && argumentsForScene.length === 1 && argumentsForScene[0].name === undefined) {
-              commonTarget = presetReferenceArgument(value);
+              commonTarget = referenceArgumentText(value);
               if (!commonTarget) throw new Error('请选择跳转到的章节、小章节或段落。');
             } else transition = parseJumpTransition(value);
           }
@@ -1359,6 +1546,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       try { action = textCommandAction(project, trimmed, true); }
       catch (error) { issue(error instanceof Error ? error.message : '演出参数无效。', index + 1, current?.id); continue; }
       if (action) {
+        if (action.kind === 'blueprint') blueprintRows.set(action, { sourceLine: index + 1, nodeId: current?.id });
         pendingActions.push(action); pendingLocations.push({ sourceLine: index + 1, actionCount: pendingActions.length });
         continue;
       }
@@ -1416,7 +1604,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   // An explicit entry also marks the graph's authored structure. Generated
   // text must preserve a deliberately disconnected or return-only graph;
   // adding an ending here makes a module edit look like a new text draft.
-  if (!entryReference && !project.nodes.some(node => node.kind === 'end')) {
+  if (!entryReference && project.nodes.at(-1)?.kind !== 'exploration' && !project.nodes.some(node => node.kind === 'end')) {
     const ending = begin('end', '故事结束');
     nodeSourceLines.delete(ending.id);
     storyOwners.delete(ending.id);
@@ -1522,13 +1710,14 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     const node = nodesById.get(link.nodeId)!;
     const { target, ambiguous, scope } = resolveTarget(link.name, node);
     if (!target) { issue(ambiguous ? `跳转目标名称有歧义，请选择具体目录项：${link.name}` : `找不到跳转目标或目标没有可执行入口：${link.name}`, link.sourceLine, node.id); continue; }
-    if (/^\s*[@／/]\s*(?:剧本跳转|剧本调用|跳转|调用|jump)(?:\s*[:：]|\s+)/i.test(lines[link.sourceLine - 1])) jumpLocations.push({ sourceLine: link.sourceLine, targetNodeId: target.id });
+    if (/^\s*[@／/]\s*(?:剧本跳转|剧本调用|跳转|调用|jump|探索出口)(?:\s*[:：]|\s+)/i.test(lines[link.sourceLine - 1])) jumpLocations.push({ sourceLine: link.sourceLine, targetNodeId: target.id });
     if (node.kind === 'choice') node.choices.find(option => option.id === link.port)!.target = target.id;
+    else if (node.kind === 'exploration') node.exits.find(exit => exit.id === link.port)!.target = target.id;
     else if (node.kind === 'minigame' && link.port === 'next' && presetDeclarations.get(node)?.scene) node.success = node.failure = node.cancel = target.id;
     else Object.assign(node, { [link.port]: target.id });
     if (node.kind === 'call' && link.port === 'target' && scopedCalls.has(node.id) && scope) node.callScope = scope;
     if (link.transition && node.kind === 'jump') node.sceneTransition = { ...link.transition, fromSceneId: node.sceneId, toSceneId: target.sceneId };
-    if (node.kind !== 'choice' && target.kind === 'passage' && target.lines[0]) locations.push({ sourceLine: link.sourceLine, nodeId: target.id, line: target.lines[0], reference: true });
+    if (node.kind !== 'choice' && node.kind !== 'exploration' && target.kind === 'passage' && target.lines[0]) locations.push({ sourceLine: link.sourceLine, nodeId: target.id, line: target.lines[0], reference: true });
   }
   if (controlFlow.used || scopedCalls.size) for (const node of project.nodes) {
     const owner = storyOwners.get(node.id);
@@ -1541,7 +1730,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
       const supplied = Object.fromEntries(declaration.inputs.map(({ id, raw }) => {
         const port = definition!.inputs.find(input => input.id === id)!;
         const resources = presetInputResources(project, preset.pageId, port.dataType);
-        const label = port.dataType === 'story' ? presetReferenceArgument(raw) : argumentText(raw);
+        const label = port.dataType === 'story' ? referenceArgumentText(raw) : argumentText(raw);
         if (!resources) return [id, port.dataType === 'string' ? label : argumentValue(raw)];
         if (!label || label === '无' && !(port.dataType === 'story' && /^["']/.test(raw))) return [id, ''];
         const resource = named(resources, label);
@@ -1595,10 +1784,40 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     if (target) project.entryId = target.id;
     else issue(ambiguous ? `故事入口名称有歧义：${entryReference.value}` : `找不到故事入口：${entryReference.value}`, entryReference.sourceLine);
   }
+  const graphs = firstById(availablePerformanceBlueprints(project));
+  for (const [call, rows] of blueprintRows) {
+    const graph = graphs.get(call.blueprintId);
+    if (!graph) {
+      const operation = call.inputBindings ? '传入参数：' : call.outputs ? '接收结果：' : '';
+      issue(operation + '找不到演出实例调用的蓝图：' + call.blueprintId, rows.sourceLine, rows.nodeId);
+      continue;
+    }
+    try {
+      readTextBlueprintInputBindings(project, graph, call, rows.input?.value);
+      const problem = fixedBlueprintInputProblem(project, graph, call);
+      if (problem) issue(problem, rows.sourceLine, rows.nodeId);
+    } catch (error) {
+      issue('传入参数：' + (error instanceof Error ? error.message : '蓝图输入无效。'), rows.input?.sourceLine ?? rows.sourceLine, rows.nodeId);
+    }
+    if (!rows.result && !call.outputs) continue;
+    try { readTextBlueprintResults(project, graph, call, rows.result?.value); }
+    catch (error) { issue('接收结果：' + (error instanceof Error ? error.message : '接收参数无效。'), rows.result?.sourceLine ?? rows.sourceLine, rows.nodeId); }
+  }
+  for (const [owner, location] of objectEvents) {
+    try { readTextObjectEvent(project, owner, location.value); }
+    catch (error) { issue(`对象事件：${error instanceof Error ? error.message : '蓝图参数无效。'}`, location.sourceLine, location.nodeId); }
+  }
   const sourceMap = locations.map(({ line, ...location }) => ({ ...location, lineId: line.id }));
   const nodeLocations = [...nodeSourceLines].map(([nodeId, sourceLine]) => ({ nodeId, sourceLine })).sort((a, b) => a.sourceLine - b.sourceLine);
-  const calledGraphs = new Set(project.nodes.flatMap(node => node.kind === 'passage' ? node.lines.flatMap(line => line.actions.flatMap(action => action.kind === 'blueprint' ? [action.blueprintId] : [])) : []));
-  for (const graph of availablePerformanceBlueprints(project)) if (calledGraphs.has(graph.id)) installPerformanceBlueprint(project, graph);
+  const calledGraphs = new Set<string>();
+  for (const node of project.nodes) {
+    if (node.kind !== 'passage') continue;
+    for (const line of node.lines) for (const action of line.actions) {
+      if (action.kind === 'blueprint') calledGraphs.add(action.blueprintId);
+      else if (isObjectEventAction(action) && action.afterBlueprintId) calledGraphs.add(action.afterBlueprintId);
+    }
+  }
+  for (const graph of graphs.values()) if (calledGraphs.has(graph.id)) installPerformanceBlueprint(project, graph);
   for (const converted of normalizeChapterPerformances(project, input)) {
     const at = nodeLocations.findIndex(location => location.nodeId === converted.nodeId);
     const start = nodeLocations[at]?.sourceLine ?? 1, end = nodeLocations[at + 1]?.sourceLine ?? lines.length + 1;
@@ -1614,7 +1833,7 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
     if (!node) { issue(`连线过渡的来源模块不存在或名称有歧义：${declaration.owner}`, declaration.sourceLine); continue; }
     const ref = reference(declaration.port), markedPort = declaration.port.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1];
     const aliases: Record<string, string> = { 继续: 'next', 下一步: 'next', 满足: 'yes', 不满足: 'no', 跳转: 'target', 调用: 'target', 返回后: 'next', 成功: 'success', 失败: 'failure', 取消: 'cancel', 超时: 'timeout' };
-    const branch = node.kind === 'choice' ? node.choices.filter(item => item.text === ref.name).map(item => item.id) : node.kind === 'interaction' ? node.hotspots.filter(item => item.name === ref.name).map(item => item.id) : [];
+    const branch = textBranchPorts(node).filter(item => item.name === ref.name).map(item => item.id);
     const port = markedPort ?? (storyTransitionPorts(node).some(item => item.port === ref.name) ? ref.name : branch.length === 1 ? branch[0] : branch.length > 1 ? undefined : Object.hasOwn(aliases, ref.name) ? aliases[ref.name] : referenceId.test(ref.name) ? ref.name : undefined);
     if (!port) { issue(`连线过渡出口不存在或名称有歧义：${declaration.port}`, declaration.sourceLine, node.id); continue; }
     const identity = `${node.id}/${port}`;
@@ -1631,6 +1850,25 @@ export function applyTextScript(input: Project, source: string, sourceName?: str
   sourceMap.sort((a, b) => a.sourceLine - b.sourceLine);
   pruneStoryGroups(project);
   return { project: withAuthorWorkflowFormat(project, input), issues, sourceMap, nodeLocations, jumpLocations };
+}
+
+function blueprintParametersText(project: Project, graphs: BlueprintGraph[], graph: BlueprintGraph | undefined, inputs?: Record<string, BlueprintValue>) {
+  return Object.entries(inputs ?? {}).map(([id, value]) => {
+    const pin = graph?.exposedInputs.find(item => item.id === id);
+    const name = pin?.name ?? id;
+    const label = blueprintTextReference(name, id);
+    if (typeof value === 'object') return `${label}=${JSON.stringify(value)}`;
+    if (typeof value !== 'string') return `${label}=${serializeParameterValue(value)}`;
+    if (graph && blueprintActorInstanceTargets(graph, id, { blueprints: graphs }).length) {
+      return `${label}=${serializeParameterValue(value === '' ? '' : actorInstanceNumber(value) ?? value)}`;
+    }
+    const resources = pin?.dataType === 'asset' ? project.assets : pin?.dataType === 'character' ? project.characters
+      : pin?.dataType === 'scene' ? project.scenes : pin?.dataType === 'story' ? project.nodes.filter(node => node.kind === 'passage')
+      : project.characters.flatMap(character => effectiveCharacter(project, character.id)?.expressions ?? []);
+    const resource = resources.find(item => item.id === value);
+    const text = resource ? textReference(resource.name, resource.id) : value;
+    return `${label}=${/^\s|\s$|[\r\n"'\\＝\[\]{}]/.test(text) ? JSON.stringify(text) : serializeParameterValue(text)}`;
+  }).join('，');
 }
 
 export function actionText(project: Project, action: StageAction): string {
@@ -1707,17 +1945,10 @@ export function actionText(project: Project, action: StageAction): string {
     case 'camera': return action.curves ? '' : `@镜头：${action.x}，${action.y}，${action.zoom}，${action.duration}，${action.rotation}，${{ linear: '匀速', ease: '缓入缓出', easein: '缓入', easeout: '缓出', step: '瞬切' }[action.easing]}，${action.wait ? '是' : '否'}`;
     case 'effect': return `@效果：${textReference(project.effects.find(item => item.id === action.effectId)?.name ?? '效果', action.effectId)}`;
     case 'blueprint': {
-      const graph = availablePerformanceBlueprints(project).find(item => item.id === action.blueprintId);
-      const parameters = Object.entries(action.inputs ?? {}).map(([id, value]) => {
-        const pin = graph?.exposedInputs.find(pin => pin.id === id);
-        if (typeof value === 'object') return `${textReference(pin?.name ?? id, id)}=${JSON.stringify(value)}`;
-        if (typeof value === 'string' && graph && blueprintActorInstanceTargets(graph, id, { blueprints: availablePerformanceBlueprints(project) }).length) {
-          return `${textReference(pin?.name ?? id, id)}=${serializeParameterValue(value === '' ? '' : actorInstanceNumber(value) ?? value)}`;
-        }
-        const resource = typeof value === 'string' ? (pin?.dataType === 'asset' ? project.assets : pin?.dataType === 'character' ? project.characters : pin?.dataType === 'scene' ? project.scenes : project.characters.flatMap(c => effectiveCharacter(project, c.id)?.expressions ?? [])).find(item => item.id === value) : undefined;
-        return `${textReference(pin?.name ?? id, id)}=${serializeParameterValue(resource ? textReference(resource.name, resource.id) : value)}`;
-      });
-      return `@${textReference(graph ? blueprintCallName(graph) : '缺失蓝图', action.blueprintId)}${parameters.length ? '：' + parameters.join('，') : ''}`;
+      const graphs = availablePerformanceBlueprints(project);
+      const graph = graphs.find(item => item.id === action.blueprintId);
+      const parameters = blueprintParametersText(project, graphs, graph, action.inputs);
+      return `@${textReference(graph ? blueprintCallName(graph) : '缺失蓝图', action.blueprintId)}${parameters ? '：' + parameters : ''}`;
     }
     case 'chapter': return chapterPerformanceText(project, action)[0];
     case 'characterFeature': return `@角色功能：${textReference(character(action.characterId), action.characterId)}，${textReference(effectiveCharacter(project, action.characterId)?.features?.find(item => item.id === action.featureId)?.name ?? '功能', action.featureId)}`;
@@ -1756,8 +1987,8 @@ export function actionText(project: Project, action: StageAction): string {
   }
 }
 
-function actionRoundTrips(project: Project, action: StageAction): boolean {
-  const parsed = textCommandAction(project, actionText(project, action));
+function actionRoundTrips(project: Project, action: StageAction, command: string): boolean {
+  const parsed = textCommandAction(project, command);
   if (!parsed) return false;
   // Explicit default timing and following-speaker lifetime have the same runtime
   // behavior as omitted fields; do not turn concise commands into snapshots.
@@ -1767,12 +1998,71 @@ function actionRoundTrips(project: Project, action: StageAction): boolean {
   return [...new Set([...Object.keys(originalFields), ...Object.keys(parsedFields)])].every(field => JSON.stringify(originalFields[field]) === JSON.stringify(parsedFields[field]));
 }
 
+function objectEventText(project: Project, call: Extract<StageAction, { kind: 'blueprint' }>) {
+  const graphs = projectGraphs(project);
+  const graph = graphs.find(item => item.id === call.blueprintId);
+  const target = blueprintTextReference(graph?.name ?? '缺失蓝图', call.blueprintId);
+  const parameters = blueprintParametersText(project, graphs, graph, call.inputs);
+  if (!parameters) return `@对象事件：${target}`;
+  const value = `${target}，${parameters}`;
+  if (/[\r\n]/.test(value)) return;
+  try {
+    const parsed = parseBlueprintCall(project, scanTextComments(value).masked, graphs);
+    if (parsed?.blueprintId !== call.blueprintId || !parsed.inputs) return;
+    const entries = Object.entries(call.inputs ?? {});
+    if (Object.keys(parsed.inputs).length !== entries.length || !entries.every(([id, input]) => equalBlueprintValues(input, parsed.inputs?.[id]))) return;
+    return `@对象事件：${value}`;
+  } catch { return; }
+}
+
+function blueprintBindingsText(project: Project, pins: BlueprintGraph['exposedInputs'], bindings: Record<string, string>) {
+  const pairs: string[] = [];
+  for (const [pinId, variableId] of Object.entries(bindings)) {
+    const pin = pins.find(item => item.id === pinId);
+    const variable = project.variables.find(item => item.id === variableId);
+    if (!pin || !variable) return;
+    pairs.push(blueprintTextReference(pin.name, pinId) + '=' + blueprintTextReference(variable.name, variableId));
+  }
+  return pairs.join('，');
+}
+
 export function linePerformanceText(project: Project, node: Extract<StoryNode, { kind: 'passage' }>, line: StoryLine): string[] {
-  if (line.actions.some(action => action.kind !== 'linePerformance' && !actionRoundTrips(project, action))) {
+  const snapshot = () => {
     const snapshotId = key('performance', `${line.id}/${JSON.stringify(line.actions)}`);
     return [`@演出实例：${textReference(`${node.name} 第${node.lines.indexOf(line) + 1}行`, line.id)} 使用【${snapshotId}】`];
+  };
+  const rows: string[] = [];
+  for (const action of line.actions) {
+    if (action.kind === 'linePerformance') {
+      rows.push(`${actionText(project, action)} 来自【${line.id}】`);
+      continue;
+    }
+    const [owner, call] = expandObjectEvent(action);
+    const command = actionText(project, owner);
+    const plain = owner.kind === 'blueprint' ? { ...owner, inputBindings: undefined, outputs: undefined } : owner;
+    if (!actionRoundTrips(project, plain, command)) return snapshot();
+    rows.push(command);
+    if (owner.kind === 'blueprint' && (owner.inputBindings || owner.outputs)) {
+      const graph = availablePerformanceBlueprints(project).find(item => item.id === owner.blueprintId);
+      if (!graph) return snapshot();
+      if (owner.inputBindings) {
+        const bindings = blueprintBindingsText(project, graph.exposedInputs, owner.inputBindings);
+        if (!bindings || blueprintInputBindingProblem(project, graph, owner.inputs, owner.inputBindings)) return snapshot();
+        rows.push('@传入参数：' + bindings);
+      }
+      if (owner.outputs) {
+        const results = blueprintBindingsText(project, graph.exposedOutputs, owner.outputs);
+        if (!results || blueprintOutputProblem(project, graph, owner.outputs)) return snapshot();
+        rows.push('@接收结果：' + results);
+      }
+    }
+    if (call?.kind === 'blueprint') {
+      const event = objectEventText(project, call);
+      if (!event) return snapshot();
+      rows.push(event);
+    }
   }
-  return line.actions.map(action => action.kind === 'linePerformance' ? `${actionText(project, action)} 来自【${line.id}】` : actionText(project, action)).filter(Boolean);
+  return rows;
 }
 
 export function chapterPerformanceText(project: Project, chapter: Pick<Extract<StoryNode, { kind: 'chapterTitle' }>, 'title' | 'subtitle' | 'duration' | 'effect' | 'backgroundId' | 'titleImageId' | 'soundId'>): string[] {
@@ -2037,7 +2327,7 @@ function writeProjectText(project: Project, bodies?: WeakMap<TextPassage, string
   const ordered = project.chapters.flatMap(chapter => (scenesByChapter.get(chapter.id) ?? []).flatMap(scene => nodesByScene.get(scene.id) ?? []));
   const following = new Map(ordered.map((node, index) => [node.id, ordered[index + 1]]));
   const nextLines = (node: StoryNode, target?: string, branchEnd?: string) => target && (target === branchEnd || following.get(node.id)?.id === target && following.get(node.id)?.textHeading === false) ? [] : [jumpCommandText(name(target))];
-  output.push(`@入口：${name(project.entryId)}`, '');
+  output.push(`@入口：${storyTargetArgument(name(project.entryId))}`, '');
   if (project.ui.activeInstanceId) output.push(`@界面实例：${textReference(instancesById.get(project.ui.activeInstanceId)?.name ?? '界面实例', project.ui.activeInstanceId)}`, '');
   for (const effect of project.effects.filter(item => !item.id.startsWith('txt_performance_'))) output.push(`@效果定义：${textReference(effect.name, effect.id)}`, ...effect.commands.map(command => `@动作：${command}`), '@效果结束', '');
   for (const chapter of project.chapters) {
@@ -2102,6 +2392,15 @@ function writeProjectText(project: Project, bodies?: WeakMap<TextPassage, string
           output.push(...nextLines(node, node.next, branchEnd));
         }
         else if (node.kind === 'choice' && !/[\r\n]/.test(node.prompt) && !node.choices.some(choice => choice.condition)) output.push(`@选择：${node.prompt}`, ...node.choices.flatMap(choice => [...(node.transitions && Object.keys(node.transitions).length ? [`@选项标记：${choice.id}`] : []), choiceCommandText(choice.text, name(choice.target))]));
+        else if (node.kind === 'exploration') {
+          output.push('@自由探索');
+          for (const exit of node.exits) {
+            const object = scene.objects?.find(item => item.id === exit.objectId);
+            const trigger = storyTargetArgument(`${object?.name ?? '缺失触发区'}【${exit.objectId}】`);
+            const label = storyTargetArgument(`${exit.name}【${exit.id}】`);
+            output.push(`@探索出口：触发区=${trigger}，目标=${storyTargetArgument(name(exit.target))}，名称=${label}`);
+          }
+        }
         else if (node.kind === 'condition') output.push(`@条件：${textCondition(project, node.condition)}`, `@满足：${name(node.yes)}`, `@不满足：${name(node.no)}`);
         else if (node.kind === 'set') output.push(`@设置：${node.when ? '如果 ' + textCondition(project, node.when) + '，' : ''}${parameterReference(variablesById.get(node.variableId) ?? { id: node.variableId, name: '已删除参数' })} ${node.operation === 'add' ? '+=' : '='} ${(() => { const variable = variablesById.get(node.variableId); return variable?.type === 'asset' ? JSON.stringify(parameterAssetText(project, variable, node.value)) : typeof node.value === 'string' ? JSON.stringify(node.value) : node.value; })()}`, ...nextLines(node, node.next, branchEnd));
         else if (node.kind === 'minigame' && node.template === 'preset' && node.presetId) {

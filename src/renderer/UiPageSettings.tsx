@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeftRight, ArrowUpRight, Boxes, Database, Ellipsis, Plus, Settings2, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpRight, Boxes, Database, Ellipsis, GitBranch, Plus, Settings2, Trash2 } from 'lucide-react';
 import type { Project, UiButtonState, UiComponent } from '../core/model';
 import { renameUiPage, uiPage } from '../core/ui-pages';
-import { builtinUiPages } from '../core/ui-page-catalog';
+import { builtinUiPages, isOptionalUiPanel } from '../core/ui-page-catalog';
+import { uiActionInfo } from '../core/ui-action-authoring';
 import { defaultConfirmationPageId } from '../core/ui-confirmation';
 import { uiPageInterface, uiPageInterfaceKnown, type UiPageLifecyclePhase } from '../core/ui-page-interface';
 import { resolveUiPageOpening, uiPageOpeningSummary } from '../core/ui-page-opening';
@@ -18,7 +19,7 @@ import { UiPageCancellationSettings } from './UiPageCancellationSettings';
 import { UiPageCapabilityDetails } from './UiPageCapabilityDetails';
 import { UiPageOpeningFields } from './UiPageOpeningFields';
 import { UiPageDataPanel } from './UiPageDataPanel';
-import { UiPageStagePlay } from './UiPageStagePlay';
+import { UiPageStagePlay } from './lazy-preset-editors';
 import { UiPageEventList } from './UiPageEventList';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { UiToolbarPopover } from './UiToolbarPopover';
@@ -89,6 +90,7 @@ function UiPageFeatureIndex({ project, pageId, components, commit, disabled, onO
 
 export function UiPageSettings({ project, pageId, components, commit, assetUrl, onOpenGlobal, onOpenGraph, onPageEvent, usageCount, onOpenUsage, onDelete, onOpenPageData, stageCanvas, onOpenController, onOpenDefinition, controllerDisabled }: Props) {
   const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
+  const [stageSetupPage, setStageSetupPage] = useState<string>();
   const [pendingObject, setPendingObject] = useState<string>();
   const openObject = onOpenController && ((id: string) => {
     if (components.some(component => component.id === id)) onOpenController(id);
@@ -112,6 +114,7 @@ export function UiPageSettings({ project, pageId, components, commit, assetUrl, 
   const inputCount = definition?.inputs.length ?? 0, outputCount = definition?.outputs.length ?? 0;
   const stateCount = project.ui.pageVariables?.[pageId]?.length ?? 0;
   const usedByMinigame = !!custom && project.minigames.some(item => item.uiPageId === custom.id);
+  const stageSetup = stageSetupPage === pageId;
   const typeLabel = page.template ? '内置页面' : overlay ? '叠加页面' : '自定义页面';
   const scopeLabel = page.template ? instance?.name ?? '基础界面' : '各方案共用';
   const rename = (name: string) => commit('重命名界面蓝图', draft => renameUiPage(draft, pageId, name), { separate: true });
@@ -128,14 +131,21 @@ export function UiPageSettings({ project, pageId, components, commit, assetUrl, 
         }} />
         <UiToolbarPopover label="页面更多设置" icon={<Ellipsis size={15} />}>
           <div className="ui-page-header-menu"><button type="button" className="small-button" data-close-ui-popover onClick={() => setCapabilitiesOpen(true)}><ArrowLeftRight size={14} aria-hidden="true" />查看页面数据与操作…</button>
-            {onDelete && <button type="button" className="small-button danger-text" data-close-ui-popover disabled={controllerDisabled || usedByMinigame} title={usedByMinigame ? '先移除此页的小游戏引用' : undefined} onClick={onDelete}><Trash2 size={14} aria-hidden="true" />{custom ? '删除自定义页面' : '删除页面'}</button>}
+            {custom && !usedByMinigame && <button type="button" className="small-button" data-close-ui-popover aria-pressed={stageSetup} onClick={() => setStageSetupPage(stageSetup ? undefined : pageId)}><GitBranch size={14} aria-hidden="true" />舞台玩法开发</button>}
+            {onDelete && <button type="button" className="small-button danger-text" data-close-ui-popover disabled={controllerDisabled || usedByMinigame} title={usedByMinigame ? '请先在「舞台交互玩法」中移除本页关联的玩法定义。' : undefined} onClick={onDelete}><Trash2 size={14} aria-hidden="true" />{custom ? '删除自定义页面' : '删除页面'}</button>}
           </div>
         </UiToolbarPopover>
       </div>
       <div className="ui-inspector-meta-row"><span className="ui-meta-chip" title={typeLabel}>{typeLabel}</span><span className="ui-meta-chip" title={scopeLabel}>{scopeLabel}</span></div>
-      <button type="button" className="ui-page-index-row ui-page-usage-link" aria-label="页面使用位置" title="查看本页的系统入口、按钮、剧情调用及其他引用" onClick={onOpenUsage}><span>使用位置</span><small>被 {usageCount} 处调用</small><ArrowUpRight size={13} aria-hidden="true" /></button>
+      <button type="button" className="ui-page-index-row ui-page-usage-link" aria-label="页面入口" title="查看哪些台词、按钮或启动流程会打开这个页面。只修改外观时，保存即可。" onClick={onOpenUsage}><span>页面入口</span><small>{usageCount ? usageCount + ' 处打开' : custom ? '设置何时打开' : '查看入口'}</small><ArrowUpRight size={13} aria-hidden="true" /></button>
+      {!usageCount && !page.disabled && isOptionalUiPanel(page.kind) && <p className="ui-page-help">
+        {page.kind === 'pause'
+          ? '在「全局主题与玩家设置」的「菜单快捷键打开」中选择「暂停菜单」，即可用 Esc 或鼠标右键打开。也可给对话页按钮设置「打开暂停菜单」动作。'
+          : <>可给{page.kind === 'voiceSettings' ? '设置' : '标题'}页的按钮设置「{uiActionInfo[page.kind].name}」动作。</>}
+      </p>}
     </header>
     {capabilitiesOpen && <UiPageCapabilitiesDialog project={project} pageId={pageId} pageName={page.name} onClose={() => setCapabilitiesOpen(false)} />}
+    {custom && (usedByMinigame || stageSetup) && <UiPageStagePlay key={custom.id} project={project} page={custom} commit={commit} assetUrl={assetUrl} openBlueprint={onOpenDefinition} disabled={controllerDisabled} onCloseSetup={() => setStageSetupPage(undefined)} />}
     {!eventSidebar && <>
       <UiPropertyGroup id="page-data" title="数据" icon={<Database size={15} />} defaultOpen summary={uiPageInterfaceKnown(definition) ? `${inputCount + outputCount + stateCount} 项` : '接口版本不受支持'} searchKeywords={['输入', '页面变量', '输出', ...(definition?.inputs.map(item => item.name) ?? []), ...(definition?.outputs.map(item => item.name) ?? []), ...(project.ui.pageVariables?.[pageId]?.map(item => item.name) ?? [])]}>
         <UiPageDataPanel project={project} pageId={pageId} commit={commit} disabled={controllerDisabled} onOpenGraph={onOpenPageData} />
@@ -153,7 +163,6 @@ export function UiPageSettings({ project, pageId, components, commit, assetUrl, 
       </fieldset>
     </UiPropertyGroup>}
     <UiPageEventList project={project} pageId={pageId} commit={commit} disabled={controllerDisabled} onOpenGraph={onOpenGraph} onPageEvent={onPageEvent} onLocateComponent={openObject} />
-    {custom && <UiPageStagePlay project={project} page={custom} commit={commit} assetUrl={assetUrl} openBlueprint={onOpenDefinition} disabled={controllerDisabled} />}
     {onOpenGlobal && <button type="button" className="ui-page-index-row ui-page-global-link" onClick={onOpenGlobal}><span>全局主题与玩家设置</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
   </section>;
 }

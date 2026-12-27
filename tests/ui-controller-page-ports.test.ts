@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createUiPageInterfaceFixture } from '../scripts/lib/ui-page-interface-fixture';
@@ -10,7 +11,6 @@ import { resolveUiControllerProject } from '../src/core/ui-controller-project';
 import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import type { UiControllerRoute } from '../src/core/ui-controller-schema';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const base = createUiPageInterfaceFixture(), { project, child, childOpen } = base;
@@ -119,11 +119,6 @@ test('project playback projection is immutable and native compilation targets in
   assert.equal(shortcuts?.write?.type, 'setPageOutput');
   assert.equal(control.parameterId, undefined);
 
-  const game = compileProject(f.project, { development: true });
-  assert.deepEqual(game.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.match(game.files['game/screens.rpy'], /use vn_parameter_control\(None, [^\n]+component_id="port_string"/);
-  assert.match(game.files['game/00-vn-ui.rpy'], /"port_progress": \{"value": \{"pageId": "[^"]+", "parameterId": "number"/);
-  assert.match(game.files['game/00-vn-ui.rpy'], /vn_ui_interface_set_output\(output\["pageId"\], output\["parameterId"\], value, output\["type"\]\)/);
-  assert.match(game.files['game/00-vn-parameters.rpy'], /VnParameterInput\(parameter_id, component_id, page_key\)/);
+  assert.deepEqual(validateProject(f.project).filter(item => item.severity === 'error'), []);
   assert.deepEqual(f.project, before);
 });

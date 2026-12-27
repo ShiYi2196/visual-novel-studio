@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   base: './',
-  server: { host: '127.0.0.1', watch: { ignored: ['**/artifacts/**', '**/resources/runtime/**', '**/release/**'] } },
+  server: { host: '127.0.0.1', watch: { ignored: ['**/artifacts/**', '**/resources/godot-bin/**', '**/release/**'] } },
   build: {
     manifest: true,
     rollupOptions: { output: {

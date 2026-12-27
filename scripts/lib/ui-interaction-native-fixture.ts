@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { behaviorScriptPins, compileBehaviorScript } from '../../src/core/behavior-script';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createProject, type BlueprintGraph, type BlueprintNode, type CustomUiPage, type Project, type UiComponent, type UiPageParameter } from '../../src/core/model';
-import { pageAndBindingFormat, requireProjectFormat } from '../../src/core/project-format';
+import { managedUiListFormat, pageAndBindingFormat, requireProjectFormat } from '../../src/core/project-format';
 import { createUiActionModule, uiActionModuleProblem, updateUiActionModule } from '../../src/core/ui-action-module';
 import { uiClickLiteral } from '../../src/core/ui-click-steps-authoring';
 import type { UiClickPlan, UiClickStep } from '../../src/core/ui-interaction-stack-schema';
 import { ensureUiPageEvent } from '../../src/core/ui-logic';
 import { insertUiObjectRecipe } from '../../src/core/ui-object-recipes';
+import { insertUiObject } from '../../src/core/ui-objects';
 import { uiPageOpeningPresets } from '../../src/core/ui-page-opening';
 import type { UiValueModifier, UiValueSource, UiValueStack } from '../../src/core/ui-value-stack-schema';
 
@@ -32,7 +33,7 @@ function frameDialog(page: CustomUiPage, frameId: string, bounds: Pick<UiCompone
   const full = { x: 0, y: 0, width: 1, height: 1 };
   const maskId = frameId + '_mask';
   const image = (objectId: string, style: NonNullable<UiComponent['style']>): UiComponent => ({
-    id: objectId + '_image', page: 'custom', kind: 'image', objectId, name: '图像', text: '', ...full, childLayer: 'background', style,
+    id: objectId + '_image', page: 'custom', kind: 'image', imageMode: 'color', objectId, name: '图像', text: '', ...full, childLayer: 'background', style,
   });
   for (const content of page.components.filter(item => !item.objectId && !item.parentId)) {
     Object.assign(content, { parentId: frameId, childLayer: 'foreground', x: (content.x - bounds.x) / bounds.width, y: (content.y - bounds.y) / bounds.height,
@@ -66,8 +67,11 @@ export function interactionNativeFixture() {
     return { root, receiver };
   };
   const label = (owner: CustomUiPage, id: string, value: string, x: number, y: number, width: number, binding?: UiValueStack): UiComponent => {
-    const component: UiComponent = { id, page: 'custom', kind: 'text', name: value, text: value, x, y, width, height: .08, style: { textColor: '#f6f7ef', align: 'center', fontSize: 23 }, ...(binding ? { propertyControls: { text: { mode: 'follow', stack: binding } } } : {}) };
-    owner.components.push(component); return component;
+    const root = insertUiObject(project, owner.id, 'text', { name: value, text: value, x, y, width, height: .08, style: { textColor: '#f6f7ef', align: 'center', fontSize: 23 }, ...(binding ? { propertyControls: { text: { mode: 'follow', stack: binding } } } : {}) });
+    const component = owner.components.find(member => member.objectId === root.id && member.kind === 'text');
+    assert.ok(component, id);
+    component.id = id;
+    return component;
   };
   label(offer, 'ledger_caption', '船货登记', .19, .24, .62);
   const description = label(offer, 'ledger_offer_note', '登记摘要', .16, .36, .68, stack('string', { kind: 'template', parts: [{ kind: 'pageInput', pageId: offerId, parameterId: 'note' }, ' · 单价 ', { kind: 'pageInput', pageId: offerId, parameterId: 'quote' }, ' · 件数 ', { kind: 'pageInput', pageId: offerId, parameterId: 'units' }] }));
@@ -167,7 +171,7 @@ export function interactionNativeFixture() {
   const synchronizedPass = scriptModule.exposedOutputs.find(pin => pin.id === scriptModule.actionModule?.passOutputId);
   assert.ok(synchronizedPass?.dataType === 'boolean' && synchronizedPass.defaultValue === undefined, '同步引脚后放行仍须明确返回，不能带有默认值。');
   for (const module of [gateModule, scriptModule, receiptModule]) assert.equal(uiActionModuleProblem(module), undefined, module.name);
-  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, 25);
+  requireProjectFormat(project, pageAndBindingFormat(project)); assert.equal(project.schemaVersion, managedUiListFormat);
   return { project, counter, offer, description, priceText, enter, order, change, graphButton, first, second, buy, reserve, leave, receipt, receiptCaption, receiptModuleId, erase, keep };
 }
 

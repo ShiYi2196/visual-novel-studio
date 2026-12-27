@@ -1,8 +1,22 @@
-import { targets, type Project, type StoryNode } from './model';
+import { targets, type PerformancePlayback, type Project, type SceneTransition, type StoryNode } from './model';
 import { flowTransitionSchema, type FlowTransition } from './flow-transition-schema';
 import { performancePlayback } from './standalone-performance';
 
 export { flowTransitionSchema, flowTransitionsSchema, type FlowTransition } from './flow-transition-schema';
+
+export function sceneFlowTransition(transition: SceneTransition): FlowTransition {
+  if (transition.mode === 'none') return { mode: 'none' };
+  if (transition.mode === 'dissolve') return { mode: 'dissolve', duration: transition.duration };
+  const half = transition.duration / 2;
+  return { mode: 'color', outDuration: half, hold: 0, inDuration: transition.duration - half, color: transition.color };
+}
+
+export function performanceFlowTransition(transition: NonNullable<PerformancePlayback['transition']>): FlowTransition {
+  if (transition.mode === 'none') return { mode: 'none' };
+  if (transition.mode === 'dissolve') return { mode: 'dissolve', duration: transition.outDuration };
+  const { color, outDuration, hold, inDuration } = transition;
+  return { mode: 'color', color, outDuration, hold, inDuration };
+}
 
 export function flowTransitionDuration(transition?: FlowTransition): number {
   if (!transition || transition.mode === 'none') return 0;
@@ -62,6 +76,62 @@ export function storyTransitionPorts(node: StoryNode, project?: Project): { port
 
 export function storyTransition(node: StoryNode, port: string): FlowTransition | undefined {
   return node.transitions && Object.hasOwn(node.transitions, port) ? node.transitions[port] : undefined;
+}
+
+/** A conservative lookahead for deferring legacy performance endings only.
+ * Conditions still run in the story; this never chooses an exit. */
+export function createFlowTransitionLookahead(project: Project): (node: StoryNode) => boolean {
+  const byId = new Map(project.nodes.map(node => [node.id, node]));
+  const explicit = (node: StoryNode, port: string, target?: string) => !!target && storyTransition(node, port) !== undefined;
+  if (!project.nodes.some(node => targets(node).some(exit => explicit(node, exit.port, exit.target)))) return () => false;
+  const callers = project.nodes.filter(node => node.kind === 'call');
+  const cache = new Map<string, boolean>();
+  const transparent = (node: StoryNode) => ['start', 'set', 'condition', 'jump', 'call', 'return'].includes(node.kind)
+    || node.kind === 'passage' && !node.lines.length;
+  // Only a callee that can return without presenting content allows its caller's
+  // continuation to affect this boundary. A normal dialogue stops the search.
+  const canReturn = new Set(project.nodes.filter(node => node.kind === 'return').map(node => node.id));
+  const parents = new Map<string, StoryNode[]>();
+  for (const node of project.nodes.filter(transparent)) for (const exit of targets(node)) {
+    if (exit.target) parents.set(exit.target, [...(parents.get(exit.target) ?? []), node]);
+  }
+  const returning = [...canReturn];
+  while (returning.length) for (const parent of parents.get(returning.pop()!) ?? []) {
+    if (canReturn.has(parent.id)) continue;
+    const returns = parent.kind === 'call'
+      ? !!parent.target && canReturn.has(parent.target) && !!parent.next && canReturn.has(parent.next)
+      : targets(parent).some(exit => !!exit.target && canReturn.has(exit.target));
+    if (returns) { canReturn.add(parent.id); returning.push(parent.id); }
+  }
+  const mayFollow = (entry: string): boolean => {
+    const cached = cache.get(entry);
+    if (cached !== undefined) return cached;
+    const visited = new Set<string>();
+    const pending = [entry];
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const node = byId.get(id);
+      if (!node || !transparent(node)) continue;
+      if (node.kind === 'return') {
+        // A performance can end inside a story call. Its actual caller is a
+        // runtime stack frame, so only the lookahead considers all continuations.
+        for (const caller of callers) {
+          if (explicit(caller, 'next', caller.next)) { cache.set(entry, true); return true; }
+          if (caller.next) pending.push(caller.next);
+        }
+      }
+      for (const exit of targets(node)) {
+        if (node.kind === 'call' && exit.port === 'next' && (!node.target || !canReturn.has(node.target))) continue;
+        if (explicit(node, exit.port, exit.target)) { cache.set(entry, true); return true; }
+        if (exit.target) pending.push(exit.target);
+      }
+    }
+    cache.set(entry, false);
+    return false;
+  };
+  return node => 'next' in node && !!node.next && (explicit(node, 'next', node.next) || mayFollow(node.next));
 }
 
 /** Validate the whole edit before mutating, so one history entry is sufficient. */

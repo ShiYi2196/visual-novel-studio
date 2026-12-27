@@ -1,8 +1,7 @@
 import { gamePresetSchema, type GamePreset } from './game-preset-schema';
-import { makeId, variableValueType, type PageValue, type Project, type StoryNode, type UiPageParameter, type VariableValue } from './model';
+import { makeId, variableValueType, type Project, type StoryNode, type UiPageParameter, type VariableValue } from './model';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
-import { uiPageInputValues, uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault, validUiPageParameterValue } from './ui-page-interface';
-import { uiPage } from './ui-pages';
+import { uiPageInputProblem, uiPageInputValues, uiPageInterface, uiPageInterfaceKnown, uiPageParameterDefault, validUiPageParameterValue } from './ui-page-interface';
 import type { GamePresetCanvasHotspot, GamePresetFieldWidget, GamePresetTableColumn } from './game-preset-layout';
 import { investigationSceneOutputIds } from './investigation-scene-schema';
 
@@ -62,17 +61,6 @@ export function gamePresetHotspotRect(hotspot: GamePresetCanvasHotspot, mode: 'p
   return { x: limited(numberValue(hotspot.xInputId, .1), 0, 1 - width), y: limited(numberValue(hotspot.yInputId, .1), 0, 1 - height), width, height };
 }
 
-function inputProblem(project: Project, pageId: string, parameter: UiPageParameter, value: PageValue): string | undefined {
-  if (!validUiPageParameterValue(parameter.dataType, value)) return `页面输入「${parameter.name}」类型不匹配。`;
-  if (typeof value !== 'string' || !value) return;
-  const kind = parameter.dataType;
-  const exists = kind === 'asset' ? project.assets.some(item => item.id === value) : kind === 'scene' ? project.scenes.some(item => item.id === value)
-    : kind === 'character' ? project.characters.some(item => item.id === value) : kind === 'ui' ? !!uiPage(project, value)
-    : kind === 'story' ? project.nodes.some(item => item.id === value && item.kind === 'passage')
-    : kind === 'component' ? project.ui.customPages.find(page => page.id === pageId)?.components.some(item => item.id === value) : true;
-  if (!exists) return `页面输入「${parameter.name}」引用的内容不存在或不属于该页面。`;
-}
-
 export function gamePresetEditorPageProblem(project: Project, preset: GamePreset): string | undefined {
   if (preset.editorPageId && !project.editorPages?.some(page => page.id === preset.editorPageId)) return `归属的编辑页“${preset.editorPageId}”不存在。`;
 }
@@ -111,7 +99,7 @@ export function gamePresetProblem(project: Project, preset: GamePreset): string 
   for (const [id, value] of Object.entries(preset.inputs ?? {})) {
     const parameter = definition?.inputs.find(item => item.id === id);
     if (!parameter) return `预设使用的页面输入已不存在：${id}。`;
-    const problem = inputProblem(project, preset.pageId, parameter, value);
+    const problem = uiPageInputProblem(project, preset.pageId, parameter, value);
     if (problem) return problem;
   }
 }
@@ -125,7 +113,7 @@ export function gamePresetCall(project: Project, node: GamePresetStoryNode) {
   if (!definition && Object.keys(node.presetInputs ?? {}).length) throw new Error('游戏页未声明这些输入。');
   const inputs = uiPageInputValues(project, preset.pageId, { ...preset.inputs, ...node.presetInputs });
   for (const parameter of definition?.inputs ?? []) {
-    const mismatch = inputProblem(project, preset.pageId, parameter, inputs[parameter.id]);
+    const mismatch = uiPageInputProblem(project, preset.pageId, parameter, inputs[parameter.id]);
     if (mismatch) throw new Error(mismatch);
   }
   const outputs = Object.entries(node.presetOutputs ?? {}).map(([id, variableId]) => {

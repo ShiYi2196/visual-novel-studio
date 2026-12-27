@@ -10,8 +10,6 @@ import { collectionInspectorParts, collectionInspectorPartScope } from '../src/c
 import { setCollectionOption } from '../src/core/ui-collection-edit';
 import { collectionPartDefaultRect } from '../src/core/ui-collection-layout';
 import { collectionTextStyle, editCollectionTextStyle } from '../src/core/ui-collection-text';
-import { createScreens } from '../src/runtime/screens';
-import { createUiWidgets } from '../src/runtime/ui-widgets';
 
 function fixture() {
   const project = createProject();
@@ -57,21 +55,4 @@ test('画布的日期只在已存样本出现，空档仍有占位，旧时间�
   assert.doesNotMatch(render(false), /data-collection-part="date"/);
   setCollectionOption(slots, 'showLabels', false);
   assert.doesNotMatch(render(true), /data-collection-part="date"/);
-});
-
-test('播放器使用所选页及当前槽的真实保存时间，包括只读自动槽，不从当前系统时间取值', () => {
-  const { project, slots } = fixture();
-  const rect = { x: .15, y: .1, width: .7, height: .12 };
-  setCollectionOption(slots, 'date', rect);
-  project.assets.push({ id: 'date_font', name: '日期字体', kind: 'font', path: 'assets/date.otf' });
-  editCollectionTextStyle(slots, 'date', style => { style.fontAssetId = 'date_font'; });
-  const use = createScreens(project).split('\n').find(line => line.includes('use vn_skin_slots('));
-  assert.ok(use);
-  assert.match(use, /"date": \{"x": 0\.15, "y": 0\.1, "width": 0\.7, "height": 0\.12\}/);
-  assert.match(use, /"textStyles": \{"date": \{"fontPath": "assets\/date\.otf"\}\}/);
-  const screen = createUiWidgets(project.ui).split('screen vn_skin_slots(')[1].split('\nscreen ')[0];
-  assert.match(screen, /\$ page = "auto" if auto_slot else manual_page if fixed_auto else None/);
-  assert.match(screen, /\$ loadable = FileLoadable\(slot, page=page\)/);
-  assert.match(screen, /\$ date_rect = [^\n]+if options\.get\("date"\) and options\.get\("showLabels", True\) else None/);
-  assert.match(screen, /if loadable and date_rect:\s+fixed:[\s\S]*?text FileTime\(slot, page=page, format="%Y\/%m\/%d %H:%M:%S", empty=""\) id \(slot_identity \+ "_date"\)/);
 });

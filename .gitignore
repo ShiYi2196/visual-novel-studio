@@ -6,6 +6,9 @@
 /artifacts/
 /work/
 /resources/runtime/
+/resources/godot-bin/
+/resources/licenses/godot-*/
+/resources/godot/.godot/
 /data/
 .idea/
 *.log
@@ -37,3 +40,4 @@ desktop.ini
 /AGENTS.md
 /docs/handoff-*.md
 /*开发*.cmd
+/Visual Novel Studio.lnk

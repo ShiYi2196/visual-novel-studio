@@ -14,6 +14,7 @@ import type { Commit } from './editor';
 import { Field, IconButton } from './components';
 import { ComponentFieldValueEditor, componentFieldInitialValue } from './ComponentFieldValueEditor';
 import { NumberInput } from './NumberInput';
+import { useExtensionCapabilities } from './useExtensionCapabilities';
 import './stage-object-editor.css';
 
 function gameInDraft(project: Project, gameId: string): MinigameDefinition | undefined {
@@ -138,10 +139,13 @@ function StageComponentFields({ project, gameId, targetId, behavior, graph, comm
   })}</div></section>)}</div>;
 }
 
-function StageObjectMountCard({ project, game, mount, commit, target }: { project: Project; game: MinigameDefinition; mount: StageObjectMount; commit: Commit; target?: ReturnType<typeof projectStageObjects>[number] }) {
+function StageObjectMountCard({ project, game, mount, commit, target, definitions }: {
+  project: Project; game: MinigameDefinition; mount: StageObjectMount; commit: Commit;
+  target?: ReturnType<typeof projectStageObjects>[number]; definitions: { graph: BlueprintGraph; label: string }[];
+}) {
   const graphs = useMemo(() => new Map(projectGraphs(project).map(graph => [graph.id, graph])), [project]);
-  const definitions = useMemo(() => mountedGraphOptions(project), [project]);
   const [graphId, setGraphId] = useState('');
+  const selected = definitions.find(item => item.graph.id === graphId)?.graph;
   const setHotspot = (change: (next: NonNullable<StageObjectMount['hotspot']>) => void, label: string) => commit(label, draft => {
     const item = gameInDraft(draft, game.id)?.stageObjects?.find(candidate => stageObjectId(candidate.target) === stageObjectId(mount.target));
     if (!item) return;
@@ -159,8 +163,8 @@ function StageObjectMountCard({ project, game, mount, commit, target }: { projec
     {!target && <p role="status">舞台对象引用失效，保留原配置；可移除后添加其他舞台对象。</p>}
     <div className="stage-object-hotspot-head"><label><input aria-label="启用舞台点击热区" type="checkbox" checked={!!mount.hotspot} onChange={event => updateMount('设置舞台点击热区', item => { if (event.target.checked) item.hotspot ??= { ...defaultStageObjectHotspot }; else delete item.hotspot; })} />点击热区</label>{mount.hotspot ? <span>可选对象的点击入口</span> : <span>未设置 · 组件仍可响应显示事件</span>}</div>
     {mount.hotspot && <div className="stage-object-hotspot-grid">{(['x', 'y', 'width', 'height'] as const).map(key => { const min = key === 'x' || key === 'y' ? -4 : .001; return <Field key={key} label={{ x: '横向偏移', y: '纵向偏移', width: '热区宽度', height: '热区高度' }[key]}><NumberInput aria-label={`${target?.label ?? '舞台对象'}${{ x: '横向偏移', y: '纵向偏移', width: '热区宽度', height: '热区高度' }[key]}`} value={mount.hotspot![key]} min={min} max={4} step={.01} onChange={event => { const value = event.target.valueAsNumber; if (Number.isFinite(value) && value >= min && value <= 4) setHotspot(hotspot => { hotspot[key] = value; }, '编辑舞台点击热区'); }} /></Field>; })}</div>}
-    <div className="stage-object-component-add"><Field label="添加第二版组件"><select aria-label={`为${target?.label ?? '舞台对象'}添加组件`} value={graphId} onChange={event => setGraphId(event.currentTarget.value)}><option value="">选择已定义的组件…</option>{definitions.map(graph => <option key={graph.id} value={graph.id}>{graph.name}</option>)}</select></Field>
-      <IconButton title="挂载第二版组件" disabled={!graphId || mount.components.length >= 32} onClick={() => { const graph = definitions.find(item => item.id === graphId); if (!graph) return; updateMount('挂载舞台对象组件', item => { if (item.components.length < 32) item.components.push(addMount(graph)); }); setGraphId(''); }}><Plus size={15} /></IconButton></div>
+    <div className="stage-object-component-add"><Field label="添加第二版组件"><select aria-label={`为${target?.label ?? '舞台对象'}添加组件`} value={selected?.id ?? ''} onChange={event => setGraphId(event.currentTarget.value)}><option value="">选择已定义的组件…</option>{definitions.map(({ graph, label }) => <option key={graph.id} value={graph.id}>{label}</option>)}</select></Field>
+      <IconButton title="挂载第二版组件" disabled={!selected || mount.components.length >= 32} onClick={() => { if (!selected) return; updateMount('挂载舞台对象组件', item => { if (item.components.length < 32) item.components.push(addMount(selected)); }); setGraphId(''); }}><Plus size={15} /></IconButton></div>
     {!definitions.length && <small>请先创建含页面显示、页面关闭、点击、定时或消息事件的第二版组件。舞台对象不能提供数值变化和文字提交事件。</small>}
     {mount.components.map(behavior => {
       const graph = graphs.get(behavior.graphId);
@@ -175,6 +179,11 @@ function StageObjectMountCard({ project, game, mount, commit, target }: { projec
 
 export function StageObjectEditor({ project, game, commit }: { project: Project; game?: MinigameDefinition; commit: Commit }) {
   const available = useMemo(() => projectStageObjects(project), [project]);
+  const capabilities = useExtensionCapabilities(project);
+  const definitions = useMemo(() => mountedGraphOptions(project).filter(graph => capabilities.canAdd(graph.id)).map(graph => {
+    const source = capabilities.byProjectId.get(graph.id)?.source;
+    return { graph, label: source ? `${graph.name} · ${source.name}` : graph.name };
+  }), [project, capabilities]);
   const [targetId, setTargetId] = useState('');
   if (!game) return <div className="stage-object-editor-empty"><strong>舞台对象</strong><p>选择一个关联此页面的小游戏定义，即可在独立小游戏里挂载舞台组件，不影响普通台词或原时间轴。</p></div>;
   const active = game, mounts = active.stageObjects ?? [];
@@ -183,7 +192,7 @@ export function StageObjectEditor({ project, game, commit }: { project: Project;
     <div className="stage-object-outline" role="tree" aria-label="只读舞台对象大纲"><strong>工程对象大纲</strong>{available.length ? available.map(item => <div key={item.id} role="treeitem" data-stage-outline-id={item.id}><span>{item.label}</span><small>{item.subtitle}</small></div>) : <p>工程内尚无角色或视觉对象；先在剧情/舞台中创建对象，再回到小游戏设置。</p>}</div>
     <div className="stage-object-add"><Field label="添加舞台对象"><select aria-label="添加小游戏舞台对象" value={targetId} onChange={event => setTargetId(event.currentTarget.value)}><option value="">选择角色或视觉对象…</option>{available.filter(item => !attached.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.label} · {item.subtitle}</option>)}</select></Field>
       <IconButton title="添加到本小游戏" disabled={!targetId || mounts.length >= 128} onClick={() => { const target = available.find(item => item.id === targetId)?.target; if (!target) return; commit('添加小游戏舞台对象', draft => { const current = gameInDraft(draft, active.id); if (!current) return; current.stageObjects ??= []; if (current.stageObjects.length < 128 && !current.stageObjects.some(mount => stageObjectId(mount.target) === stageObjectId(target))) current.stageObjects.push({ target, components: [] }); }, { separate: true }); setTargetId(''); }}><Plus size={15} /></IconButton></div>
-    <div className="stage-object-mounts">{mounts.map(mount => <StageObjectMountCard key={stageObjectId(mount.target)} project={project} game={active} mount={mount} target={available.find(item => item.id === stageObjectId(mount.target))} commit={commit} />)}</div>
+    <div className="stage-object-mounts">{mounts.map(mount => <StageObjectMountCard key={stageObjectId(mount.target)} project={project} game={active} mount={mount} definitions={definitions} target={available.find(item => item.id === stageObjectId(mount.target))} commit={commit} />)}</div>
     {mounts.length > 0 && <small className="stage-object-editor-note">对象需在本小游戏进入时已上场，或在小游戏逻辑蓝图中先显示。仅添加挂载不会凭空创建舞台对象。</small>}
     {available.length > 0 && <small className="stage-object-editor-note"><Eye size={13} />点选透明热区会运行对应点击事件；对象可见且可操作时才参与点击。</small>}
     {mounts.length > 0 && <small className="stage-object-editor-note"><EyeOff size={13} />小游戏结束时恢复舞台对象的原始可见状态与变换。</small>}

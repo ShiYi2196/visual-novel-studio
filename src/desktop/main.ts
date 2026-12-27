@@ -2,7 +2,7 @@ import { AiConversationStore } from './ai-conversations';
 import { aiConversationSchema, conversationMarkdown } from '../core/ai-conversations';
 import { aiConversationBackupSchema, writeAiConversationBackup } from './ai-conversation-backup';
 import { visibleImageBounds } from '../core/portrait';
-import { app, BrowserWindow, dialog, protocol, nativeImage, shell, safeStorage, net, session as electronSession, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, protocol, nativeImage, shell, safeStorage, net, screen, type IpcMainInvokeEvent } from 'electron';
 import { desktopIpc as ipcMain } from './desktop-ipc';
 import { isDesktopEntry, secureDesktopWindow } from './desktop-window-security';
 import { existsSync, mkdirSync, promises as fs } from 'node:fs';
@@ -10,12 +10,13 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { assetFiles, createAuthoringProject as createProject, type Asset, type Project } from '../core/model';
 import { projectFolderName } from '../core/project-templates';
-import type { ExportTool, PreviewOptions, PreviewCommand, PreviewViewport, ProjectSession, RunResult, RuntimeEvent } from '../core/bridge';
+import type { ProjectSession, RuntimeEvent } from '../core/bridge';
 import { atomicWrite, containedPath, loadProject as readProject, parseProject, prepareProjectRecovery, PROJECT_FILENAME, saveProject, WriteQueue } from './project-store';
-import { runRenpy, spawnRenpy } from '../runtime/service';
-import { androidSigningDirectory, checkExportEnvironment, exportBuildDirectory, exportProject } from '../runtime/game-export';
-import { exportDiagnostics, exportPlatformNames, exportSettings } from '../core/export-settings';
-import { PreviewController } from './preview-controller';
+import { registerGameExportHandlers } from './game-export-ipc';
+import { registerPreviewHandlers } from './preview-ipc';
+import { PreviewService } from './preview-service';
+import { readPreviewHost } from './preview-viewport';
+import { GodotPreviewController } from './godot-preview-controller';
 import { readTextDocument } from './text-import';
 import { exportText, type TextExportMode } from '../core/text-exchange';
 import { assetResponse, checkedAssetResponse } from './asset-response';
@@ -31,10 +32,8 @@ import { AiWindowController } from './ai-window';
 import { UiPreviewWindowController } from './ui-preview-window';
 import { ContentWindowController } from './content-window';
 import { ExtensionWindowController } from './extension-window';
-import { ExportSetupController } from './export-setup';
 import { RecentProjects } from './recent-projects';
 import { continueProjectAtLocation, discardOwnedFallbackRecovery, discardProjectRecovery, loadRelocatedProject, projectFileExists, recoverProjectAtLocation, recoverySnapshotFromSession, sameRecoverySnapshot, writeProjectRecoveryAtLocation } from './project-location';
-import { revealExportResult } from './export-result';
 import { TemplateLibrary } from './template-library';
 import { disposeImageMetadataWorkers } from './image-metadata-worker-pool';
 import { projectDraftSchema } from '../core/project-draft-schema';
@@ -54,8 +53,7 @@ import { extensionMetadataSchema, extensionSelectionSchema } from '../core/exten
 import { inspectExtensionStorage } from './extension-storage';
 import { isResolvedSharedMedia, resolveSharedExtensionMedia } from './shared-extension-media';
 import { prepareExtensionDraft } from './extension-prepare';
-import { configureRuntimeExtensionLibrary, createRuntimeExtensionSource, publishRuntimeExtensionSource, RuntimeExtensionLibrary } from './runtime-extension-library';
-import { runtimeExtensionManifestFile, runtimeExtensionManifestSchema } from '../core/runtime-extension-schema';
+import { configureRuntimeExtensionLibrary, RuntimeExtensionLibrary } from './runtime-extension-library';
 import { editorPluginManifestFile, editorPluginManifestSchema } from '../core/editor-plugin-schema';
 import { EditorPluginLibrary } from './editor-plugin-library';
 import { EditorPluginRunner } from './editor-plugin-runner';
@@ -85,6 +83,7 @@ if (devLauncher) app.on('child-process-gone', (_event, details) => {
 protocol.registerSchemesAsPrivileged([{ scheme: 'studio-asset', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 if (!app.isPackaged && process.env.VNS_USER_DATA) app.setPath('userData', path.resolve(process.env.VNS_USER_DATA));
 const explicitData = app.commandLine.getSwitchValue('user-data-dir');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 if (explicitData) app.setPath('userData', path.resolve(explicitData));
 else if (app.isPackaged && existsSync(path.join(path.dirname(process.execPath), 'portable.json'))) {
   const portableData = path.join(path.dirname(process.execPath), 'data');
@@ -100,7 +99,6 @@ let window: BrowserWindow;
 let session: ProjectSession = { project: createProject(), path: null, recovered: false };
 let openedSession = 0;
 let sharedResourceAsset = (_file: string): Asset | undefined => undefined;
-let sdkRoot: string | null = null;
 let initialSession: Promise<ProjectSession> | undefined;
 function openWorkspaceSession(next: ProjectSession): ProjectSession {
   openedSession++;
@@ -116,7 +114,6 @@ type ClosingSnapshot = 'unchanged' | 'changed' | 'unavailable';
 let closeCheck: { id: string; finish: (result: ClosingSnapshot) => void } | undefined;
 let closeFallback: Promise<void> | undefined;
 const closeRequest = new CloseRequest(id => { void offerUnresponsiveClose(id); });
-let exporting = false;
 const writes = new WriteQueue();
 const aiSettingsWrites = new Set<Promise<unknown>>();
 function trackAiSettingsWrite<Value>(pending: Promise<Value>): Promise<Value> {
@@ -129,7 +126,7 @@ const templateRoot = path.join(app.getPath('userData'), 'templates');
 const templates = new TemplateLibrary(templateRoot, path.join(contentRoot, 'templates'));
 const extensionLocations = new ExtensionLibraryLocation(path.join(app.getPath('userData'), 'extension-library.json'), path.join(app.getPath('userData'), 'extensions'), path.join(contentRoot, 'extensions'));
 let extensions = extensionLocations.library;
-const runtimeExtensions = new RuntimeExtensionLibrary(() => extensions.root, path.join(app.getPath('userData'), 'runtime-extension-trust.json'));
+const runtimeExtensions = new RuntimeExtensionLibrary(() => extensions.root);
 const editorPlugins = new EditorPluginLibrary(() => extensions.root, path.join(app.getPath('userData'), 'editor-plugin-state.json'));
 const editorPluginRunner = new EditorPluginRunner({ workerPath: path.join(__dirname, 'editor-plugin-worker.cjs') });
 const editorPluginService = new EditorPluginService({
@@ -176,15 +173,10 @@ async function loadDraftWorkspace() {
   return { ...recovered, path: null, recovered: true };
 }
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
-const exportSetup = new ExportSetupController({
-  resources, userData: app.getPath('userData'), appVersion: app.getVersion(),
-  fetch: (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init),
-  resolveProxy: url => electronSession.defaultSession.resolveProxy(url),
-  onRuntime: directory => { sdkRoot = directory; },
-  onProgress: state => { if (window && !window.isDestroyed()) window.webContents.send('studio:export-setup-progress', state); },
-});
-const exportEnvironment = async (project: Project) => ({ sdkRoot, projectDir: projectDirectory(project), spineRuntimeDir: path.join(resources, 'spine'), javaHome: await exportSetup.javaHome(), processEnv: await exportSetup.processEnvironment() });
-const previewController = new PreviewController({ window: () => window, userData: app.getPath('userData'), sdk: () => sdkRoot, resources, projectDirectory, emit: event => emitEvent(event) });
+const previewController = new PreviewService(new GodotPreviewController({ resources, userData: app.getPath('userData'), development: !app.isPackaged, projectDirectory, emit: emitEvent,
+    previewHost: () => readPreviewHost(window, screen),
+    focusEditor: () => { if (window && !window.isDestroyed()) { window.show(); window.focus(); window.webContents.focus(); } } }));
+const stopPreviews = (notify = true) => previewController.stop(notify);
 const aiConversations = new AiConversationStore(path.join(app.getPath('userData'),'ai-conversations'));
 const aiService = new AiService({
   chunk: (id,text)=>{for(const window of BrowserWindow.getAllWindows())if(!window.isDestroyed())window.webContents.send('studio:ai-chunk',{id,text});},
@@ -270,18 +262,6 @@ async function offerUnresponsiveClose(id: string) {
   })();
   try { await closeFallback; }
   finally { closeFallback = undefined; }
-}
-
-async function locateSdk(): Promise<string | null> {
-  if (app.isPackaged) {
-    try { return await exportSetup.ensureRuntime(); }
-    catch { return null; /* The export panel offers repair and a concrete error. */ }
-  }
-  const candidates = [process.env.VNS_RENPY_SDK, path.join(resources, 'runtime'), path.resolve(app.getAppPath(), '..')];
-  for (const candidate of candidates) if (candidate) {
-    try { await fs.access(path.join(candidate, 'lib', 'py3-windows-x86_64', 'python.exe')); await fs.access(path.join(candidate, 'renpy.py')); return candidate; } catch { /* Try the next installed runtime. */ }
-  }
-  return null;
 }
 
 async function chooseSave(project: Project, saveAs = false, rawRecovery?: unknown): Promise<ProjectSession | null> {
@@ -504,52 +484,6 @@ function registerHandlers() {
   ipcMain.handle('studio:editor-plugins-cancel', (event, rawCancelKey: unknown) => {
     assertExtensionRequest(event);
     if (extensionWindow.cancelEditorPluginRun(event, editorPluginCancelKeySchema.parse(rawCancelKey))) return editorPluginService.cancel();
-  });
-  ipcMain.handle('studio:runtime-extensions-list', event => { assertExtensionRequest(event); return writes.run(async () => {
-    await extensionLocations.assertAvailable();
-    const current = extensionWindow.currentContext()?.project;
-    const project = current?.id === session.project.id ? current : session.project;
-    return runtimeExtensions.list(project, projectDirectory(project));
-  }); });
-  ipcMain.handle('studio:runtime-extensions-add-source', async event => {
-    assertEditorExtensionRequest(event);
-    const choice = await dialog.showOpenDialog(extensionWindow.actionDialogOwner(), { title: '添加本机高级代码扩展', filters: [{ name: '高级代码扩展清单', extensions: ['json'] }], properties: ['openFile'] });
-    if (choice.canceled || !choice.filePaths[0]) return null;
-    return writes.run(() => extensionLocations.withLibraryWrite(async () => { assertEditorExtensionRequest(event); return runtimeExtensions.add(choice.filePaths[0]); }));
-  });
-  ipcMain.handle('studio:runtime-extensions-create', async event => {
-    assertEditorExtensionRequest(event);
-    const choice = await dialog.showOpenDialog(extensionWindow.actionDialogOwner(), { title: '新建高级代码包源，选择父文件夹', properties: ['openDirectory', 'createDirectory'] });
-    if (choice.canceled || !choice.filePaths[0]) return null;
-    return writes.run(async () => { assertEditorExtensionRequest(event); return createRuntimeExtensionSource(choice.filePaths[0]); });
-  });
-  ipcMain.handle('studio:runtime-extensions-publish', async event => {
-    assertEditorExtensionRequest(event);
-    const source = await dialog.showOpenDialog(extensionWindow.actionDialogOwner(), { title: `选择包源 ${runtimeExtensionManifestFile}`, filters: [{ name: '高级代码扩展清单', extensions: ['json'] }], properties: ['openFile'] });
-    if (source.canceled || !source.filePaths[0]) return null;
-    if (path.basename(source.filePaths[0]) !== runtimeExtensionManifestFile) throw new Error(`请选择 ${runtimeExtensionManifestFile}。`);
-    assertEditorExtensionRequest(event);
-    const target = await dialog.showOpenDialog(extensionWindow.actionDialogOwner(), { title: '选择制作版本的保存位置', properties: ['openDirectory', 'createDirectory'] });
-    if (target.canceled || !target.filePaths[0]) return null;
-    return writes.run(() => extensionLocations.withLibraryWrite(async () => {
-      assertEditorExtensionRequest(event);
-      const directory = await publishRuntimeExtensionSource(path.dirname(source.filePaths[0]), target.filePaths[0]);
-      return runtimeExtensions.add(path.join(directory, runtimeExtensionManifestFile));
-    }));
-  });
-  ipcMain.handle('studio:runtime-extensions-trust', async (event, rawManifest: unknown, trusted: unknown) => {
-    assertEditorExtensionRequest(event);
-    const manifest = runtimeExtensionManifestSchema.parse(rawManifest);
-    if (typeof trusted !== 'boolean') throw new Error('高级代码信任操作无效。');
-    const workspace = captureWorkingProject(session.project);
-    if (trusted) {
-      const before = await writes.run(() => { workspace.assertCurrent(); return runtimeExtensions.snapshot(manifest, workspace.directory); });
-      const answer = await dialog.showMessageBox(extensionWindow.actionDialogOwner(), { type: 'warning', title: '信任此版本的高级代码', message: `${manifest.name} · ${manifest.version}`,
-        detail: `作者：${manifest.author}\n内容指纹：${before.fingerprint}\n\n此扩展会在 Windows 真实试玩和导出游戏中运行 Python / 原生代码，可以使用运行游戏的账户权限。普通组件的脚本沙盒不适用于这种扩展。仅在确认来源可信时继续。换版或改动文件需要重新核对。`,
-        buttons: ['信任此版本', '取消'], defaultId: 1, cancelId: 1, noLink: true });
-      if (answer.response !== 0) return runtimeExtensions.info(before);
-    }
-    return writes.run(async () => { assertEditorExtensionRequest(event); workspace.assertCurrent(); if (!trusted) await previewController.stop(); return runtimeExtensions.setTrust(manifest, trusted, workspace.directory); });
   });
   ipcMain.handle('studio:extensions-location', () => writes.run(() => extensionLocations.info()));
   ipcMain.handle('studio:extensions-choose-location', async event => {
@@ -776,16 +710,16 @@ function registerHandlers() {
   });
   ipcMain.handle('studio:template-create', (_event, name, source = 'blank') => writes.run(async () => {
     const next = await templates.create(name, source);
-    previewController.stop(); return openWorkspaceSession(next);
+    stopPreviews(); return openWorkspaceSession(next);
   }));
   ipcMain.handle('studio:template-edit', (_event, id) => writes.run(async () => {
     const next = await templates.open(id);
-    previewController.stop(); return openWorkspaceSession(next);
+    stopPreviews(); return openWorkspaceSession(next);
   }));
   ipcMain.handle('studio:project-hub-open', async (_event, file: unknown) => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('请选择有效的工程文件。');
     if (!await projectFileExists(file)) throw new Error('工程文件已移动或不可用，请重新定位工程；恢复内容可单独打开。');
-    return writes.run(async () => { const next = await loadProject(file); previewController.stop(); openWorkspaceSession(next); await remember(); return session; });
+    return writes.run(async () => { const next = await loadProject(file); stopPreviews(); openWorkspaceSession(next); await remember(); return session; });
   });
   ipcMain.handle('studio:project-location', async () => {
     const file = session.path;
@@ -795,7 +729,7 @@ function registerHandlers() {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('工程路径无效。');
     const expectedId = await recoveryProjectIdentity(file, requestedId);
     const next = await recoverProjectAtLocation(file, app.getPath('userData'), expectedId);
-    previewController.stop(); return openWorkspaceSession(next);
+    stopPreviews(); return openWorkspaceSession(next);
   }));
   ipcMain.handle('studio:project-relocate', async (_event, file: string, current?: unknown, requestedId?: unknown) => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('工程路径无效。');
@@ -825,7 +759,7 @@ function registerHandlers() {
       if (continuing) next = await continueProjectAtLocation(next, continuing, (snapshot ? session : recovered)?.recoveryUndo);
       else await assertProjectDiskRevision(next.path!, next.diskRevision);
       await recentProjects.remember(next.path, next.project.name, next.project.id, file);
-      previewController.stop(); return openWorkspaceSession(next);
+      stopPreviews(); return openWorkspaceSession(next);
     });
   });
   ipcMain.handle('studio:project-hub-forget', async (_event, file: unknown, requestedId?: unknown) => {
@@ -835,7 +769,7 @@ function registerHandlers() {
   });
   ipcMain.handle('studio:project-hub-recover', () => writes.run(async () => {
     const recovered = await loadDraftWorkspace();
-    previewController.stop();
+    stopPreviews();
     return openWorkspaceSession(recovered);
   }));
   ipcMain.handle('studio:project-hub-directory', async () => {
@@ -847,7 +781,7 @@ function registerHandlers() {
     if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new Error('请选择绝对路径的工程位置。');
     return writes.run(async () => {
       const next = await templates.createProject(name, template as import('../core/project-templates').ProjectTemplate, directory);
-      previewController.stop(); openWorkspaceSession(next); await remember(); return session;
+      stopPreviews(); openWorkspaceSession(next); await remember(); return session;
     });
   });
   ipcMain.handle('studio:ai-config', () => aiService.getConfig());
@@ -897,6 +831,8 @@ function registerHandlers() {
   ipcMain.handle('studio:ai-models', (event, id, config) => runAiRequest(event, id, () => aiService.listModels(id, config)));
   aiWindow.registerHandlers();
   uiPreviewWindow.registerHandlers();
+  registerPreviewHandlers(previewController, () => window, captureWorkingProject);
+  registerGameExportHandlers({ window: () => window, resources, testRoot, projectDirectory, captureWorkingProject, emit });
   contentWindow.registerHandlers();
   extensionWindow.registerHandlers();
   ipcMain.handle('studio:initial', async () => { await (initialSession ??= loadInitial()); return session; });
@@ -915,53 +851,11 @@ function registerHandlers() {
       }
       const prepared = prepareProjectRecovery(draft);
       const result = await writeProjectRecoveryAtLocation(null, prepared, userData, { project: prepared.project }, true);
-      previewController.stop();
+      stopPreviews();
       return openWorkspaceSession({ project: prepared.project, path: null, recovered: false, recoveryStamp: result.recoveryStamp });
     });
   });
-  ipcMain.handle('studio:environment', () => ({ sdkPath: sdkRoot, appVersion: app.getVersion() }));
-  ipcMain.handle('studio:export-check', async (_event, input: unknown) => {
-    const project = parseProject(input).project;
-    return checkExportEnvironment(project, await exportEnvironment(project));
-  });
-  ipcMain.handle('studio:export-setup', async (_event, input: unknown, options: unknown) => {
-    if (exporting) return { ok: false, error: '游戏正在导出，完成后再配置环境。' };
-    const project = parseProject(input).project;
-    const accepted = !!options && typeof options === 'object' && 'acceptAndroidLicense' in options && options.acceptAndroidLicense === true;
-    return exportSetup.run(project, projectDirectory(project), accepted);
-  });
-  ipcMain.handle('studio:export-setup-cancel', () => exportSetup.cancel());
-  ipcMain.handle('studio:export-setup-status', () => exportSetup.snapshot());
-  ipcMain.handle('studio:export-tool', async (_event, tool: ExportTool, input: unknown) => {
-    const project = parseProject(input).project;
-    if (tool === 'androidHelp') { await shell.openExternal('https://www.renpy.org/doc/html/android.html'); return; }
-    if (tool === 'androidLicense') { await shell.openExternal('https://developer.android.com/studio/terms'); return; }
-    if (tool === 'signing') {
-      const workspace = captureWorkingProject(project);
-      await workspace.assertAvailable(true);
-      const directory = androidSigningDirectory(project, workspace.directory);
-      await checkLocalAssetLinks(directory, workspace.directory);
-      await fs.mkdir(directory, { recursive: true });
-      const error = await shell.openPath(directory);
-      if (error) throw new Error(error);
-      return;
-    }
-    if (tool !== 'androidSetup') throw new Error('未知的导出工具。');
-    if (exportSetup.running || exporting) throw new Error('请等待当前配置或导出完成。');
-    if (!sdkRoot) throw new Error('未找到 Ren’Py 运行时。');
-    // The bundled runtime has no tutorial project. Give the launcher a small
-    // setup project so its Android installation page is available immediately.
-    const setup = path.join(app.getPath('userData'), 'android-environment', 'setup');
-    const savedir = path.join(app.getPath('userData'), 'android-environment', 'launcher-settings');
-    await atomicWrite(path.join(setup, 'game/setup.rpy'), 'define config.name = "Android 环境准备"\ndefine config.version = "1.0.0"\nlabel start:\n    return\n');
-    const env = await exportSetup.processEnvironment();
-    const selected = await runRenpy(sdkRoot, path.join(sdkRoot, 'launcher'), ['set_project', setup], { savedir, timeoutMs: 30_000, env });
-    if (selected.code !== 0) throw new Error(`Android 环境工具未能启动：${selected.log}`);
-    await new Promise<void>((resolve, reject) => {
-      const child = spawnRenpy(sdkRoot!, path.join(sdkRoot!, 'launcher'), ['run'], { savedir, env, onData: text => emit(text) });
-      child.once('spawn', resolve); child.once('error', reject);
-    });
-  });
+  ipcMain.handle('studio:environment', () => ({ appVersion: app.getVersion() }));
   ipcMain.on('studio:close-check-result', (event, result: { id?: string; unchanged?: boolean }) => {
     if (event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && result?.id === closeCheck?.id) closeCheck?.finish(result.unchanged === true ? 'unchanged' : 'changed');
   });
@@ -1036,7 +930,7 @@ function registerHandlers() {
     return writes.run(async () => {
       if (opened !== openedSession || finalizingClose) throw new Error('当前工程已切换，请重新打开作品。');
       const next = await loadProject(choice.filePaths[0]);
-      previewController.stop();
+      stopPreviews();
       openWorkspaceSession(next);
       await remember().catch(() => undefined);
       return session;
@@ -1072,7 +966,7 @@ function registerHandlers() {
     if (!sources) {
       const choice = await dialog.showOpenDialog(window, options.mode === 'folder'
         ? { title: '导入素材文件夹（保留子文件夹）', properties: ['openDirectory', 'multiSelections'] }
-        : { title: options.single ? '选择项目外素材' : '导入素材', properties: options.single ? ['openFile'] : ['openFile', 'multiSelections'], filters: [{ name: '可用素材', extensions: options.extensions ?? ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'ogg', 'opus', 'wav', 'mp3', 'flac', 'webm', 'mp4', 'ogv', 'ttf', 'otf', 'rpy'] }] });
+        : { title: options.single ? '选择项目外素材' : '导入素材', properties: options.single ? ['openFile'] : ['openFile', 'multiSelections'], filters: [{ name: '可用素材', extensions: options.extensions ?? ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'ogg', 'opus', 'wav', 'mp3', 'flac', 'webm', 'mp4', 'ogv', 'ttf', 'otf'] }] });
       if (choice.canceled) return null;
       sources = choice.filePaths;
     }
@@ -1193,71 +1087,15 @@ function registerHandlers() {
     if (choice.canceled || !choice.filePaths[0]) return null;
     return readTextDocument(choice.filePaths[0]);
   });
-  ipcMain.handle('studio:preview', (_event, input: unknown, preview: PreviewOptions = {}) => previewController.start(parseProject(input).project, preview));
-  ipcMain.handle('studio:preview-control', (_event, command: PreviewCommand) => previewController.control(command));
-  ipcMain.handle('studio:blueprint-debug-control', (event, request: unknown) => {
-    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('只有主编辑器可控制当前试玩的蓝图调试。');
-    return previewController.debugControl(request);
-  });
-  ipcMain.handle('studio:preview-viewport', (_event, viewport: PreviewViewport) => previewController.updateViewport(viewport));
-  ipcMain.handle('studio:export', async (_event, input: unknown): Promise<RunResult | null> => {
-    if (exportSetup.running) return { ok: false, diagnostics: [{ severity: 'error', message: '导出环境正在配置，请等待完成。' }], log: '' };
-    if (exporting) return { ok: false, diagnostics: [{ severity: 'error', message: '已有游戏正在导出，请等待完成。' }], log: '' };
-    exporting = true;
-    try {
-      const project = parseProject(input).project;
-      const workspace = captureWorkingProject(project);
-      await workspace.assertAvailable(exportSettings(project).platform === 'android');
-      if (!sdkRoot) throw new Error('未找到 Ren\'Py 运行时。');
-      const invalid = exportDiagnostics(project);
-      if (invalid.length) return { ok: false, diagnostics: invalid, log: '' };
-      const environment = { ...await exportEnvironment(project), sdkRoot };
-      const check = await checkExportEnvironment(project, environment);
-      if (!check.ready) return { ok: false, diagnostics: check.diagnostics, log: check.diagnostics.map(d => d.message).join('\n') };
-      let output: string;
-      if (exportSettings(project).directory.trim()) {
-        output = exportSettings(project).directory.trim();
-        if (!path.isAbsolute(output)) throw new Error('导出文件位置必须是绝对路径，请点击「选择位置」选择文件夹。');
-      }
-      else if (testRoot) output = path.join(testRoot, 'exports');
-      else {
-        const choice = await dialog.showOpenDialog(window, { title: `选择 ${exportPlatformNames[exportSettings(project).platform]} 游戏导出目录`, properties: ['openDirectory', 'createDirectory'] });
-        if (choice.canceled || !choice.filePaths[0]) return null;
-        output = choice.filePaths[0];
-      }
-      const buildDir = exportBuildDirectory(project, app.getPath('userData'), app.getPath('temp'));
-      await workspace.assertAvailable(exportSettings(project).platform === 'android');
-      const baseline = path.join(workspace.directory, '.studio', project.id, 'release-baseline');
-      const result = await exportProject({ ...environment, project, buildDir, baselineDir: baseline, outputDir: output, onData: text => emit(text) });
-      return await revealExportResult(result, directory => shell.openPath(directory));
-    } catch (error) { return { ok: false, diagnostics: [{ severity: 'error', message: errorMessage(error) }], log: errorMessage(error) }; }
-    finally { exporting = false; }
-  });
-  ipcMain.handle('studio:export-directory', async (_event, current: unknown) => {
-    if (testRoot) return path.join(testRoot, 'exports');
-    const choice = await dialog.showOpenDialog(window, { title: '选择游戏导出位置', defaultPath: typeof current === 'string' && current ? current : undefined, properties: ['openDirectory', 'createDirectory'] });
-    return choice.canceled ? null : choice.filePaths[0] ?? null;
-  });
-  ipcMain.handle('studio:open-export-directory', async (_event, directory: unknown) => {
-    if (typeof directory !== 'string' || !path.isAbsolute(directory) || !(await fs.stat(directory)).isDirectory()) throw new Error('请选择有效的导出文件夹。');
-    const error = await shell.openPath(directory);
-    if (error) throw new Error(error);
-  });
 }
 
 app.whenReady().then(async () => {
-  sdkRoot = await locateSdk();
   await extensionLocations.initialize().catch(() => undefined);
   extensions = extensionLocations.library;
   await extensionMounts.initialize().catch(() => undefined);
   protocol.handle('studio-asset', async request => {
     try {
       const url = new URL(request.url);
-      // Only this fixed SDK resource is exposed; project paths retain their containment checks.
-      if (url.hostname === 'runtime') {
-        if (url.pathname !== '/default-font' || !sdkRoot) return new Response('Not found', { status: 404 });
-        return await assetResponse(path.join(sdkRoot, 'sdk-fonts', 'SourceHanSansLite.ttf'), request);
-      }
       if (url.hostname === 'ai') {
         const parts = url.pathname.slice(1).split('/');
         if (parts.length !== 2) return new Response('Not found', { status: 404 });
@@ -1316,6 +1154,8 @@ app.whenReady().then(async () => {
   window.on('resize', () => previewController.refreshViewport());
   window.on('move', () => previewController.refreshViewport());
   window.on('restore', () => previewController.refreshViewport());
+  window.on('minimize', () => previewController.refreshViewport());
+  window.on('hide', () => previewController.refreshViewport());
   window.on('show', () => previewController.refreshViewport());
   window.on('close', event => {
     if (closeApproved || discardOnClose) return;
@@ -1336,30 +1176,31 @@ app.whenReady().then(async () => {
       }).catch(() => { void offerUnresponsiveClose(requestId); });
     }
   });
-  window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace && isDesktopEntry(editorEntry, url)) { previewController.stop(false); aiAuthoring.cancelAll(); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); } });
+  window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace && isDesktopEntry(editorEntry, url)) { stopPreviews(false); aiAuthoring.cancelAll(); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); } });
   window.webContents.on('render-process-gone', () => {
+    void stopPreviews(false);
     extensionWindow.dispose(); contentWindow.dispose();
     closeCheck?.finish('unavailable');
     if (closeRequested && closeRequest.id) void offerUnresponsiveClose(closeRequest.id);
   });
-  window.on('closed', () => { closeRequest.cancel(); closeCheck?.finish('unavailable'); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); });
+  window.on('closed', () => { void stopPreviews(false); closeRequest.cancel(); closeCheck?.finish('unavailable'); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); });
   if (process.env.VNS_DEV_URL && !app.isPackaged) await window.loadURL(process.env.VNS_DEV_URL);
   else await window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
   window.show();
   logDevEvent('main-window-ready', { rendererPid: window.webContents.getOSProcessId() });
 });
-app.on('before-quit', () => { exportSetup.cancel(); void editorPluginService.cancel(); });
+app.on('before-quit', () => { void editorPluginService.cancel(); });
 let imageWorkersDraining = false, imageWorkersDrained = false;
 app.on('will-quit', event => {
   if (imageWorkersDrained) return;
   event.preventDefault();
   if (imageWorkersDraining) return;
   imageWorkersDraining = true;
-  void Promise.all([disposeImageMetadataWorkers(), editorPluginService.cancel()]).then(() => {
+  void Promise.all([disposeImageMetadataWorkers(), editorPluginService.cancel(), stopPreviews(false)]).then(() => {
     // With no busy worker this resolves in the same microtask turn, while
     // Electron still treats the prevented quit as in progress and ignores a
     // nested app.quit(). Quit again from the next event-loop turn.
     imageWorkersDrained = true; setImmediate(() => app.quit());
   });
 });
-app.on('window-all-closed', () => { previewController.stop(false); aiAuthoring.cancelAll(); exportSetup.cancel(); app.quit(); });
+app.on('window-all-closed', () => { stopPreviews(false); aiAuthoring.cancelAll(); app.quit(); });

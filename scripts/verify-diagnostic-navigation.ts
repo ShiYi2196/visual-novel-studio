@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createProject, type Diagnostic, type Project } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { saveProject } from '../src/desktop/project-store';
 import { openStoryMode } from './lib/story-workspace';
 
@@ -31,7 +31,8 @@ const assetPath = path.join(output, 'project/test.png');
 await fs.writeFile(assetPath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aV1sAAAAASUVORK5CYII=', 'base64'));
 initial.project.assets.push({ id: 'test_asset', name: '诊断定位图片', kind: 'image', category: 'ui', path: 'test.png' });
 initial.project.scriptText = { format: 'vns-text-1', content: projectToText(initial.project) };
-expect(compileProject(initial.project).diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+const initialDiagnostics = validateProject(initial.project);
+expect(initialDiagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
 await saveProject(projectFile, initial.project);
 const initialFile = await fs.readFile(projectFile, 'utf8');
 const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**'] } } });
@@ -179,7 +180,8 @@ try {
   const reparsed = applyTextScript(stored, stored.scriptText!.content);
   expect(reparsed.issues).toEqual([]);
   expect(reparsed.project.nodes).toEqual(initial.project.nodes);
-  expect(compileProject(reparsed.project).files).toEqual(compileProject(initial.project).files);
+  expect(reparsed.project.entryId).toBe(initial.project.entryId);
+  expect(validateProject(reparsed.project)).toEqual(initialDiagnostics);
   checks.push('保存重开保留完整剧情与连接；1280×800 下仍可查看全部提示并定位。');
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, errors, packaged: false, userProjectModified: false }, null, 2));
   console.log(`PASS: ${checks.length} checks. ${output}`);

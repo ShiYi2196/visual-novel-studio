@@ -4,7 +4,6 @@ import { createBlueprintInvocationFixture } from './blueprint-invocation-fixture
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import type { BlueprintGraph, BlueprintNode, UiComponent, VariableValue } from '../../src/core/model';
 
-/** The same fixture is interpreted in the editor and compiled for Ren'Py. */
 export function createBlueprintStateFixture() {
   const fixture = createBlueprintInvocationFixture(), { project, root, childA, childB } = fixture;
   project.id = 'blueprint_author_state'; project.name = '通用页面与作者状态验收';

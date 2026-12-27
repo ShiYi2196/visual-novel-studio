@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { createProject, effectiveUiComponents, type UiComponent } from '../src/core/model';
+import { createUiBuiltinMount, uiBuiltinCornerBadge } from '../src/core/ui-builtin-components';
+import { ensureUiClickPlan } from '../src/core/ui-click-steps-authoring';
+import { uiEventObjectDirectory } from '../src/core/ui-event-objects';
 import { buildUiObjectInventory, uiInventoryMatches, uiInventorySearchTerms, uiObjectControllerName, type UiObjectInventory } from '../src/core/ui-object-inventory';
+import { insertUiObjectRecipe } from '../src/core/ui-object-recipes';
 
 function component(id: string, properties: Partial<UiComponent> = {}): UiComponent {
   return { id, page: 'say', kind: 'panel', text: '', x: 0, y: 0, width: 1, height: 1, ...properties };
@@ -33,12 +37,13 @@ test('层级的主名称属于对象，副行只列真实成员，保留重名�
 });
 
 test('层级按内置组件描述显示名称，不把空蓝图编号显示为缺失的脚本', () => {
-  const host = component('badgeHost', { objectRoot: true, scriptBehaviors: [{ id: 'badge', graphId: '', event: 'show', inputs: {}, builtin: { type: 'ui.cornerBadge', version: 1, fields: {} } }] });
-  const row = buildUiObjectInventory(createProject(), 'ui:say', [host]).get(host.id)!;
-  assert.equal(row.summary, '图标角标');
+  const owner = component('badge_owner', { objectRoot: true });
+  const image = component('badge_image', { kind: 'image', objectId: owner.id, scriptBehaviors: [createUiBuiltinMount(uiBuiltinCornerBadge, 'badge')] });
+  const row = buildUiObjectInventory(createProject(), 'ui:say', [owner, image]).get(owner.id)!;
+  assert.equal(row.summary, '图像 · 图标角标');
   assert.equal(matches(row, '图标角标 内置组件'), true);
-  assert.equal(matches(row, '缺失的脚本'), false);
-  assert.deepEqual(row.entries.map(entry => [entry.id, entry.kind, entry.hostId]), [['badge', 'component', host.id]]);
+  assert.equal(matches(row, '缺失的组件定义'), false);
+  assert.deepEqual(row.entries.map(entry => [entry.id, entry.kind, entry.hostId]), [[image.id, 'component', owner.id], ['badge', 'component', image.id]]);
 });
 
 test('常驻专页按关联根合并可视和逻辑挂载，停用仍计数，解除关联不留残项', () => {
@@ -49,7 +54,7 @@ test('常驻专页按关联根合并可视和逻辑挂载，停用仍计数，�
   const peers = [host, component('art', { page: 'custom', kind: 'image', objectId: host.id }), empty, child];
   project.ui.customPages = [{ id: pageId, name: '常驻', modal: false, components: peers }];
   const counter = createBlueprintGraph('function', '计时定义');
-  counter.script = { version: 2, language: 'vns-ts', source: '' };
+  counter.script = { version: 2, language: 'vns-ts', source: '' }; counter.componentDefinition = { version: 2 };
   project.blueprints = [counter];
   const behavior = (id: string) => ({ id, graphId: counter.id, name: '计时器', event: 'show' as const, inputs: {}, definition: true as const, version: 2 as const });
   project.gameRuntime = { version: 1, id: 'game_runtime', name: '常驻', pageId, objects: [
@@ -94,7 +99,7 @@ test('页面接线与组件实例按真实资源命名，缺失定义保留可�
   assert.equal(row.entries.find(entry => entry.kind === 'controller')?.name, '人物面板控制器');
   assert.deepEqual(row.entries.filter(entry => entry.kind === 'customComponent').map(entry => entry.hostId), [member.id, owner.id]);
   assert.equal(matches(row, '刷新好感度 页面控制器 自定义组件'), true);
-  assert.equal(matches(row, '旧版脚本挂载'), false);
+  assert.ok(matches(row, `缺失的组件定义 ${other.id}`));
   assert.equal(matches(row, '演出显示'), false);
   assert.equal(matches(row, other.name), false);
   project.ui.customPages[0].name = '人物详情'; script.name = '更新资料';
@@ -107,41 +112,50 @@ test('页面接线与组件实例按真实资源命名，缺失定义保留可�
   assert.doesNotMatch(collision.summary, /进度条 ×2/);
 });
 
-test('旧版单体及组合保留兼容标识；普通子对象、未安装的文字或图标不成为父级能力', () => {
-  const project = createProject(), legacy = component('old_button', { name: '旧的入口', kind: 'button', template: { kind: 'imageButton' }, text: '来自旧按钮的字' });
-  const icon = component('icon', { kind: 'image', templatePart: 'icon', name: '旧图标', parentId: legacy.id });
-  const ordinaryChild = component('decoration', { kind: 'progress', parentId: legacy.id, name: '旧进度' });
-  const empty = component('new', { objectRoot: true, parentId: legacy.id });
-  const before = structuredClone([legacy, icon, ordinaryChild, empty]);
-  const inventory = buildUiObjectInventory(project, 'ui:say', before);
-  assert.equal(inventory.get(legacy.id)?.summary, '旧版控件 · 点击交互（内置） · 文字（内置） · 旧图标（图像）');
-  assert.equal(matches(inventory.get(legacy.id)!, '图文按钮'), true);
-  assert.equal(matches(inventory.get(legacy.id)!, '旧进度'), false);
-  assert.match(inventory.get(icon.id)!.summary, /^旧版部件/);
-  assert.equal(inventory.get(empty.id)?.summary, '未添加组件');
-  assert.deepEqual(before, [legacy, icon, ordinaryChild, empty]);
+test('图文按钮列出实际成员和点击步骤，图标子对象单独索引', () => {
+  const project = createProject('按钮清单'), pageId = 'ui:main';
+  const owner = insertUiObjectRecipe(project, pageId, 'imageButton', { name: '主页入口', text: '继续旅程' });
+  const click = project.ui.components.find(item => item.objectId === owner.id && item.kind === 'button');
+  const icon = project.ui.components.find(item => item.objectRoot && item.parentId === owner.id);
+  assert.ok(click && icon);
+  ensureUiClickPlan(project, pageId, click.id, 'empty');
+  const before = structuredClone(project), directory = uiEventObjectDirectory(project.ui.components);
+  const inventory = buildUiObjectInventory(project, pageId, directory);
+  assert.deepEqual(inventory, buildUiObjectInventory(project, pageId, project.ui.components));
+  assert.deepEqual([...inventory.keys()], [owner.id, icon.id]);
+  const row = inventory.get(owner.id)!;
+  assert.equal(row.summary, '图像 · 文字 · 点击交互 · 点击步骤');
+  assert.deepEqual(row.entries.map(entry => [entry.name, entry.hostId]), [
+    ['图像', owner.id], ['文字', owner.id], ['点击交互', owner.id], ['点击步骤', click.id],
+  ]);
+  assert.ok(matches(row, `主页入口 ${click.id} 点击步骤`));
+  assert.equal(matches(row, '图标'), false);
+  assert.equal(inventory.get(icon.id)?.summary, '图标（图像）');
+  assert.deepEqual(project, before);
 });
 
-test('旧按钮如实标明内置能力：隐藏文字不算，皮肤仅计算真正配置的图片，不把子图或新版点击件当成按钮底图', () => {
-  const project = createProject();
-  const button = component('old', { kind: 'button', name: '图标入口', text: '无障碍提示', skin: { hideText: true, hover: 'glow', pressed: 'dark' } });
-  const caption = component('caption', { kind: 'text', parentId: button.id, templatePart: 'title', name: '独立标题' });
-  const overlay = component('deco', { kind: 'image', parentId: button.id, name: '独立装饰' });
-  const peer = component('peer', { kind: 'button', skin: { fit: 'cover', brightness: { hover: .7 } }, style: { hoverBackground: '#ffeeaa' } });
-  const dynamic = component('dynamic', { kind: 'button', skin: { hideText: true }, propertyControls: { idleImage: { parameterId: 'icon', mode: 'follow' } } });
-  const root = component('modern', { objectRoot: true }), attached = component('click', { kind: 'button', objectId: root.id, skin: { hideText: true } });
-  const inventory = buildUiObjectInventory(project, 'ui:say', [button, caption, overlay, peer, dynamic, root, attached]);
-  const row = inventory.get(button.id)!;
-  assert.equal(row.summary, '旧版控件 · 点击交互（内置） · 图片（内置） · 独立标题（文字）');
-  assert.deepEqual(row.entries.filter(entry => entry.kind === 'legacyBuiltin').map(entry => [entry.type, entry.hostId]), [['点击交互', button.id], ['图片', button.id]]);
-  assert.equal(matches(row, '按钮 内置'), true);
-  assert.equal(matches(row, '独立装饰'), false);
-  assert.equal(inventory.get(peer.id)?.summary, '旧版控件 · 点击交互（内置） · 文字（内置）');
-  assert.equal(inventory.get(dynamic.id)?.summary, '旧版控件 · 点击交互（内置） · 图片（内置）');
-  assert.equal(inventory.get(root.id)?.summary, '点击交互');
+test('忽略独立控件和错误挂载，按钮文字、皮肤及图片关联不会生成额外组件', () => {
+  const root = component('owner', { objectRoot: true });
+  const components = [
+    component('flat', { kind: 'button', name: '独立入口', text: '按钮标题', skin: { hover: 'glow' } }),
+    component('caption', { kind: 'text', parentId: root.id, name: '游离标题' }),
+    component('icon', { kind: 'image', objectId: 'flat', name: '游离图标' }),
+    component('click', { kind: 'button', objectId: root.id, text: '进入', skin: { hover: 'glow' }, propertyControls: { idleImage: { parameterId: 'picture', mode: 'follow' } } }),
+    component('nested', { kind: 'text', objectId: 'click', name: '间接挂载' }),
+    component('foreign', { kind: 'image', objectId: root.id, page: 'main' }),
+    root,
+  ];
+  const before = structuredClone(components);
+  const inventory = buildUiObjectInventory(createProject(), 'ui:say', components);
+  assert.deepEqual([...inventory.keys()], [root.id]);
+  const row = inventory.get(root.id)!;
+  assert.equal(row.summary, '点击交互');
+  assert.deepEqual(row.entries.map(entry => [entry.id, entry.kind, entry.hostId]), [['click', 'component', root.id]]);
+  assert.doesNotMatch(row.searchText, /独立入口|游离|间接挂载|foreign|文字|图像|图片/);
+  assert.deepEqual(components, before);
 });
 
-test('输入类型源于变量和玩家设置合同，保留自定义名称与旧检索词；未接和已损坏的来源不同', () => {
+test('输入类型源于变量和玩家设置合同，保留自定义名称与类型检索词；未接和已损坏的来源不同', () => {
   const project = createProject();
   project.variables = [
     { id: 'amount', name: '数量', type: 'number', initial: 1, persistent: false },

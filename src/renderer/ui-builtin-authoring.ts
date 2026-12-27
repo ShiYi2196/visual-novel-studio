@@ -3,7 +3,7 @@ import { builtinUiPages } from '../core/ui-page-catalog';
 import { createUiBuiltinMount, uiAttachableBuiltinDescriptions, uiBuiltinAcceptsHost } from '../core/ui-builtin-components';
 import { componentName } from '../core/ui-names';
 import { requireProjectFormat } from '../core/project-format';
-import { assertUnlocked, editTarget, templatePage } from '../core/ui-component-templates';
+import { assertUnlocked, editTarget, templatePage } from '../core/ui-object-authoring';
 import { addUiSystemPresenter } from '../core/ui-system-presenter-authoring';
 import { isUiSystemPageRole, uiPageHasSystemRole, uiSystemPageRoles, uiSystemPresenterMountProblem, uiSystemPresenterType } from '../core/ui-system-presenters';
 import { dialogueDisplayDefinition, isDialogueDisplayDefinition } from '../core/ui-dialogue-display';
@@ -22,7 +22,8 @@ export function uiBuiltinMenuItemsForHost(project: Project, host: UiComponent, p
       if (description.type === uiSystemPresenterType) {
         const components = project.ui.customPages.find(page => page.id === pageId)?.components ?? [];
         const mountProblem = uiSystemPresenterMountProblem(host, components);
-        const choices = uiSystemPageRoles.filter(role => role !== 'chapterSelect' && !components.some(component => component.scriptBehaviors?.some(behavior => behavior.builtin?.type === uiSystemPresenterType && behavior.builtin.fields.role === role)))
+        const choices = uiSystemPageRoles.filter(role => !builtinUiPages[role].authoringRetired && !project.ui.disabledPages?.includes(role)
+          && !components.some(component => component.scriptBehaviors?.some(behavior => behavior.builtin?.type === uiSystemPresenterType && behavior.builtin.fields.role === role)))
           .map(role => ({ id: role, name: builtinUiPages[role].name }));
         return [true, false].map(layout => ({
           id: layout ? uiSystemPresenterType : uiSystemPresenterType + ':connect',
@@ -32,7 +33,7 @@ export function uiBuiltinMenuItemsForHost(project: Project, host: UiComponent, p
           problem: host.editor?.locked ? `请先解锁“${componentName(host)}”。` : mountProblem ?? (choices.length ? undefined : '当前页已添加所有用途。'),
           picker: { label: '系统呈现用途', selectLabel: '呈现用途', submitLabel: layout ? '添加并生成结构' : '使用现有对象', placeholder: '选择用途…', choices },
           select: (role: string) => {
-            if (!isUiSystemPageRole(role)) return '请选择有效的系统呈现用途。';
+            if (!isUiSystemPageRole(role) || !choices.some(choice => choice.id === role)) return '请选择有效的系统呈现用途。';
             const result = commit(`添加${builtinUiPages[role].name}呈现`, draft => addUiSystemPresenter(draft, pageId, host.id, role, layout), { separate: true });
             return result === false ? '作品已变化，请重新选择目标组件。' : undefined;
           },

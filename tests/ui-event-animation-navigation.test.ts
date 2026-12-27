@@ -1,3 +1,4 @@
+import { localChromiumOptions } from './helpers/local-chromium';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +34,7 @@ test('事件图的动画选择与拖动不切页；编辑交给父设计器并�
       createRoot(document.getElementById('fixture')).render(<Host/>);
     ` }, bundle: true, write: false, outfile: 'ui-event-navigation.js', platform: 'browser', format: 'iife', jsx: 'automatic', logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' },
   });
-  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? { executablePath: chromium.executablePath() } : process.platform === 'win32' ? { channel: 'msedge' } : {});
+  const browser = await chromium.launch(localChromiumOptions(chromium.executablePath()));
   context.after(() => browser.close());
   const page = await browser.newPage({ offline: true, viewport: { width: 1500, height: 900 } });
   page.setDefaultTimeout(10_000);
@@ -62,7 +63,7 @@ test('事件图的动画选择与拖动不切页；编辑交给父设计器并�
   await play.locator('.graph-node-title').getByText('播放淡入', { exact: true }).dblclick(); await expect(host).toHaveAttribute('data-target', 'fade'); await expect(host).toHaveAttribute('data-origin', 'play');
   await back(); await expect(play).toHaveClass(/\bselected\b/);
   await page.getByRole('button', { name: '在设计器浏览预设' }).click(); await expect(host).toHaveAttribute('data-target', 'presets');
-  await back(); await page.getByRole('button', { name: '＋ 新建动画', exact: true }).click();
+  await back(); await page.getByRole('button', { name: '新建动画', exact: true }).click();
   await expect(host).toHaveAttribute('data-target', /^ui_animation_/);
   await back(); await expect(page.getByRole('button', { name: '界面动画', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });

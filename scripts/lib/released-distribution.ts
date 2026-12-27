@@ -10,9 +10,7 @@ import { releasedProjectManifest } from './released-project-fixture';
 export async function sha256File(file: string) {
   const hash = createHash('sha256'); for await (const bytes of createReadStream(file)) hash.update(bytes); return hash.digest('hex');
 }
-/** The actual archived binary/compiler/runtime, never an old-looking document
- * compiled by current sources. Everything executes inside the caller's run. */
-export async function extractReleasedDistribution(root: string, output: string, python: string) {
+export async function extractReleasedDistribution(root: string, output: string, python = 'python') {
   const manifest = await releasedProjectManifest(), archive = containedPath(root, manifest.archive.file);
   const sha256 = await sha256File(archive); assert.equal(sha256, manifest.archive.expectedSha256);
   const destination = containedPath(output, 'release'); await fs.mkdir(destination);
@@ -50,6 +48,5 @@ export async function extractReleasedDistribution(root: string, output: string, 
   assert.equal(await sha256File(executablePath), manifest.distribution.executableSha256);
   assert.equal(await sha256File(containedPath(releaseRoot, 'resources/app.asar')), manifest.distribution.asarSha256);
   return { manifest, archive: { file: archive, sha256 }, releaseRoot, extractedRoot: destination,
-    sdk: containedPath(releaseRoot, 'resources/resources/runtime'),
     launch: { ...manifest.distribution, executablePath, version: manifest.release } };
 }

@@ -1,8 +1,9 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUiPageInterfaceFixture } from '../scripts/lib/ui-page-interface-fixture';
 import { projectSchema, uiInstanceSchema, type VariableValue } from '../src/core/model';
-import { blueprintNodeDefaults, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { uiPageInputValues, uiPageContractProblem, uiPageInterfaceUsages, uiPageOutputDefaults, uiPageParameterTypes, changeUiPageParameter, removeUiPageParameter, recoverUiPageInterface } from '../src/core/ui-page-interface';
 import { uiPageCompletion } from '../src/core/ui-page-session';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
@@ -11,7 +12,6 @@ import { uiPages } from '../src/core/ui-pages';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { createPageCall, connectPageToStory, addGameFlowStep, gameFlowDiagnostics } from '../src/core/game-flow';
 import { projectForExport } from '../src/core/export-assets';
-import { compileProject } from '../src/runtime/compiler';
 
 type Fixture = ReturnType<typeof createUiPageInterfaceFixture>;
 const click = (componentId: string): UiPreviewEvent => ({ kind: 'click', componentId });
@@ -237,10 +237,9 @@ test('template required inputs need defaults and title flow cannot save unstarte
 test('interface-only assets are kept and ordinary/native fixture compiles without mutating the author model', () => {
   const f = createUiPageInterfaceFixture(), before = structuredClone(f.project);
   assert.ok(projectForExport(f.project).assets.some(asset => asset.id === 'page_only_asset'));
-  const compiled = compileProject(f.project, { development: true }); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
+ assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
   assert.deepEqual(f.project, before);
 });
-
 
 test('a custom page can explicitly preview title or gameplay save-menu capabilities', () => {
   const f = createUiPageInterfaceFixture({ allMenus: true }), save = f.menus.find(menu => menu.pageId === 'ui:save')!; save.open.properties.saveMode = 'save';

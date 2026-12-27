@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/performance-timeline';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actionSchema, createProject, projectSchema, type StageAction } from '../src/core/model';
 import { projectToText, applyTextScript, textCommandAction } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 import { editTextDocument, textDocument } from '../src/core/text-document';
 import { linePreviewSnapshot, linePlaybackPlan, sampleLinePlayback } from '../src/core/line-preview';
 import { moveStageActor, setStageAction, stageEditedProject } from '../src/core/stage-edit';
@@ -317,9 +317,7 @@ test('offscreen positions survive stage editing, schema validation, text round t
   const restored = applyTextScript(saved, result.source);
   const pose = linePreviewSnapshot(restored.project, selection).after.actors.get('sly')!;
   assert.equal(pose.x, -.25); assert.equal(pose.y, 1.4);
-  const compiled = compileProject(restored.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /vn_bp_show\("sly", "normal", -0\.25, 1\.4, 0\.8, 10,.*transitions=\{"enter": \{"mode": "move", "duration": 0.5\}/);
+  assert.deepEqual(validateProject(restored.project).filter(issue => issue.severity === 'error'), []);
   const simple = textCommandAction(project, '@显示角色：苏怜烟，通常，-0.25，0.8');
   assert.equal(simple?.kind === 'show' && simple.x, -.25);
   const camera = textCommandAction(project, '@镜头：-2，3，1，0.5');
@@ -344,7 +342,6 @@ test('vertical stage edits remain editable show commands through text edits and 
   const restored = applyTextScript(saved, projectToText(saved));
   assert.deepEqual(findLine(restored.project, 'one').actions, [{ ...show, y: 1.4, scale: .6 }]);
   assert.deepEqual(findLine(restored.project, 'two'), findLine(project, 'two'));
-  assert.match(compileProject(restored.project).files['game/story.rpy'], /vn_stage\(0\.5, 1\.4, 0\.6\)/);
 });
 
 test('inherited positions, layers and transitions stay explicit instead of replacing show with a snapshot', () => {
@@ -391,13 +388,11 @@ test('offscreen keyframes keep their exact positions, while non-finite coordinat
   if (action.kind !== 'animate') return;
   assert.equal(action.keyframes[0].x, -2); assert.equal(action.keyframes[0].y, -.5);
   assert.equal(action.keyframes[1].x, 2.5); assert.equal(action.keyframes[1].y, 1.5);
-  assert.match(compileProject(saved).files['game/story.rpy'], /xpos 2\.500000 ypos 1\.500000/);
   for (const value of [NaN, Infinity, -Infinity]) {
     assert.equal(actionSchema.safeParse({ ...show, x: value }).success, false);
     assert.equal(actionSchema.safeParse({ ...action, keyframes: [{ ...action.keyframes[0], y: value }] }).success, false);
   }
 });
-
 
 test('editing during dissolve or fade retains transition and downstream timing for line and scene sources', () => {
   for (const transition of ['dissolve', 'fade'] as const) for (const entry of [false, true]) for (const wait of [false, true]) {
@@ -417,10 +412,9 @@ test('editing during dissolve or fade retains transition and downstream timing f
     assert.equal(sample(2000).state.actors.get('sly')!.x, .5);
     moveStageActor(restored, selection, 'sly', { x: .6 }, 500);
     const again = linePreviewSnapshot(restored, selection);assert.equal(sampleLinePlayback(again.before, linePlaybackPlan(again.before, again.actions), 500).state.actors.get('sly')!.x, .6);
-    assert.equal(compileProject(restored).diagnostics.filter(d=>d.severity==='error').length,0);
+    assert.equal(validateProject(restored).filter(d=>d.severity==='error').length,0);
   }
 });
-
 
 test('move entrance editing materializes the preview path while preserving unedited properties and timing', () => {
   for (const existing of [false, true]) for (const wait of [false, true]) {
@@ -435,10 +429,9 @@ test('move entrance editing materializes the preview path while preserving unedi
     assert.equal(sample(after,1000).x,.7);assert.equal(sample(after,2000).x,.5);
     for(const ms of [0,100,500,1000,1500,2000])for(const key of ['y','scale','opacity'] as const)assert.ok(Math.abs(sample(after,ms)[key]-sample(snapshot,ms)[key])<1e-9,key);
     assert.ok(!after.actions.some(a=>a.kind==='show'&&a.transition==='move'));
-    assert.equal(compileProject(restored).diagnostics.filter(d=>d.severity==='error').length,0);
+    assert.equal(validateProject(restored).filter(d=>d.severity==='error').length,0);
   }
 });
-
 
 test('cross-line entrance edits write back to original line or inherited scene and preserve timing', () => {
   for (const transition of ['move', 'dissolve', 'fade'] as const) for (const sceneSource of [false, true]) for (const existing of [false, true]) {
@@ -472,12 +465,11 @@ test('cross-line entrance edits write back to original line or inherited scene a
     moveStageActor(restored, selection, 'sly', { x: .6 }, 750);
     assert.equal(sample(linePreviewSnapshot(restored, selection), 750).x, .6);
     assert.equal(source.filter(action => action.kind === 'animate').length, 1);
-    assert.equal(compileProject(restored).diagnostics.filter(d => d.severity === 'error').length, 0);
+    assert.equal(validateProject(restored).filter(d => d.severity === 'error').length, 0);
     const first = linePreviewSnapshot(restored, { nodeId: node.id, lineId: 'one' });
     assert.equal(linePlaybackPlan(first.before, first.actions).dialogueAt, 500);
   }
 });
-
 
 test('blueprint show entrance edits preserve calls, flow, timing and cross-line source ownership', () => {
   for (const transition of ['move','dissolve','fade'] as const) for (const later of [false,true]) for (const timeline of [false,true]) for (const wait of [false,true]) {
@@ -501,6 +493,6 @@ test('blueprint show entrance edits preserve calls, flow, timing and cross-line 
     assert.equal(projectGraphs(saved).length,projectGraphs(project).length+1);
     const again=linePreviewSnapshot(saved,selection);
     assert.equal(sampleLinePlayback(again.before,linePlaybackPlan(again.before,again.actions),300).state.actors.get('sly')!.x,.6);
-    assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+    assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
   }
 });

@@ -1,22 +1,24 @@
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { SharedColorInput } from './SharedColorPicker';
-import { RotateCcw, Trash2 } from 'lucide-react';
+import { Check, RotateCcw, Trash2 } from 'lucide-react';
 import { textEntranceEffects, type Project, type StoryLine, type TextSpanStyle } from '../core/model';
 import { defaultEntranceTime, defaultLoopSpeed, defaultLoopStrength, textEntranceNames, textLoopNames } from '../core/text-presentation';
+import { matchesTextSpanQuickStyle, mixedTextSpanQuickFields, textSpanQuickStyles } from '../core/text-span-quick';
 import { applySpanStyle, clearSpanStyle, hasTextMarks, normalizeTextMarks, setTextPause, sharedSpanStyle, textRangeWords, textSpanSummary, writeLineMarks } from '../core/text-spans';
 import { IconButton } from './components';
 import { NumberInput } from './NumberInput';
 import { UiAssetSelect } from './AssetPicker';
 import type { AssetUrl } from './StageEditor';
+import './text-span-quick.css';
 
 export type LineEdit = (label: string, change: (line: StoryLine) => void) => void;
 
-function SpanNumber({ label, name, value, step = 1, min, onChange }: { label: string; name: string; value: number; step?: number; /** Lowest value that makes sense; a value at or below `min` when exclusive is ignored. */ min: { above: number } | { from: number }; onChange: (value: number) => void }) {
-  return <label className="text-span-field"><span>{label}</span><NumberInput aria-label={name} type="number" step={step} value={value} onChange={event => { const next = event.target.valueAsNumber; if ('above' in min ? next > min.above : next >= min.from) onChange(next); }} /></label>;
+function SpanNumber({ label, name, value, step = 1, min, onChange }: { label: string; name: string; value: number | ''; step?: number; min: { above: number } | { from: number }; onChange: (value: number) => void }) {
+  return <label className="text-span-field"><span>{label}</span><NumberInput aria-label={name} type="number" step={step} value={value} placeholder={value === '' ? '多种值' : undefined} onChange={event => { const next = event.target.valueAsNumber; if ('above' in min ? next > min.above : next >= min.from) onChange(next); }} /></label>;
 }
 
 /** The controls for one part of a line. Every change is a patch, so other fields stay. */
-export function TextSpanControls({ project, style, onChange, assetUrl }: { project: Project; style: TextSpanStyle; onChange: (patch: Partial<TextSpanStyle>) => void; assetUrl: AssetUrl }) {
+export function TextSpanControls({ project, style, mixed, onChange, assetUrl }: { project: Project; style: TextSpanStyle; mixed?: ReadonlySet<keyof TextSpanStyle>; onChange: (patch: Partial<TextSpanStyle>) => void; assetUrl: AssetUrl }) {
   const loop = style.loop && style.loop !== 'none' ? style.loop : undefined;
   const entrance = style.entrance && style.entrance !== 'none' ? style.entrance : undefined;
   return <div className="text-span-controls">
@@ -31,35 +33,68 @@ export function TextSpanControls({ project, style, onChange, assetUrl }: { proje
     </span></div>
     <label className="text-span-field is-wide"><span>字体</span><UiAssetSelect project={project} kind="font" category="all" label="局部文字字体" empty="这句的字体" value={style.fontAssetId} assetUrl={assetUrl} onChange={fontAssetId => onChange({ fontAssetId })} /></label>
     <SpanNumber label="速度倍数" name="局部速度倍数" step={.1} value={style.speed ?? 1} min={{ above: 0 }} onChange={value => onChange({ speed: value === 1 ? undefined : value })} />
-    <label className="text-span-field is-wide"><span>入场</span><select aria-label="局部入场效果" value={style.entrance ?? ''} onChange={event => onChange({ entrance: (event.target.value || undefined) as TextSpanStyle['entrance'], entranceTime: undefined })}>
+    <label className="text-span-field is-wide"><span>入场</span><select aria-label="局部入场效果" value={mixed?.has('entrance') ? 'mixed' : style.entrance ?? ''} onChange={event => onChange({ entrance: (event.target.value || undefined) as TextSpanStyle['entrance'], entranceTime: undefined })}>
+      {mixed?.has('entrance') && <option value="mixed" disabled>多种设置</option>}
       <option value="">跟随整句</option>
       {textEntranceEffects.map(id => <option key={id} value={id}>{textEntranceNames[id]}</option>)}
     </select></label>
-    {entrance && <SpanNumber label="每字入场（秒）" name="局部入场时间" step={.05} value={style.entranceTime ?? defaultEntranceTime[entrance]} min={{ from: 0 }} onChange={entranceTime => onChange({ entranceTime })} />}
-    <label className="text-span-field is-wide"><span>持续动画</span><select aria-label="局部持续效果" value={style.loop ?? ''} onChange={event => onChange({ loop: (event.target.value || undefined) as TextSpanStyle['loop'], loopStrength: undefined, loopSpeed: undefined })}>
+    {entrance && <SpanNumber label="每字入场（秒）" name="局部入场时间" step={.05} value={mixed?.has('entranceTime') ? '' : style.entranceTime ?? defaultEntranceTime[entrance]} min={{ from: 0 }} onChange={entranceTime => onChange({ entranceTime })} />}
+    <label className="text-span-field is-wide"><span>持续动画</span><select aria-label="局部持续效果" value={mixed?.has('loop') ? 'mixed' : style.loop ?? ''} onChange={event => onChange({ loop: (event.target.value || undefined) as TextSpanStyle['loop'], loopStrength: undefined, loopSpeed: undefined })}>
+      {mixed?.has('loop') && <option value="mixed" disabled>多种设置</option>}
       <option value="">跟随整句</option>
       <option value="none">无动画</option>
       {(['shake', 'wave', 'pulse'] as const).map(id => <option key={id} value={id}>{textLoopNames[id]}</option>)}
     </select></label>
-    {loop && <SpanNumber label={loop === 'pulse' ? '明暗变化 %' : '幅度（像素）'} name="局部动画幅度" value={style.loopStrength ?? defaultLoopStrength[loop]} min={{ from: 0 }} onChange={loopStrength => onChange({ loopStrength })} />}
-    {loop && loop !== 'shake' && <SpanNumber label="每秒次数" name="局部动画频率" step={.1} value={style.loopSpeed ?? defaultLoopSpeed[loop]} min={{ above: 0 }} onChange={loopSpeed => onChange({ loopSpeed })} />}
+    {loop && <SpanNumber label={loop === 'pulse' ? '明暗变化 %' : '幅度（像素）'} name="局部动画幅度" value={mixed?.has('loopStrength') ? '' : style.loopStrength ?? defaultLoopStrength[loop]} min={{ from: 0 }} onChange={loopStrength => onChange({ loopStrength })} />}
+    {loop && loop !== 'shake' && <SpanNumber label="每秒次数" name="局部动画频率" step={.1} value={mixed?.has('loopSpeed') ? '' : style.loopSpeed ?? defaultLoopSpeed[loop]} min={{ above: 0 }} onChange={loopSpeed => onChange({ loopSpeed })} />}
   </div>;
+}
+
+function navigateQuickStyles(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  if (!(event.target instanceof HTMLButtonElement) || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+  const index = buttons.indexOf(event.target);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : (index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+}
+
+function quickStyleDescription(project: Project, patch: TextSpanStyle) {
+  if (patch.entrance === 'none' && patch.loop === 'none') return '关闭入场和持续动画，包括从整句继承的动画。保留字形、颜色、速度和停顿。两项都选「跟随整句」可恢复继承。';
+  if (patch.entrance === 'fade') return `每字淡入 ${patch.entranceTime} 秒，保留持续动画（瞬间显示时不生效）。`;
+  if (patch.loop === 'shake') return `持续轻微抖动，幅度 ${patch.loopStrength} 像素，保留入场效果。`;
+  return textSpanSummary(project, patch) + ('speed' in patch ? '（瞬间显示时不生效）' : '');
 }
 
 /** Shown under a dialogue box while some of its words are selected. Offsets count characters. */
 export function TextSelectionToolbar({ project, line, start, end, edit, assetUrl }: { project: Project; line: StoryLine; start: number; end: number; edit: LineEdit; assetUrl: AssetUrl }) {
   const style = sharedSpanStyle(line.text, line.textSpans, start, end);
   const pause = line.textPauses?.find(item => item.at === start)?.seconds;
-  const marked = line.textSpans?.some(span => span.start < end && span.end > start);
+  const selected = line.textSpans?.filter(span => span.start < end && span.end > start) ?? [];
+  const mixed = mixedTextSpanQuickFields(style, selected);
   const words = textRangeWords(line.text, start, end);
+  const patchSelection = (patch: TextSpanStyle, label = '局部文字效果 ' + Object.keys(patch).join()) => edit(label, target => {
+    writeLineMarks(target, { spans: applySpanStyle(target.text, target.textSpans, start, end, patch), pauses: target.textPauses });
+  });
   return <div className="text-selection-toolbar" role="toolbar" aria-label="选中文字效果" onClick={event => event.stopPropagation()}>
     <div className="text-selection-heading">
       <span>选中</span><strong className="text-selection-words" title={words}>{words}</strong>
-      {(marked || pause) && <button type="button" className="small-button" onClick={() => edit('清除局部文字效果', target => writeLineMarks(target, { spans: clearSpanStyle(target.text, target.textSpans, start, end), pauses: setTextPause(target.textPauses, start, undefined) }))}><Trash2 size={12} />清除效果</button>}
+      <div className="text-span-quick" role="group" aria-label="选中文字快捷样式" aria-description="左右键切换，Home、End 跳到首尾，回车或空格应用。" onKeyDown={navigateQuickStyles}>
+        {textSpanQuickStyles.map(({ name, patch }) => {
+          const applied = matchesTextSpanQuickStyle(style, patch, mixed);
+          const description = `${applied ? '已应用' : '仅改选中文字'} · ${quickStyleDescription(project, patch)}`;
+          return <button type="button" className="small-button" key={name} title={description} aria-description={description} aria-disabled={applied}
+            onClick={() => { if (!applied) patchSelection(patch, `局部文字${name} ${line.id}:${start}-${end}`); }}>
+            {applied && <Check size={12} aria-hidden="true" />}{name}
+          </button>;
+        })}
+      </div>
+      {(selected.length > 0 || pause) && <button type="button" className="small-button" title="清除所选文字的全部局部样式和开头停顿，动画恢复跟随整句。" onClick={() => edit('清除局部文字效果', target => writeLineMarks(target, { spans: clearSpanStyle(target.text, target.textSpans, start, end), pauses: setTextPause(target.textPauses, start, undefined) }))}><Trash2 size={12} />清除效果</button>}
     </div>
-    <TextSpanControls project={project} assetUrl={assetUrl} style={style} onChange={patch => edit('局部文字效果 ' + Object.keys(patch).join(), target => {
-      writeLineMarks(target, { spans: applySpanStyle(target.text, target.textSpans, start, end, patch), pauses: target.textPauses });
-    })} />
+    <TextSpanControls project={project} assetUrl={assetUrl} style={style} mixed={mixed} onChange={patchSelection} />
     <div className="text-span-controls">
       <SpanNumber label="显示前停顿（秒）" name="在选中文字前停顿（秒）" step={.1} value={pause ?? 0} min={{ from: 0 }} onChange={value => edit('局部文字停顿', target => writeLineMarks(target, { spans: target.textSpans, pauses: setTextPause(target.textPauses, start, value || undefined) }))} />
     </div>

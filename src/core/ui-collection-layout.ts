@@ -4,6 +4,7 @@ import { musicCollectionLayout } from './music-preview';
 import { customVoiceItem, voiceCollectionLayout } from './voice-preview';
 import { uiComponentBounds } from './ui';
 import { uiComponentTheme } from './ui-page-settings';
+import { choiceListMetrics } from './choice-list-metrics';
 
 export type { CollectionRect } from './gallery-layout';
 export type CollectionSize = Pick<CollectionRect, 'width' | 'height'>;
@@ -127,8 +128,7 @@ export function collectionLayoutValues(project: Project, component: UiComponent,
   if (component.kind === 'choiceList') {
     const choice = project.nodes.find(node => node.kind === 'choice');
     const count = choice?.kind === 'choice' ? choice.choices.length : 2;
-    const gapY = list?.gapY ?? 10, font = component.style?.fontSize ?? pageProject.ui.fontSize;
-    const itemHeight = Math.max(32, list?.itemHeight ?? Math.max(font + 24, Math.min(80, Math.floor((height - gapY * Math.max(0, count - 1)) / Math.max(1, count)))));
+    const { gap: gapY, itemHeight } = choiceListMetrics(width, height, count, component.style?.fontSize ?? pageProject.ui.fontSize, list);
     return { gapY, itemHeight, fields: ['gapY', 'itemHeight'], pagination: 'none' };
   }
   if (component.kind === 'voiceCollection' || component.kind === 'musicTrackList' || component.kind === 'chapterList') {

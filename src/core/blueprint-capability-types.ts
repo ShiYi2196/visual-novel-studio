@@ -1,4 +1,6 @@
 import { isBlueprintFlowControl } from './blueprint-flow-control';
+import { numericNodeDefinition } from './blueprints/numeric-registry';
+import { stageNodeDefinition } from './blueprints/stage-registry';
 import type { BlueprintNode } from './model';
 import { isComponentBlueprintNode } from './component-v2-blueprint';
 import { stageObjectNodeTypes } from './stage-object-schema';
@@ -13,6 +15,8 @@ export const blueprintEnvironments: Record<BlueprintEnvironment, readonly Bluepr
 
 /** Requirements describe execution, independently of palette categories and display names. */
 export function blueprintNodeCapabilities(node: Pick<BlueprintNode, 'type'> & Partial<Pick<BlueprintNode, 'properties'>>): BlueprintCapability[] {
+  const definition = numericNodeDefinition(node.type) ?? stageNodeDefinition(node.type);
+  if (definition) return [...definition.contextCapabilities];
   if (isUiObjectBlueprintNode(node.type)) return ['page'];
   if (['playAudio', 'pauseAudio', 'stopAudio'].includes(node.type)) return ['page'];
   if (['getMinigameValue', 'setMinigameValue', 'finishMinigame', ...stageObjectNodeTypes].includes(node.type)) return ['minigame'];
@@ -20,7 +24,7 @@ export function blueprintNodeCapabilities(node: Pick<BlueprintNode, 'type'> & Pa
   if (node.type === 'startDialogue') return ['dialogue'];
   if (node.type === 'playUiAnimationPreset' || node.type === 'finishDataDialog' || node.type === 'runClickPlan' || node.type === 'openDataDialog' || isComponentBlueprintNode(node.type)) return ['page'];
   if (node.type === 'showCharacter' && !node.properties?.characterId) return ['stage', 'dialogue'];
-  if (['switchScene', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'savedAction', 'sceneAction', 'effect'].includes(node.type)) return ['stage'];
+  if (['switchScene', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'savedAction', 'sceneAction', 'effect'].includes(node.type)) return ['stage'];
   if (['eventClick', 'eventButton', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine', 'eventTimer', 'eventKey', 'eventPage', 'getPageInput', 'getPageOutput', 'setPageOutput', 'preventPageClose', 'eventComponentMessage'].includes(node.type)) return ['page'];
   return [];
 }

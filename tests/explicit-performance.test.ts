@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
 import { applyTextScript, projectToText, textCommandAction } from '../src/core/text-script';
 import { isStandaloneNode } from '../src/core/standalone-performance';
-import { availablePerformanceBlueprints } from '../src/core/builtin-performances';
 import { createChapterPerformance } from '../src/core/chapter-performances';
 import { performanceTargetAt } from '../src/core/performance-workspace';
 import { performanceFromText, blueprintFromPerformance } from '../src/core/blueprint-authoring';
@@ -12,11 +12,11 @@ import { expandPreviewActions, previewActionContext } from '../src/core/preview-
 import { performanceTiming } from '../src/core/performance-timing';
 import { commandSignature } from '../src/core/command-parameters';
 import { parseProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
 import { blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 
 test('only a standalone declaration creates a separate module for builtin and custom calls', () => {
   const base = createProject();
+  base.assets.push({ id: 'cover', name: '章节题图', kind: 'image', path: 'cover.png' });
   const graph = blueprintFromPerformance(base, [{ kind: 'pause', seconds: .2 }], '自定义'); graph.performanceKind = 'standalone'; addProjectGraphs(base, graph);
   for (const call of ['@章节进入演出文字版：标题=一，时长=1', '@章节进入演出图片版', '@结局演出', '@自定义']) {
     for (const ending of ['\n旁白：下一句', '\n@返回标题界面', '']) {
@@ -73,7 +73,7 @@ test('chapter calls resolve to a logic blueprint with every input wired to its c
   assert.equal(context.incomplete, false);
   assert.equal(performanceTiming(actions).until, 1.2);
   assert.ok(JSON.stringify(actions).includes('第，二章'));
-  assert.deepEqual(compileProject(parsed.project).diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(parsed.project).filter(issue => issue.severity === 'error'), []);
   assert.deepEqual(parseProject(projectSchema.parse(parsed.project)).project, parsed.project);
 });
 
@@ -94,5 +94,5 @@ test('chapter wrapper forwards authored outputs to callers after the timeline fi
   const loaded = parseProject(project).project, context = previewActionContext(loaded);
   expandPreviewActions(loaded, [{ kind: 'blueprint', blueprintId: caller.id, inputs: {} }], context);
   assert.equal(context.incomplete, false); assert.equal(context.variables.chapter_result, 42);
-  assert.deepEqual(compileProject(loaded).diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(loaded).filter(issue => issue.severity === 'error'), []);
   });

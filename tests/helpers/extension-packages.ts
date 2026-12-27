@@ -9,6 +9,7 @@ import { parseExtensionManifest, planExtension, type ExtensionManifest, type Ext
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, synchronizeBlueprintNodeValuePins, synchronizeBlueprintSignatures, type BlueprintNodeType } from '../../src/core/blueprint';
 import { createBlueprintVariable } from '../../src/core/blueprint-state';
 import { addGameDataParameter } from '../../src/core/game-data';
+import { pageAndBindingFormat, requireProjectFormat } from '../../src/core/project-format';
 import { addProjectGraphs } from '../../src/core/project-resources';
 import { addUiAnimationTrack, createUiAnimationClip } from '../../src/core/ui-animation-clips';
 import { createUiEventGraph, createUiParameterBinding, ensureUiClickEvent } from '../../src/core/ui-logic';
@@ -38,6 +39,20 @@ export function packageSource(id: string, version: string, project: Project, pro
 
 export const control = (id: string, page: UiComponent['page'], kind: UiComponent['kind'], extra: Partial<UiComponent> = {}): UiComponent =>
   ({ id, page, kind, text: '', x: 0.1, y: 0.1, width: 0.5, height: 0.2, ...extra });
+
+export function objectControls(...controls: UiComponent[]): UiComponent[] {
+  return controls.flatMap((item): UiComponent[] => {
+    if (item.objectRoot || item.objectId) return [item];
+    if (item.kind === 'panel') return [{ ...item, objectRoot: true }];
+    const { parentId, layout, repeat, ...member } = item;
+    const owner = control(`owner_${item.id}`, item.page, 'panel', {
+      objectRoot: true, x: item.x, y: item.y, width: item.width, height: item.height,
+      ...(parentId && { parentId }), ...(layout && { layout }), ...(repeat && { repeat }),
+    });
+    return [owner, { ...member, objectId: owner.id, x: 0, y: 0, width: 1, height: 1 }];
+  });
+}
+
 /** A project whose dialogue page is a custom layout holding `controls`. */
 export function pageProject(controls: UiComponent[], setup: (project: Project) => void = () => undefined): Project {
   const project = createProject('扩展工程');
@@ -46,6 +61,22 @@ export function pageProject(controls: UiComponent[], setup: (project: Project) =
   setup(project);
   return project;
 }
+
+export function objectPageProject(controls: UiComponent[], setup?: (project: Project) => void): Project {
+  const project = pageProject(objectControls(...controls), setup);
+  requireProjectFormat(project, pageAndBindingFormat(project));
+  return project;
+}
+
+export function nativeImagePage(backgroundId: string): Project {
+  const project = createProject('原生对话页');
+  project.ui.pages = { say: { layout: 'native', backgroundId } };
+  project.ui.pageInterfaces = { 'ui:say': { version: 1, inputs: [
+    { id: 'caption', name: '提示', direction: 'input', dataType: 'string', required: false, defaultValue: '' },
+  ], outputs: [] } };
+  return project;
+}
+
 export const sayControls = (text = '正文'): UiComponent[] => [
   control('note', 'say', 'text', { name: '扩展正文', text }),
   control('body', 'say', 'text', { name: '当前对白', binding: 'dialogue', y: 0.7 }),
@@ -98,12 +129,12 @@ export function pageGraphOf(project: Project, id: string, name: string, nodes: G
  * interface scheme instead of the base interface.
  */
 export function livelyPage(scheme?: string) {
-  const project = pageProject([...sayControls(), control('go', 'say', 'button', { name: '计数', text: '点我' })]);
+  const project = objectPageProject([...sayControls(), control('go', 'say', 'button', { name: '计数', text: '点我' })]);
   if (scheme) { project.ui.instances = [{ id: scheme, name: '作者的方案', components: [] }]; project.ui.activeInstanceId = scheme; }
   const speaker = addGameDataParameter(project, 'speaker');
   const count = createBlueprintVariable(project, { scope: 'page', pageId: 'ui:say' }, '点击次数', 'number', 0);
   const clip = createUiAnimationClip(project, 'ui:say');
-  addUiAnimationTrack(clip, project.ui.components[0], 'opacity');
+  addUiAnimationTrack(clip, project.ui.components.find(item => item.id === 'note')!, 'opacity');
   const graph = createUiEventGraph(project, 'ui:say', '对话页');
   const [add, play] = runAfter(graph, ensureUiClickEvent(project, graph, 'go', 'ui:say'),
     ['setVariable', { scope: 'page', pageId: 'ui:say', variableId: count.id, value: 1 }], ['playUiAnimation', { animationId: clip.id }]);

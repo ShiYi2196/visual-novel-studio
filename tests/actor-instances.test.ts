@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { createShowCharacterFixture } from '../scripts/lib/show-character-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,9 +9,10 @@ import { moveStageActor, setStageAction } from '../src/core/stage-edit';
 import { actionText, applyTextScript, projectToText, textCommandAction } from '../src/core/text-script';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
 import { blueprintNodeDefaults, callablePins, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
-import { compileProject } from '../src/runtime/compiler';
 import { textAssistance } from '../src/core/text-completion';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
+import { createLinePerformance } from '../src/core/line-performance';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
 test('nonblocking actor motion continues across dialogue with only explicit waits advancing its clock', () => {
   const { project, node, show, selection } = fixture();
@@ -106,9 +108,86 @@ test('lifetime and instance references survive text, blueprint conversion and sa
   assert.throws(() => textCommandAction(project, '@显示角色：主角，普通，实例ID=bad-id', true), /实例 ID/);
   const input = '@隐藏角色：主角，实例ID=ri';
   assert.ok(textAssistance(project, input, input.length)?.items.some(item => item.insertText === 'right'));
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy'].includes('vn_finish_line_actors()'));
+ assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
   assert.notEqual(actorKey({ characterId: 'right' }), actorKey({ characterId: show.characterId, instanceId: 'right' }));
+});
+
+test('显示角色按实例清场，保留持续角色，等待只取并行入场和离场的最长时长', () => {
+  const { project, node, show, selection } = fixture();
+  const graph = createShowCharacterFixture();
+  project.blueprints.push(graph);
+  const call: Extract<StageAction, { kind: 'blueprint' }> = { kind: 'blueprint', blueprintId: graph.id,
+    inputs: { hide_others: true, instance: '2', duration: .25, wait: true } };
+  node.lines[0].actions = [
+    { ...show, actorTransitions: { exit: { mode: 'dissolve', duration: .75 } } },
+    { ...show, characterId: 'friend', expressionId: 'friend_normal', actorTransitions: { exit: { mode: 'move', duration: .5 } } },
+    { ...show, instanceId: '3', lifetime: 'persistent' },
+  ];
+  node.lines[1].speakerId = 'hero';
+  for (const withSheet of [false, true]) {
+    for (const wait of [true, false]) {
+      call.inputs!.wait = wait;
+      node.lines[1].actions = [call, { kind: 'pause', seconds: .125 }, ...(withSheet ? [createLinePerformance()] : [])];
+      const snapshot = linePreviewSnapshot(project, selection('second'));
+      const plan = linePlaybackPlan(snapshot.before, snapshot.actions, project);
+      assert.equal(plan.dialogueAt, wait ? 875 : 125);
+      assert.equal(plan.steps.find(step => step.action.kind === 'pause')?.at, wait ? 750 : 0);
+      assert.deepEqual(plan.steps.filter(step => step.action.kind === 'hide').map(step => [step.at, step.duration]), [[0, 750], [0, 500]]);
+      const middle = sampleLinePlayback(snapshot.before, plan, 375).state;
+      assert.deepEqual([...middle.actors.keys()].sort(), ['actor-number:hero:2', 'actor-number:hero:3']);
+      assert.deepEqual([...(middle.actorBlends?.keys() ?? [])].sort(), ['friend', 'hero']);
+      assert.equal(sampleLinePlayback(snapshot.before, plan, 750).state.actorBlends?.size ?? 0, 0);
+    }
+  }
+  call.inputs!.hide_others = false;
+  assert.equal(linePreviewSnapshot(project, selection('second')).after.actors.size, 4);
+});
+
+test('跟随发言人遇到旁白或无立绘时不清场，也不占用后续有立绘角色的绑定', () => {
+  const { project, node, show } = fixture();
+  const graph = createShowCharacterFixture();
+  project.blueprints.push(graph);
+  project.characters.push({ id: 'narrator', color: '#ffffff', name: '讲述人', expressions: [] });
+  const call: StageAction = { kind: 'blueprint', blueprintId: graph.id, inputs: { hide_others: true } };
+  node.lines = [
+    { id: 'first', text: '风停了。', actions: [show, call] },
+    { id: 'second', speakerId: 'narrator', text: '请听。', actions: [call] },
+    { id: 'third', speakerId: 'friend', text: '我来了。', actions: [call] },
+  ];
+  const context = previewActionContext(project);
+  for (const line of node.lines) {
+    context.speakerId = line.speakerId;
+    expandPreviewActions(project, line.actions, context);
+    assert.equal(context.incomplete, false);
+    assert.deepEqual([...context.actors.keys()], [line.id === 'third' ? 'friend' : 'hero']);
+  }
+  const { book, diagnostics } = compileGodotStory(project, { entryId: node.id }, 'focus');
+  assert.deepEqual(diagnostics, []);
+  const variants = Object.values(book.stageActions).flat();
+  assert.deepEqual(variants.map(item => ['speakerId' in item ? item.speakerId : undefined, item.action.kind]), [['', 'skip'], ['narrator', 'skip'], ['friend', 'show']]);
+  assert.equal(Reflect.get(variants[2].action, 'hideOthers'), true);
+  graph.nodes[1].properties.characterId = 'deleted';
+  assert.match(compileGodotStory(project, { entryId: node.id }, 'invalid').diagnostics[0].message, /角色或表情/);
+});
+
+test('尚无隐藏开关的显示角色节点按默认关闭编译，不改写工程且保留已配置的属性', () => {
+  const { project, node, show } = fixture();
+  const graph = blueprintFromPerformance(project, [show]);
+  const actor = graph.nodes[1];
+  actor.pins = actor.pins.filter(pin => pin.id !== 'hideOthers');
+  project.blueprints.push(graph);
+  node.lines[0].actions = [{ kind: 'blueprint', blueprintId: graph.id }];
+  for (const enabled of [false, true]) {
+    if (enabled) actor.properties.hideOthers = true;
+    const original = structuredClone(project);
+    const { book, diagnostics } = compileGodotStory(project, { entryId: node.id }, 'initial');
+    assert.deepEqual(diagnostics, []);
+    assert.equal(Reflect.get(Object.values(book.stageActions).flat()[0].action, 'hideOthers') ?? false, enabled);
+    assert.deepEqual(project, original);
+  }
+  synchronizeBlueprintSignatures(project);
+  assert.equal(actor.pins.find(pin => pin.id === 'hideOthers')?.defaultValue, false);
+  assert.equal(actor.properties.hideOthers, true);
 });
 
 test('automatic speaker hiding respects persistent actors and legacy nodes keep their original scene lifetime', () => {
@@ -250,7 +329,7 @@ test('numbered blueprint calls keep string pin compatibility and resolve against
   assert.ok(restoredNode?.kind === 'passage');
   const restoredActors = linePreviewSnapshot(textRestored.project, { nodeId: node.id, lineId: restoredNode.lines[1].id }).after.actors;
   assert.deepEqual([...restoredActors.keys()], [...actors.keys()]);
-  assert.deepEqual(compileProject(project).diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('nested exposed actor numbers parse as numbers in text while unrelated text pins retain their string contract', () => {

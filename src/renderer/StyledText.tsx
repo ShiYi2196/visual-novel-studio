@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Project, TextPresentationStyle, TextSpanStyle } from '../core/model';
 import { textCharacterMarks, type TextMarks } from '../core/text-spans';
-import { defaultLoopSpeed, defaultLoopStrength, textCharacterFrame, textExitFrame, textExitPlan, textRevealPlan, typeSoundTimes, waveLength, type TextRevealPlan } from '../core/text-presentation';
+import { textCharacterFrame, textExitFrame, textExitPlan, textLoopSettings, textRevealPlan, typeSoundTimes, waveLength, type TextRevealPlan } from '../core/text-presentation';
 import { uiTextShadow } from '../core/ui-text-effects';
 import { uiFontFamily } from './UiAppearance';
 import './text-presentation.css';
@@ -68,25 +68,55 @@ function spanCss(style: TextSpanStyle | undefined): CSSProperties | undefined {
   } as CSSProperties;
 }
 
-type Loop = { kind: Exclude<TextSpanStyle['loop'], 'none' | undefined>; strength: number; speed: number };
-const loopOf = (style: { loop?: TextSpanStyle['loop']; loopStrength?: number; loopSpeed?: number } | undefined): Loop | undefined =>
-  style?.loop && style.loop !== 'none' ? { kind: style.loop, strength: style.loopStrength ?? defaultLoopStrength[style.loop], speed: style.loopSpeed ?? defaultLoopSpeed[style.loop] } : undefined;
-const loopVars = (loop: Loop, scale: number) => ({ '--text-loop-strength': `${loop.strength * scale}px`, '--text-loop-depth': String(Math.min(1, loop.strength / 100)), '--text-loop-duration': `${1 / loop.speed}s` }) as CSSProperties;
+type Loop = NonNullable<ReturnType<typeof textLoopSettings>>;
+const shakeOffsets = [[.4, -.3], [-.5, .2], [.1, .5], [-.3, -.4]] as const;
+const shakeStep = .03;
+
+function loopCss(loop: Loop | undefined, glyphIndex: number, scale: number, clipElapsed?: number): CSSProperties | undefined {
+  if (!loop) return;
+  const distance = loop.strength * scale;
+  const depth = Math.min(1, loop.strength / 100);
+  if (clipElapsed === undefined) {
+    const duration = `${1 / loop.speed}s`;
+    return {
+      '--text-loop-strength': `${distance}px`,
+      '--text-loop-depth': String(depth),
+      '--text-loop-duration': duration,
+      ...(loop.kind === 'wave' && { animationDuration: duration, animationDelay: `${-(glyphIndex / waveLength) / loop.speed}s` }),
+    } as CSSProperties;
+  }
+  const frame: CSSProperties = { animation: 'none' };
+  if (!loop.strength) return frame;
+  if (loop.kind === 'wave') {
+    const phase = clipElapsed * loop.speed + glyphIndex / waveLength;
+    frame.transform = `translateY(${Math.cos(2 * Math.PI * phase) * distance}px)`;
+  } else if (loop.kind === 'pulse') {
+    frame.opacity = 1 - depth * (.5 - .5 * Math.cos(2 * Math.PI * clipElapsed * loop.speed));
+  } else {
+    const position = Math.max(0, clipElapsed) % (shakeStep * shakeOffsets.length);
+    const [horizontal, vertical] = shakeOffsets[Math.floor(position / shakeStep) % shakeOffsets.length];
+    frame.transform = `translate(${horizontal * distance}px, ${vertical * distance}px)`;
+  }
+  return frame;
+}
 
 /** Dialogue words drawn one character at a time like the game's text shaders.
  * `reveal` is seconds since the words started; undefined shows them complete.
  * Part-line effects replace the line's loop on their own words, as in the game. */
-export function StyledText({ style, text, reveal, scale, plan, marks, exit }: { style: TextPresentationStyle; text: string; reveal?: number; scale: number; plan: TextRevealPlan; marks?: TextMarks; /** Seconds into the exit, once it has begun. */ exit?: number }) {
-  const lineLoop = loopOf(style);
+export function StyledText({ style, text, reveal, clipElapsed, scale, plan, marks, exit }: { style: TextPresentationStyle; text: string; reveal?: number; clipElapsed?: number; scale: number; plan: TextRevealPlan; marks?: TextMarks; /** Seconds into the exit, once it has begun. */ exit?: number }) {
+  const lineLoop = textLoopSettings(style);
   const leaving = useMemo(() => exit === undefined ? undefined : textExitPlan(style, text), [exit === undefined, style, text]);
   const slots = useMemo(() => textCharacterMarks(text, marks).characters, [text, marks]);
   let index = 0;
   const parts = Array.from(text).map((character, position) => {
     if (character === '\n') return <br key={position} />;
-    const i = index++, span = slots[i]?.style, loop = span?.loop !== undefined ? loopOf(span) : lineLoop;
-    const frame = leaving ? textExitFrame(leaving, i, exit!, scale) : textCharacterFrame(style, plan, i, reveal, scale);
-    const wave = loop?.kind === 'wave' ? { animationDuration: `${1 / loop.speed}s`, animationDelay: `${-(i / waveLength) / loop.speed}s` } : undefined;
-    return <span key={position} className="styled-char-loop" data-text-loop={loop?.kind} data-text-span={span ? '' : undefined} style={{ ...(loop ? loopVars(loop, scale) : {}), ...wave, ...spanCss(span) }}><span className="styled-char" style={{ opacity: frame.opacity, transform: frame.transform }}>{character}</span></span>;
+    const glyphIndex = index++;
+    const span = slots[glyphIndex]?.style;
+    const loop = span?.loop !== undefined ? textLoopSettings(span) : lineLoop;
+    const frame = leaving ? textExitFrame(leaving, glyphIndex, exit!, scale) : textCharacterFrame(style, plan, glyphIndex, clipElapsed ?? reveal, scale);
+    return <span key={position} className="styled-char-loop" data-text-loop={loop?.kind} data-text-span={span ? '' : undefined} style={{ ...loopCss(loop, glyphIndex, scale, clipElapsed), ...spanCss(span) }}>
+      <span className="styled-char" style={{ opacity: frame.opacity, transform: frame.transform }}>{character}</span>
+    </span>;
   });
   return <span className="styled-text" data-text-loop={lineLoop?.kind} style={styledTextCss(style, scale)}>{parts}</span>;
 }

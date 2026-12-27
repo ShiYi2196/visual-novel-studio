@@ -7,7 +7,7 @@ import type { ExtensionOrigin } from '../src/core/extension-state';
 import { extensionThemeIds } from '../src/core/extension-theme';
 import { parseExtensionManifest, planExtension, type ExtensionSource } from '../src/core/extensions';
 import { createProject, projectSchema, type Project } from '../src/core/model';
-import { sampleCredits } from '../src/runtime/service';
+import { sampleCredits } from '../src/desktop/godot-release';
 import { adopt, expectCandidate, install, pageProject, restore, sayControls, sha256 } from './helpers/extension-packages';
 
 const alpha: ExtensionMetadata = { id: 'author.export-alpha', name: '导出来源甲', version: '1.0.0', author: '甲作者', license: '甲许可' };

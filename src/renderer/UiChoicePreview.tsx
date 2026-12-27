@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { Project, UiButtonState, UiComponent } from '../core/model';
 import { uiChoicePreviewRecords, type UiRepeatPreviewRecord } from '../core/ui-repeat-preview';
 import { UiSkinImage } from './UiAppearance';
+import { choiceListMetrics } from '../core/choice-list-metrics';
 import { collectionPartProps, useCollectionEditing } from './UiCollectionEditing';
 import type { AssetUrl } from './StageEditor';
 
@@ -16,9 +17,8 @@ export function ChoicePreview({ project, component, assetUrl, scale = 1, state =
     return sample.map(record => ({ key: record.key, text: String(record.values.choiceText ?? ''), enabled: record.enabled }));
   }, [project.nodes, project.variables, records]);
   if (!component || !assetUrl) return <div className="ui-choice-preview">{items.map(item => <div key={item.key}>{item.text}</div>)}</div>;
-  const gap = component.list?.gapY ?? 10;
   const font = component.style?.fontSize ?? project.ui.fontSize;
-  const height = Math.max(32, component.list?.itemHeight ?? Math.max(font + 24, Math.min(80, Math.floor((component.height * project.height - gap * Math.max(0, items.length - 1)) / Math.max(1, items.length)))));
+  const { gap, itemHeight: height } = choiceListMetrics(component.width * project.width, component.height * project.height, items.length, font, component.list);
   const rect = component.list?.caption;
   const align = component.style?.align ?? 'left';
   const Tag = onSelect ? 'button' : 'div';

@@ -1,7 +1,11 @@
 import { uiComponentLimit, type Project } from './model';
-import { templatePage } from './ui-component-templates';
+import { templatePage } from './ui-object-authoring';
 import { insertUiObject, uiObjectMembers } from './ui-objects';
 import { uiPage } from './ui-pages';
+
+export function uiParameterCandidates(project: Project) {
+  return project.variables.filter(variable => variable.type !== 'asset' && !variable.source);
+}
 
 export function parameterControlPageProblem(project: Project, pageId: string): string | undefined {
   const page = uiPage(project, pageId);

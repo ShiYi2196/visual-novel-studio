@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { createProject, projectSchema, uiComponentSchema, type UiComponent } from '../src/core/model';
 import { resolveUiLayout, uiGeometryContains } from '../src/core/ui-layout';
 import { projectUiObjectComponents, uiObjectStateSources, uiVisualStateResolver } from '../src/core/ui-object-projection';
-import { uiPropertyApplies, uiPropertyDefaults } from '../src/core/ui-properties';
+import { uiPropertyApplies } from '../src/core/ui-properties';
 import { applyUiDesignProperty, readUiDesignProperty } from '../src/core/ui-design-properties';
 import { pageAndBindingFormat, withAuthorWorkflowFormat, projectContentVersionProblem } from '../src/core/project-format';
 import { uiInspectorSearchLabels } from '../src/core/ui-inspector-search';
-import { createUiLayoutRuntime } from '../src/runtime/ui-layout-runtime';
 
 function fixture() {
   const project = createProject('组件独立区域'); project.width = 1000; project.height = 600;
@@ -83,25 +80,4 @@ test('格式只在实际区域数据存在时提升，包含非活动方案、�
   project.ui.components = [];
   project.ui.prefabs = [{ id: 'prefab', name: '区域预制体', version: 1, revision: 1, rootId: owner.id, components: [owner, image], exposed: [], graphs: [], animations: [], bindings: [] }];
   assert.equal(pageAndBindingFormat(project), 33);
-});
-
-test('Python 与 TS 在旋转父级、裁剪、独立输入和动态区域覆盖下逐项一致', () => {
-  const { project, owner, click, image } = fixture();
-  owner.layout = { ...owner.layout, version: 1, rotation: 17, scaleX: 1.1, scaleY: .8, clip: true };
-  click.region = { mode: 'custom', x: .25, y: .1, width: .5, height: .6 };
-  image.region = { mode: 'custom', x: -.1, y: .2, width: 1.2, height: .7 };
-  const defaults = uiPropertyDefaults(project, project.ui.components);
-  defaults.click.regionWidth = .3; click.region.width = .3;
-  const runtime = createUiLayoutRuntime(project).split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-  const code = `import json\n${runtime}\nvalues = json.loads(${JSON.stringify(JSON.stringify(defaults))})\ndef read(identity, prop, fallback=None, raw_layout=False):\n    return values[identity][prop]\nrows = vn_ui_layout_resolve(get=read)\nprint(json.dumps({identity: {key: row[key] for key in ('width','height','matrix','visiblePolygon')} for identity,row in rows.items()}))`;
-  const result = spawnSync(process.env.VNS_TEST_PYTHON ?? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe'), ['-I', '-B', '-'], { input: code, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
-  const actual = JSON.parse(result.stdout);
-  const rows = resolveUiLayout(project.ui.components, project);
-  for (const [identity, geometry] of rows) {
-    assert.ok(Math.abs(actual[identity].width - geometry.width) < 1e-6);
-    assert.ok(Math.abs(actual[identity].height - geometry.height) < 1e-6);
-    geometry.matrix.forEach((value, index) => assert.ok(Math.abs(value - actual[identity].matrix[index]) < 1e-6));
-    geometry.visiblePolygon.forEach((point, index) => { assert.ok(Math.abs(point.x - actual[identity].visiblePolygon[index][0]) < 1e-6); assert.ok(Math.abs(point.y - actual[identity].visiblePolygon[index][1]) < 1e-6); });
-  }
 });

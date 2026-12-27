@@ -128,11 +128,13 @@ test('缺括号、重复情况、类型错误与无范围标题均明确诊断',
 });
 
 test('分支源位置回指原文，JSON指令参数与正文花括号不误拆', () => {
-  const source = `${start}\nif (已准备) {\n旁白：包含 {b}文字{/b}\n@剧本调用返回\n}\n旁白：继续`;
+  const source = `${start}\nif (已准备) {\n旁白：包含 {文字}与{标点}\n@剧本调用返回\n}\n旁白：继续`;
   const parsed = parse(source);
   const inside = parsed.sourceMap.find(item => item.sourceLine === 4 && !item.reference);
   assert.ok(inside);
-  assert.equal(parsed.project.nodes.find(node => node.id === inside.nodeId)?.kind, 'passage');
+  const passage = parsed.project.nodes.find(node => node.id === inside.nodeId);
+  assert.ok(passage?.kind === 'passage');
+  assert.equal(passage.lines[0].text, '包含 {文字}与{标点}');
   const scan = expandTextControlFlow('if (已准备) {\n@显示角色：变换={"位置":[0.2,1],"旋转":20}\n}');
   assert.deepEqual(scan.problems, []);
   assert.ok(scan.rows.some(row => row.text.includes('变换={"位置":[0.2,1],"旋转":20}')));

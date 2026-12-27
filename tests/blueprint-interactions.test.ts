@@ -1,16 +1,17 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { blueprintCallName, renameBlueprint } from '../src/core/blueprint-names';
-import { addInteractionBlueprintExample, addParallelMotionExample } from '../src/core/blueprint-examples';
+import { addParallelMotionExample } from '../src/core/blueprint-examples';
+import { addInteractionBlueprintExample } from './fixtures/blueprint-interaction';
 import { actionText, applyTextScript, projectToText, textCommandAction } from '../src/core/text-script';
 import { editTextDocument, refreshTextReferenceNames, textDocument } from '../src/core/text-document';
 import { textAssistance } from '../src/core/text-completion';
 import { initialPreviewStage, linePlaybackPlan } from '../src/core/line-preview';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject();
@@ -70,13 +71,7 @@ test('a callable graph builds a playable UI game with mouse, key, timer and resu
   assert.deepEqual(validateBlueprints(project), []);
   const source = projectToText(project), parsed = applyTextScript(project, source);
   assert.deepEqual(parsed.issues, []);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/screens.rpy'], /key "K_SPACE" action If\(_vn_interactive, Function\(vn_run_blueprint/);
-  assert.match(compiled.files['game/screens.rpy'], /timer 1 repeat True action Function\(vn_run_blueprint/);
-  assert.match(compiled.files['game/story.rpy'], /renpy.random.uniform/);
-  assert.match(compiled.files['game/story.rpy'], /vn_ui_open_page\(/);
-  assert.match(compiled.files['game/story.rpy'], /vn_ui_close_page\(/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   const timer = project.blueprints[0].nodes.find(node => node.type === 'eventTimer')!; timer.properties.interval = 0;
   assert.ok(validateBlueprints(project).some(issue => issue.nodeId === timer.id && issue.message.includes('大于 0')));
 });
@@ -91,7 +86,7 @@ test('authored camera and layout numbers survive parsing, saving and compilation
   project.ui.customPages.push({ id: 'free_ui', name: '自由布局', modal: false, components: [{ id: 'offscreen', kind: 'text', page: 'custom', text: '自由', x: -2, y: 3, width: 2, height: 2, layer: 5000 }] });
   assert.equal(projectSchema.safeParse(project).success, true);
   assert.deepEqual(textCommandAction(project, actionText(project, camera), true), camera);
-  assert.deepEqual(compileProject(project).diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 test('nonblocking camera and shake start together in the preview and use independent native transforms', () => {
   const project = createProject(), id = addParallelMotionExample(project); synchronizeBlueprintSignatures(project);
@@ -99,8 +94,5 @@ test('nonblocking camera and shake start together in the preview and use indepen
   const plan = linePlaybackPlan(initialPreviewStage(), actions);
   assert.equal(context.incomplete, false); assert.equal(plan.steps.length, 2);
   assert.deepEqual(plan.steps.map(step => step.at), [0, 0]); assert.equal(plan.dialogueAt, 1000);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /camera master at vn_blueprint_camera/);
-  assert.match(compiled.files['game/story.rpy'], /show layer master at vn_blueprint_shake/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });

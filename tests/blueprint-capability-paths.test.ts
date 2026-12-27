@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
@@ -9,7 +10,6 @@ import { validateBlueprints } from '../src/core/blueprint-validation';
 import { createCustomUiPage, addGameFlowStep, gameFlowDiagnostics } from '../src/core/game-flow';
 import { createUiEventGraph } from '../src/core/ui-logic';
 import { diagnosticLocation } from '../src/core/diagnostic-location';
-import { compileProject } from '../src/runtime/compiler';
 
 const graph = (p: Project, name: string) => { const g = createBlueprintGraph('function', name); p.blueprints.push(g); return g; };
 const node = (g: BlueprintGraph, type: BlueprintNode['type'], properties: BlueprintNode['properties'] = {}) => { const n = blueprintNodeDefaults(type); Object.assign(n.properties, properties); g.nodes.push(n); return n; };
@@ -27,7 +27,7 @@ test('UI validation and compilation ignore disconnected nodes and constant-false
   wire(p, g, g.nodes[0], branch); wire(p, g, branch, bad, 'true'); addGameFlowStep(p, 'beforeTitle', { kind: 'page', pageId: page.id });
   const before = structuredClone(p);
   assert.deepEqual(errors(p), []); assert.deepEqual(gameFlowDiagnostics(p).filter(d => d.severity === 'error'), []);
-  assert.deepEqual(compileProject(p).diagnostics.filter(d => d.severity === 'error'), []); assert.deepEqual(p, before);
+  assert.deepEqual(validateProject(p).filter(d => d.severity === 'error'), []); assert.deepEqual(p, before);
 });
 
 test('UI short-circuit does not read an unused minigame expression', () => {
@@ -133,7 +133,6 @@ test('structural errors in disconnected nodes are still validated', () => {
   assert.ok(errors(p).some(d => d.nodeId === missing.id));
 });
 
-
 test('callable summaries include surviving nonwaiting page events but not synchronously closed pages', () => {
   const p = createProject(), page = createCustomUiPage(p, '延后显示'), events = pageGraph(p, page.id), bad = node(events, 'startDialogue');
   wire(p, events, events.nodes[0], bad);
@@ -165,6 +164,83 @@ test('candidate pure-data checks retain boolean short-circuit and select-value s
   assert.deepEqual(p.blueprints[0].exposedInputs, before.blueprints[0].exposedInputs);
 });
 
+test('每次调用独立初始化局部变量，内层改值不影响调用方，也不延续到下次调用', () => {
+  const project = createProject(), inner = graph(project, '内层状态'), local = { scope: 'call', variableId: 'inner_flag' };
+  inner.localVariables = [{ id: local.variableId, name: '是否启用', type: 'boolean', initial: false }];
+  const innerRead = node(inner, 'getVariable', local), innerBranch = node(inner, 'branch'), innerBad = node(inner, 'finishMinigame');
+  const enable = node(inner, 'setVariable', { ...local, value: true });
+  wire(project, inner, inner.nodes[0], innerBranch); wire(project, inner, innerRead, innerBranch, 'value', 'condition');
+  wire(project, inner, innerBranch, innerBad, 'true'); wire(project, inner, innerBranch, enable, 'false');
+
+  const outer = graph(project, '外层状态'), outerLocal = { scope: 'call', variableId: 'outer_flag' };
+  outer.localVariables = [{ id: outerLocal.variableId, name: '是否启用', type: 'boolean', initial: false }];
+  const write = node(outer, 'setVariable', { ...outerLocal, value: true }), read = node(outer, 'getVariable', outerLocal);
+  const branch = node(outer, 'branch'), dialogue = node(outer, 'startDialogue'), call = node(outer, 'callFunction', { graphId: inner.id });
+  const again = node(outer, 'callFunction', { graphId: inner.id });
+  wire(project, outer, outer.nodes[0], write); wire(project, outer, write, call); wire(project, outer, call, again);
+  wire(project, outer, again, branch); wire(project, outer, read, branch, 'value', 'condition'); wire(project, outer, branch, dialogue, 'true');
+  const before = structuredClone(project);
+  assert.deepEqual(blueprintCapabilitySummary(project, outer), { required: ['dialogue'], incomplete: false });
+  assert.deepEqual(project, before);
+  write.properties.value = false;
+  assert.deepEqual(blueprintCapabilitySummary(project, outer), { required: [], incomplete: false });
+});
+
+test('计数循环按各轮的局部值判断，零次和提前返回分别跳过相应步骤', () => {
+  const project = createProject(), search = graph(project, '第二轮才触发的路径');
+  const state = { scope: 'call', variableId: 'position' };
+  search.localVariables = [{ id: state.variableId, name: '当前位置', type: 'number', initial: 0 }];
+  const loop = node(search, 'forLoop', { firstIndex: 1, lastIndex: 3 });
+  const write = node(search, 'setVariable', state), read = node(search, 'getVariable', state);
+  const compare = node(search, 'compare', { operator: 'eq', b: 2 }), branch = node(search, 'branch'), dialogue = node(search, 'startDialogue');
+  wire(project, search, search.nodes[0], loop); wire(project, search, loop, write, 'loop_body');
+  wire(project, search, loop, write, 'index', 'value'); wire(project, search, write, branch);
+  wire(project, search, read, compare, 'value', 'a'); wire(project, search, compare, branch, 'result', 'condition');
+  wire(project, search, branch, dialogue, 'true'); wire(project, search, dialogue, node(search, 'return'));
+  wire(project, search, loop, node(search, 'finishMinigame'), 'completed');
+  assert.deepEqual(blueprintCapabilitySummary(project, search), { required: ['dialogue'], incomplete: false });
+  loop.properties.lastIndex = 1;
+  assert.deepEqual(blueprintCapabilitySummary(project, search), { required: ['minigame'], incomplete: false });
+  loop.properties.lastIndex = 0;
+  assert.deepEqual(blueprintCapabilitySummary(project, search), { required: ['minigame'], incomplete: false });
+  loop.properties.lastIndex = 32;
+  const limited = blueprintCapabilitySummary(project, search);
+  assert.equal(limited.incomplete, true);
+  assert.deepEqual(new Set(limited.required), new Set(['dialogue', 'minigame']));
+});
+
+test('循环完成时读到下一计数，空循环保留起始计数', () => {
+  const project = createProject(), count = graph(project, '完成计数');
+  const loop = node(count, 'forLoop', { firstIndex: 2, lastIndex: 4 });
+  const compare = node(count, 'compare', { operator: 'eq', b: 5 }), branch = node(count, 'branch');
+  wire(project, count, count.nodes[0], loop); wire(project, count, loop, branch, 'completed');
+  wire(project, count, loop, compare, 'index', 'a'); wire(project, count, compare, branch, 'result', 'condition');
+  wire(project, count, branch, node(count, 'startDialogue'), 'false');
+  assert.deepEqual(blueprintRequiredCapabilities(project, count), []);
+  loop.properties.lastIndex = 0;
+  assert.deepEqual(blueprintRequiredCapabilities(project, count), ['dialogue']);
+  compare.properties.b = 2;
+  assert.deepEqual(blueprintRequiredCapabilities(project, count), []);
+});
+
+test('待插入节点和运行时参数没有可推断的局部值，所有可能依赖仍需检查', () => {
+  const project = createProject(), caller = graph(project, '调用方'), target = graph(project, '条件调用');
+  target.exposedInputs.push(blueprintPin('flag', '启用', 'input', 'boolean', false));
+  const input = node(target, 'getInput', { inputId: 'flag' }), branch = node(target, 'branch');
+  wire(project, target, target.nodes[0], branch); wire(project, target, input, branch, 'value', 'condition');
+  wire(project, target, branch, node(target, 'startDialogue'), 'true');
+  const state = { scope: 'call', variableId: 'local_flag' };
+  caller.localVariables = [{ id: state.variableId, name: '是否启用', type: 'boolean', initial: false }];
+  const read = node(caller, 'getVariable', state), call = node(caller, 'callFunction', { graphId: target.id });
+  wire(project, caller, caller.nodes[0], call); wire(project, caller, read, call, 'value', 'arg_flag');
+  assert.deepEqual(blueprintRequiredCapabilities(project, caller), []);
+  assert.deepEqual(blueprintNodeCapabilitySummary(project, call, caller).required, ['dialogue']);
+  project.variables.push({ id: 'runtime_flag', name: '运行中可能变化', type: 'boolean', initial: false, persistent: false });
+  const runtime = node(caller, 'getVariable', { variableId: 'runtime_flag' }), write = node(caller, 'setVariable', state);
+  wire(project, caller, runtime, write, 'value', 'value'); wire(project, caller, caller.nodes[0], write); wire(project, caller, write, call);
+  assert.deepEqual(blueprintRequiredCapabilities(project, caller), ['dialogue']);
+});
+
 test('pending candidates are checked in caller context without mutating its graph', () => {
   const p = createProject(), g = graph(p, '待插入'), candidate = blueprintNodeDefaults('startDialogue'), before = structuredClone(p);
   assert.match(blueprintCapabilityProblem(p, candidate, 'ui', g)!, /当前台词/);
@@ -191,41 +267,20 @@ test('closeUiPage does not cancel a legacy minigame root but finishMinigame does
   assert.equal(errors(p).some(d => d.nodeId === bad.id), false);
 });
 
-
-test('inactive nested dialogue actions still generate structurally valid indented RenPy blocks', () => {
+test('inactive nested dialogue actions pass project validation', () => {
   for (const type of ['startDialogue', 'savedAction', 'sceneAction'] as const) {
     const p = createProject(), page = createCustomUiPage(p, '嵌套结构'), g = pageGraph(p, page.id);
     const outer = node(g, 'branch', { condition: false }), inner = node(g, 'branch', { condition: false });
     const bad = node(g, type, type === 'savedAction' ? { action: JSON.stringify({ kind: 'startDialogue' }) } : type === 'sceneAction' ? { command: '@开始台词演出' } : {});
     wire(p, g, g.nodes[0], outer); wire(p, g, outer, inner, 'true'); wire(p, g, inner, bad, 'true');
-    const result = compileProject(p); assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
-    const lines = result.files['game/story.rpy'].split('\n');
-    const index = lines.findIndex((line, i) => line.trim() === '$ vn_start_dialogue()' && result.sourceMap['game/story.rpy:' + (i + 1)]?.nodeId === bad.id);
-    assert.ok(index >= 8, type);
-    assert.deepEqual(lines.slice(index - 8, index + 1), [
-      '            $ vn_actor_flush()',
-      '            if vn_game_flow_transition_holding():',
-      '                $ renpy.checkpoint(hard=False)',
-      '            $ vn_flow_transition_flush()',
-      '            $ vn_performance_reveal()',
-      '            $ vn_apply_scene_transition()',
-      '            if vn_actor_waiting:',
-      '                $ vn_actor_flush()',
-      '            $ vn_start_dialogue()',
-    ], type);
+ assert.deepEqual(validateProject(p).filter(d => d.severity === 'error'), []);
   }
 });
-
 
 test('legacy minigame show dispatch is token-scoped and restored sessions do not replay callbacks', () => {
   const p = createProject(), page = createCustomUiPage(p, '旧小游戏显示');
   const init = graph(p, '小游戏初始化'); init.kind = 'minigame';
   p.minigames.push({ id: 'legacy', name: '旧小游戏', uiPageId: page.id, mode: 'blueprint', blueprintId: init.id });
-  const compiled = compileProject(p); assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  const runtime = compiled.files['game/00-vn-ui.rpy'], screens = compiled.files['game/screens.rpy'];
-  assert.ok(runtime.includes('"didShow": False'));
-  assert.ok(runtime.includes('context.get("token") != token or context.get("didShow", True)'));
-  assert.ok(runtime.indexOf('vn_minigame_context = dict(context, didShow=True)') < runtime.indexOf('task = vn_bp_task_create(page_id)', runtime.indexOf('def vn_minigame_page_shown')));
-  assert.ok(screens.includes('elif vn_minigame_owns_page("' + page.id + '")'));
-  assert.ok(screens.includes('timer 0.001 action Function(vn_minigame_page_shown, "' + page.id + '"'));
+ assert.deepEqual(validateProject(p).filter(d => d.severity === 'error'), []);
+  let previous = -1;
 });

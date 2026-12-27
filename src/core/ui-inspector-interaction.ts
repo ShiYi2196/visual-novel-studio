@@ -1,4 +1,4 @@
-import type { BlueprintNode, Condition, Project, UiComponent } from './model';
+import type { BlueprintNode, Project, UiComponent } from './model';
 import { projectGraphs } from './project-resources';
 import { uiControlValueType, uiInputEventComponent } from './ui-control-events';
 import type { UiButtonEvent } from './ui-button-events';
@@ -7,6 +7,9 @@ import type { UiVideoEvent } from './ui-video';
 import type { UiSpineEvent } from './ui-spine';
 import { uiPage } from './ui-pages';
 import { actionName } from './ui-names';
+import { uiActionInfo } from './ui-action-authoring';
+import { findUiClickPlan, uiButtonClickPlan, uiClickStepLabel } from './ui-click-steps';
+import { uiInspectorIsInput } from './ui-inspector-content';
 import { uiRepeatSource } from './ui-repeat';
 import { gameListEntry } from './game-data';
 import { uiComponentEvents } from './ui-component-registry';
@@ -23,18 +26,7 @@ export function uiInspectorPageId(project: Project, component: UiComponent, page
   return pageId ?? (component.page === 'custom' ? project.ui.customPages.find(page => page.components.some(item => item.id === component.id))?.id : 'ui:' + component.page);
 }
 
-/** Describe every existing condition without replacing it with a simpler rule. */
-export function uiConditionDescription(project: Project, condition: Condition): string {
-  if (condition.kind === 'compare') {
-    const variable = project.variables.find(item => item.id === condition.variableId);
-    const value = typeof condition.value === 'boolean' ? condition.value ? '开启' : '关闭' : typeof condition.value === 'string' ? '“' + condition.value + '”' : String(condition.value);
-    const comparison = { eq: '等于', ne: '不等于', gt: '大于', gte: '大于或等于', lt: '小于', lte: '小于或等于' }[condition.operator];
-    return (variable?.name ?? '已删除参数') + comparison + value;
-  }
-  if (condition.kind === 'not') return '不满足（' + uiConditionDescription(project, condition.condition) + '）';
-  if (!condition.conditions.length) return condition.kind === 'all' ? '始终满足（没有限制）' : '始终不满足（没有候选条件）';
-  return condition.conditions.map(child => child.kind === 'compare' ? uiConditionDescription(project, child) : '（' + uiConditionDescription(project, child) + '）').join(condition.kind === 'all' ? '，并且' : '，或者');
-}
+export { conditionDescription as uiConditionDescription } from './condition-description';
 
 export interface UiInspectorControlEvent {
   id: string;
@@ -47,7 +39,7 @@ export interface UiInspectorControlEvent {
 /** Input modes depend on their binding, not on the original palette item. */
 export function uiInspectorControlEvents(project: Project, component: UiComponent, pageId?: string): UiInspectorControlEvent[] {
   if (uiRepeatSource(project, component)) return [];
-  const input = component.objectId && (component.kind === 'preference' || component.kind === 'preferenceChoice');
+  const input = component.objectId && uiInspectorIsInput(component);
   const projected = input && !component.parameterId && !component.preference ? uiInputEventComponent(project, component.id, uiInspectorPageId(project, component, pageId)) : undefined;
   return uiComponentEvents(project, projected ?? component);
 }
@@ -84,6 +76,18 @@ export function uiInspectorInteractionSummary(project: Project, component: UiCom
         component.events?.onShow && '已绑定事件蓝图'].filter(Boolean).join(' · ') || '事件与反馈';
     }
     return [component.visibleWhen ? '按条件显示' : '始终显示', component.readOnly && '只读', events.length ? events.length + ' 项事件' : undefined].filter(Boolean).join(' · ');
+  }
+  const stack = uiButtonClickPlan(project.ui, component);
+  if (stack) {
+    if (stack.mount.enabled === false) return '旧点击操作已停用';
+    if (!stack.plan) return '点击操作引用失效';
+    const steps = stack.plan.steps.filter(step => step.enabled !== false);
+    if (!steps.length) return '无操作';
+    if (steps.length > 1) return steps.length + ' 项点击操作';
+    const step = steps[0];
+    if (step.kind === 'builtin') return uiActionInfo[step.action].name;
+    if (step.kind === 'plan') return findUiClickPlan(project.ui, step.planId)?.name ?? '旧步骤调用';
+    return uiClickStepLabel(project, step);
   }
   const handlers = owner ? uiClickHandlers(project, owner, component.id) : [];
   const events = handlers.filter(handler => handler.source !== 'action' && uiClickHandlerHasContent(project, handler));

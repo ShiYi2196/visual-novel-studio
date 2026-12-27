@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProject, projectSchema, type Project, type UiComponent } from '../src/core/model';
+import { createProject, projectSchema, type Project } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { discoveredAssetChanges } from '../src/core/asset-library';
 import { pageAndBindingFormat } from '../src/core/project-format';
-import { insertUiTemplate, setUiSharedTemplateFontSize, setUiTemplateFontSize } from '../src/core/ui-component-templates';
+import { insertUiObject } from '../src/core/ui-objects';
 import { mergeImportedAssets } from '../src/renderer/AssetImportContext';
 import { ProjectEditHistory } from '../src/renderer/project-edit-history';
 import { applyTextScript, projectToText } from '../src/core/text-script';
@@ -25,7 +25,7 @@ test('合法未同步文本和错误文本不妨碍界面历史，提交、撤�
     if (valid) assert.notEqual(projectToText(parsed.project), projectToText(initial));
     const history = historyFor(initial);
     history.commitUi('添加对象', draft => {
-      draft.ui.components.push({ id: 'draft_ui_object', page: 'main', kind: 'panel', objectRoot: true, text: '', x: .2, y: .3, width: .4, height: .1 });
+      insertUiObject(draft, 'ui:main', undefined, { x: .2, y: .3, width: .4, height: .1 });
     }, { separate: true });
     const objectAdded = history.project;
     history.commitUi('添加页面事件', draft => { createUiEventGraph(draft, 'ui:main', '标题事件'); }, { separate: true });
@@ -170,8 +170,9 @@ test('导出面板只可撤销栈顶的导出修改，不会跳过另一窗口�
 
 test('常见界面坐标编辑不检查未变的剧情和蓝图，改用属性来源才提升原格式', () => {
   const base = createProject(); base.schemaVersion = 22;
-  const button: UiComponent = { id: 'button', page: 'main', kind: 'button', text: '继续', x: 0, y: 0, width: .2, height: .1 };
-  base.ui.instances = [{ id: 'theme', name: '方案', components: [button] }];
+  base.ui.instances = [{ id: 'theme', name: '方案', components: [] }];
+  base.ui.activeInstanceId = 'theme';
+  insertUiObject(base, 'ui:main', 'button', { text: '继续', x: 0, y: 0, width: .2, height: .1 });
   let scans = 0;
   const watched = <Row>(rows: Row[]) => new Proxy(rows, { get(target, key, receiver) {
     if (key === 'some') scans++;

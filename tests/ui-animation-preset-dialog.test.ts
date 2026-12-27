@@ -1,3 +1,4 @@
+import { localChromiumOptions } from './helpers/local-chromium';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
@@ -47,7 +48,7 @@ test('工程拒绝确认删除共享预设时保留原件、编辑位置与撤�
       render();
     ` }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', loader: { '.css': 'empty' }, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' },
   });
-  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? { executablePath: chromium.executablePath() } : process.platform === 'win32' ? { channel: 'msedge' } : {});
+  const browser = await chromium.launch(localChromiumOptions(chromium.executablePath()));
   try {
     const page = await browser.newPage({ offline: true });
     await page.route('https://preset.test/', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<main id="fixture"></main><aside id="inspector"></aside>' }));

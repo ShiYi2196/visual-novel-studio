@@ -1,5 +1,6 @@
 import { actorMotionCallSchema, effectiveCharacter, type ActorMotionCall, type ActorMotionDefinition, type Project, type StageAction } from './model';
 import { actorCurveProperties } from './actor-animation';
+import { actorTransitionSeconds, resolveActorTransitions, sameActorPose } from './actor-transitions';
 import { animationEasingLabels, animationProgress, interpolateAnimationValue } from './animation-easing';
 import { visualCurve } from './visual-object';
 import { characterMotionProgram, type ActorMotionProgram, type InlineActorClip } from './actor-motion-composition';
@@ -115,15 +116,45 @@ export function sampleBlendedActorMotion<T extends Pose>(pose: T, motion: Resolv
   return result;
 }
 
-type ShowOrHide = Extract<StageAction, { kind: 'show' | 'hide' }>;
-export type ResolvedActorMotions = { motion?: ResolvedActorMotion; exit?: ResolvedActorMotion };
+type ShowAction = Extract<StageAction, { kind: 'show' }>;
+const focusDurations = new WeakMap<StageAction, number>();
+export const previewFocusDuration = (action: StageAction) => focusDurations.get(action);
+
+export function notePreviewFocus(action: ShowAction, existing: ShowAction | undefined, others: ShowAction[]) {
+  const motion = previewMotions.get(action)?.motion, rules = action.actorTransitions;
+  const retained = existing?.characterId === action.characterId;
+  const unchanged = retained && !!rules && !motion?.replay && sameActorPose(existing, action);
+  const entrance = rules?.[retained ? 'expression' : 'enter'];
+  const transition = entrance ? actorTransitionSeconds(entrance) : action.transition === 'none' ? 0 : action.duration ?? (action.transition === 'fade' ? 1 : .5);
+  let duration = unchanged ? 0 : motion && (!retained || motion.replay) ? combinedActorMotionDuration(motion, transition) : transition;
+  for (const actor of others) {
+    const { exit } = previewMotions.get(actor) ?? {};
+    const rule = actor.actorTransitions?.exit;
+    const seconds = rule ? actorTransitionSeconds(rule) : 0;
+    duration = Math.max(duration, exit ? combinedActorMotionDuration(exit, seconds) : seconds);
+  }
+  focusDurations.set(action, duration);
+}
+
+type ActorPlaybackAction = Extract<StageAction, { kind: 'show' | 'hide' | 'playActorMotion' }>;
+export type ResolvedActorMotions = { motion?: ResolvedActorMotion; exit?: ResolvedActorMotion; rules?: ShowAction['actorTransitions'] };
 const previewMotions = new WeakMap<StageAction, ResolvedActorMotions>();
-export function resolvePreviewActorMotions(project: Project, action: ShowOrHide | PlayActorMotion): ResolvedActorMotions {
-  if (action.kind === 'playActorMotion') { const resolved = { motion: resolveActorClip(project, action) }; previewMotions.set(action, resolved); return resolved; }
-  const phase = action.kind === 'show' ? 'enter' : 'exit';
-  const motion = resolveActorMotion(project, action.characterId, phase, action.actorMotion);
-  const exit = action.kind === 'show' ? resolveActorMotion(project, action.characterId, 'exit', action.actorExitMotion) : undefined;
-  if (motion || exit) previewMotions.set(action, { motion, exit });
-  return { motion, exit };
+
+export function resolveShowPlayback(project: Project, action: ShowAction, overrides?: ShowAction['actorTransitions']) {
+  const motion = resolveActorMotion(project, action.characterId, 'enter', action.actorMotion);
+  const exit = resolveActorMotion(project, action.characterId, 'exit', action.actorExitMotion);
+  const rules = resolveActorTransitions(project, action.characterId, action, overrides, !!(motion || exit));
+  return { motion, exit, rules };
+}
+
+export function resolvePreviewActorMotions(project: Project, action: ActorPlaybackAction, overrides?: ShowAction['actorTransitions']): ResolvedActorMotions {
+  const resolved: ResolvedActorMotions = action.kind === 'show' ? resolveShowPlayback(project, action, overrides)
+    : { motion: action.kind === 'playActorMotion' ? resolveActorClip(project, action) : resolveActorMotion(project, action.characterId, 'exit', action.actorMotion) };
+  if (action.kind === 'show' && resolved.rules && action.lifetime !== 'line' && !overrides?.exit && !action.actorTransitions?.exit && !effectiveCharacter(project, action.characterId)?.actorTransitions?.exit) {
+    resolved.rules.exit = { mode: 'none', duration: 0 };
+  }
+  if (resolved.motion || resolved.exit) previewMotions.set(action, resolved);
+  else previewMotions.delete(action);
+  return resolved;
 }
 export const previewActorMotions = (action: StageAction) => previewMotions.get(action);

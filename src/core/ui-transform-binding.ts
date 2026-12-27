@@ -1,6 +1,6 @@
 import type { Project, UiTransformInput } from './model';
 import { transformInputSchema, uiTransformInputOwner } from './ui-confirmation-schema';
-import { assertUnlocked, editTarget, templatePage } from './ui-component-templates';
+import { assertUnlocked, editTarget, templatePage } from './ui-object-authoring';
 import { creatorWorkflowProjectFormat, requireProjectFormat, uiConfirmationProjectFormat } from './project-format';
 import { uiLayoutProblem } from './ui-layout';
 import { readUiTransformInput, uiTransformInputProblem } from './ui-transform-input';

@@ -15,7 +15,7 @@ const checks: string[] = [];
 const errors: string[] = [];
 const measurements: Record<string, unknown> = {};
 await fs.mkdir(output, { recursive: true });
-const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/runtime/**', '**/release/**'] } } });
+const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**'] } } });
 await server.listen();
 const address = server.httpServer!.address();
 if (!address || typeof address === 'string') throw new Error('No browser test port');
@@ -50,7 +50,7 @@ async function editor(project: Project) {
       exportGame: async () => null,
       checkExport: async project => ({ platform: project.exportSettings?.platform ?? 'windows', ready: true, checks: [], diagnostics: [] }),
       assetUrl: assetPath => `/resources/example/${assetPath}`,
-      environment: async () => ({ sdkPath: null, appVersion: 'effects-test' }),
+      environment: async () => ({ appVersion: 'effects-test' }),
       onRuntimeEvent: () => () => undefined,
       onCloseRequested: snapshot => { window.__effectHarness.snapshot = snapshot; return () => { window.__effectHarness.snapshot = undefined; }; },
     };
@@ -152,7 +152,7 @@ try {
   assert.deepEqual((await snapshot(page)).effects.find(effect => effect.id === 'broken')!.actions, [{ kind: 'pause', seconds: 2 }]);
   checks.push('文本定义的无法识别动作保留原文并可修正，不会被静默丢弃。');
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ passed: true, checks, errors, measurements, note: 'Headless browser UI with an isolated bridge; no RenPy graphical test is launched.' }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ passed: true, checks, errors, measurements, note: '无头浏览器界面与隔离的编辑器接口验收。' }, null, 2));
   console.log(JSON.stringify({ passed: true, output, checks, measurements }, null, 2));
 } catch (error) {
   await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined);

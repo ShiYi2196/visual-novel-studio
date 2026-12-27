@@ -23,16 +23,17 @@ import { TemplateLibrary } from '../src/desktop/template-library';
 import { autosaveProject, containedPath, parseProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
 import { readPublishedProjectSource } from '../src/desktop/published-project-source';
 import { resourceAssetStorageVersion } from '../src/desktop/resource-asset-store';
-import { control, expectCandidate, graphOf, loadProjectFile, pageProject, sha256 } from './helpers/extension-packages';
+import { control, expectCandidate, graphOf, loadProjectFile, objectControls, objectPageProject, sha256 } from './helpers/extension-packages';
 
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jqkAAAAASUVORK5CYII=', 'base64');
 const fontBytes = Buffer.alloc(16);
 fontBytes.writeUInt32BE(0x00010000);
 
 function sourceProject(): Project {
-  const project = pageProject([
+  const project = objectPageProject([
     control('title_art', 'main', 'image', { assetId: 'frame' }),
-    control('start_button', 'main', 'button', { text: '开始', action: 'start' }),
+    control('start_button', 'main', 'button', { text: '开始' }),
+    control('title_logic', 'main', 'panel', { objectRoot: true, controller: { version: 1, routes: [{ kind: 'action', targetId: 'start_button', action: 'start' }] } }),
     control('body', 'say', 'text', { binding: 'dialogue' }),
     control('choices', 'choice', 'choiceList'),
   ]);
@@ -103,7 +104,7 @@ const publishedCaption = '正式发布标题';
 async function writePageAssetSource(directory: string) {
   const project = sourceProject();
   project.resourceSettings!.syncFolders = false;
-  project.ui.components.push(control('shipping_caption', 'main', 'text', { text: publishedCaption }));
+  project.ui.components.push(...objectControls(control('shipping_caption', 'main', 'text', { text: publishedCaption })));
   const source = await writeSource(directory, project), saved = await saveProject(source.file, project);
   const index = await fs.readFile(source.file), manifest = JSON.parse(index.toString('utf8'));
   assert.equal(manifest.pageBlueprintStorageVersion, resourceAssetStorageVersion);
@@ -182,7 +183,7 @@ test('没有可用来源、缺少演出、主题不完整或已有输出时都�
 test('两包和兼容工程作为交付物一起完成，能从现有扩展库导入并分别添加', async context => {
   const directory = await workspace(context), source = await writeSource(directory, withCompatibility(sourceProject())), output = path.join(directory, 'output');
   const result = await createAihongExtensions({ source: source.root, output, compatibility: true, version: '1.2.0' });
-  assert.equal(result.directory, output);
+  assert.equal(result.directory, await fs.realpath(output));
   assert.deepEqual(result.packages.map(item => path.basename(item.directory)), ['local.aihong-interface-1.2.0', 'local.aihong-performance-1.2.0']);
   assert.deepEqual((await fs.readdir(output)).sort(), ['compatibility', 'local.aihong-interface-1.2.0', 'local.aihong-performance-1.2.0']);
   assert.ok(result.compatibilityDirectory);
@@ -257,7 +258,7 @@ test('第二个包缺失素材时，第一个完整包也不在输出位置留�
 });
 
 test('发布第二个目录失败时回收本次输出，已有其他目录保持原样', async context => {
-  const directory = await workspace(context), source = await writeSource(directory), output = path.join(directory, 'output'), originalRename = fs.rename;
+  const directory = await workspace(context), source = await writeSource(directory), output = path.join(await fs.realpath(directory), 'output'), originalRename = fs.rename;
   await fs.mkdir(path.join(directory, 'unrelated')); await fs.writeFile(path.join(directory, 'unrelated', 'keep.txt'), '留存');
   context.mock.method(fs, 'rename', async (from: Parameters<typeof fs.rename>[0], to: Parameters<typeof fs.rename>[1]) => {
     if (path.dirname(String(to)) === output && path.basename(String(to)).startsWith('local.aihong-performance-')) throw new Error('模拟第二个输出目录发布失败');

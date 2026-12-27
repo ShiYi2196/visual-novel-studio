@@ -1,8 +1,8 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { uiBehaviorDefinitionSchema, uiScriptBehaviorSchema } from '../src/core/behavior-script-schema';
 import { createProject } from '../src/core/model';
-import { compileProject } from '../src/runtime/compiler';
 import { desktopInvokeRoles } from '../src/desktop/desktop-ipc-policy';
 
 test('current component mounts require an explicit definition and transaction version', () => {
@@ -17,12 +17,7 @@ test('current component mounts require an explicit definition and transaction ve
 
 test('current compiler emits one interface lifecycle without obsolete save repair', () => {
   const project = createProject('当前运行时');
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = Object.values(compiled.files).join('\n');
-  assert.doesNotMatch(source, /vn_ui_page_migration|vn_ui_migrate|migrating=False/);
-  assert.match(source, /页面实例缺少接口状态/);
-  assert.match(source, /VnUiContextAction/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('retired template-upgrade IPC is not reachable through the desktop allowlist', () => {

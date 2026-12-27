@@ -8,7 +8,7 @@ export interface StorySearchEntry {
   lineId?: string;
   label: string;
   context: string;
-  kind: '小章节' | '段落' | '对白' | '选择' | '演出文字';
+  kind: '小章节' | '段落' | '对白' | '选择' | '演出文字' | '探索出口';
   searchText: string;
 }
 
@@ -44,6 +44,8 @@ export function storySearchIndex(project: Project): StorySearchEntry[] {
       }
       if (node.kind === 'choice') add({ ...location, key: `choice:${node.id}`,
         label: [node.prompt, ...node.choices.map(choice => choice.text)].filter(Boolean).join(' / '), kind: '选择' }, heading);
+      if (node.kind === 'exploration' && node.exits.length) add({ ...location, key: 'exploration:' + node.id,
+        label: node.exits.map(exit => exit.name).join(' / '), kind: '探索出口' }, heading);
     }
   }
   return entries;

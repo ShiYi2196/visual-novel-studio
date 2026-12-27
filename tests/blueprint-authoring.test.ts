@@ -9,7 +9,6 @@ import { editTextDocument, textDocument } from '../src/core/text-document';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { linePlaybackAudio, linePlaybackPlan, linePreviewSnapshot } from '../src/core/line-preview';
 import { textAssistance } from '../src/core/text-completion';
-import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';
 
 function fixture(): Project {
@@ -35,9 +34,7 @@ test('stored chapter actions retain parameterized graph execution during migrati
   const snapshot = linePreviewSnapshot(project, { nodeId: passage.id, lineId: passage.lines[0].id });
   assert.equal(linePlaybackPlan(snapshot.before, snapshot.actions).dialogueAt, 1200);
   assert.equal(snapshot.after.musicId, undefined); assert.ok(linePlaybackAudio(snapshot.before, linePlaybackPlan(snapshot.before, snapshot.actions)).some(event => event.channel === 'sound' && event.id === 'music')); assert.equal(snapshot.after.backgroundId, undefined);
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /call screen vn_chapter_title\(title=vn_bp_in_/);
-  assert.match(compiled.files['game/story.rpy'], new RegExp(`vn_bp_in_${graph.id}_${duration.id}=1.2`));
+ assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('chapter blueprint encapsulation accepts named and quoted resources and rejects retired directives', () => {
@@ -75,9 +72,7 @@ test('silent performance containers keep line identity and never emit a blank sa
   const source = projectToText(parsed.project), reloaded = applyTextScript(parsed.project, source);
   assert.deepEqual(reloaded.issues, []);
   assert.deepEqual(reloaded.project.nodes, parsed.project.nodes);
-  const result = compileProject(reloaded.project);
-  assert.deepEqual(result.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.doesNotMatch(result.files['game/story.rpy'], new RegExp(`id vn_say_\\w+_${silent.id}`));
+  assert.deepEqual(validateProject(reloaded.project).filter(issue => issue.severity === 'error'), []);
   assert.doesNotMatch(textDocument(source).text, /旁白：\s*\n/);
 });
 
@@ -91,8 +86,7 @@ test('auto speaker follows each line, honors role default, preserves overrides a
   const second = linePreviewSnapshot(project, { nodeId: node.id, lineId: 'second' }); assert.equal(second.after.actors.get('sulianyan')?.expressionId, 'normal'); assert.equal(second.after.actors.get('sulianyan')?.y, 1.4);
   assert.deepEqual(linePreviewSnapshot(project, { nodeId: node.id, lineId: 'third' }).actions, []);
   assert.equal(addPerformanceToLines(project, { kind: 'blueprint', blueprintId: graph.id }, new Set(['narration']), true), 1);
-  const result = compileProject(project); assert.deepEqual(result.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(result.files['game/story.rpy'], /vn_current_speaker = "sulianyan"/); assert.match(result.files['game/story.rpy'], /if vn_bp_show_speaker\(/);
+ assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('blueprint completion offers named inputs and the current speaker expressions by initials', () => {
@@ -109,7 +103,7 @@ test('a handwritten authored call roundtrips without mutating its source', () =>
   assert.deepEqual(parsed.issues, []);
   assert.equal(JSON.stringify(source), original);
   assert.equal(parsed.project.blueprints.filter(graph => graph.id === 'fixture_show_character').length, 1);
-  assert.deepEqual(compileProject(parsed.project).diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(parsed.project).filter(issue => issue.severity === 'error'), []);
   const again = applyTextScript(parsed.project, projectToText(parsed.project));
   assert.deepEqual(again.issues, []);
   assert.equal(again.project.blueprints.filter(graph => graph.id === 'fixture_show_character').length, 1);

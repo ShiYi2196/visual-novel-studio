@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createProject, type Project } from '../src/core/model';
 import { applyTextScript } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { saveProject } from '../src/desktop/project-store';
 import { enterFixtureProject, launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
@@ -62,7 +62,7 @@ const save = async () => {
   assert.equal(saved.scenes.find(scene => scene.id === 'scene_first')?.chapterId, 'chapter_first');
   assert.deepEqual(saved.nodes.map(node => node.id), initial.project.nodes.map(node => node.id));
   assert.deepEqual(saved.nodes.find(node => node.id === 'passage'), initial.project.nodes.find(node => node.id === 'passage'));
-  assert.deepEqual(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
   return saved;
 };
 try {

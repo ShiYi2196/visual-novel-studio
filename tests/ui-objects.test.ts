@@ -3,8 +3,8 @@ import test from 'node:test';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 import { createProject, effectiveUiComponents, projectSchema, type Project, type UiComponent } from '../src/core/model';
 import { extraPreferenceSlot, preferenceSliderSlot, replacesPreferenceSlider } from '../src/core/preferences';
-import { assertUnlocked, templatePage } from '../src/core/ui-component-templates';
-import { resolveUiHierarchy, uiPaintOrder } from '../src/core/ui-hierarchy';
+import { assertUnlocked, templatePage } from '../src/core/ui-object-authoring';
+import { uiPaintOrder } from '../src/core/ui-hierarchy';
 import { removeUiObject } from '../src/core/ui-hierarchy-edit';
 import { uiObjectComponentCount } from '../src/core/ui-object-projection';
 import { addUiObjectComponent, insertUiObject, moveUiObjectComponent, removeUiObjectComponent, uiObjectComponentOptions, uiObjectMembers, uiObjectRemovalProblem, uiObjectRoot, uiObjectsRemovalProblem } from '../src/core/ui-objects';
@@ -29,17 +29,13 @@ test('object component totals include installed page controllers and scripts but
   assert.equal(uiObjectComponentCount(owner, 2), 4);
 });
 
-test('object authoring opts into format 13 without migrating existing legacy controls', () => {
-  const project = createProject(), legacy = panel('legacy_panel', { text: '旧面板' });
-  project.ui.components.push(legacy);
-  const old = reopen(project);
-  assert.equal(old.schemaVersion, 1);
-  assert.equal(uiObjectRoot(old.ui.components, legacy.id), undefined);
-  assert.deepEqual(old.ui.components[0], legacy);
-
+test('object authoring requires format 13 and assigns the member its own identity and shared layout', () => {
+  const project = createProject();
+  assert.equal(project.schemaVersion, 1);
   const root = insertUiObject(project, main, undefined, { name: '组合', x: .2, width: .4 });
-  const text = addUiObjectComponent(project, main, root.id, 'text', { id: legacy.id, page: 'musicRoom', kind: 'button', text: '标题', x: .76, parentId: 'elsewhere', layout: { version: 1, scaleX: 2 } });
-  assert.notEqual(text.id, legacy.id);
+  assert.equal(project.schemaVersion, 13);
+  const text = addUiObjectComponent(project, main, root.id, 'text', { id: root.id, page: 'musicRoom', kind: 'button', text: '标题', x: .76, parentId: 'elsewhere', layout: { version: 1, scaleX: 2 } });
+  assert.notEqual(text.id, root.id);
   assert.deepEqual([text.page, text.kind, text.objectId], ['main', 'text', root.id]);
   assert.deepEqual([text.x, text.y, text.width, text.height], [0, 0, 1, 1]);
   assert.equal(text.layout, undefined);

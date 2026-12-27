@@ -7,7 +7,6 @@ import { uiPage, uiPages } from '../../src/core/ui-pages';
 import { uiPageParameterTypes } from '../../src/core/ui-page-interface';
 import { requireProjectFormat, sceneInteractionProjectFormat } from '../../src/core/project-format';
 
-/** Author data shared by interpreter, editor, and real Ren'Py acceptance. */
 export function createUiPageInterfaceFixture({ allMenus = false }: { allMenus?: boolean } = {}) {
   const project = createProject('统一页面接口与生命周期验收'); project.id = 'page_interface_acceptance';
   const counters = ['created_count', 'shown_count', 'focus_count', 'blur_count', 'request_count', 'closed_count', 'resumed_count', 'already_count', 'input_seen', 'closed_input', 'closed_number', 'result_number', 'request_delay'];

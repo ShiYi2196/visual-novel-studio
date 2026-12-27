@@ -6,7 +6,6 @@ import { importAsset, saveProject, PROJECT_FILENAME } from '../src/desktop/proje
 import { endingPerformanceNodes } from '../src/core/ending-performance';
 
 const studio = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sdk = path.resolve(studio, '..');
 const aihong = process.env.VNS_AIHONG_ASSETS ?? 'E:/Project/Model/SLY/T/Assets';
 const destination = path.join(studio, 'resources', 'example');
 await fs.mkdir(destination, { recursive: true });
@@ -79,5 +78,4 @@ const project: Project = {
 };
 await saveProject(path.join(destination, PROJECT_FILENAME), project);
 await fs.copyFile(path.join(studio, 'resources', 'SAMPLE-CREDITS.md'), path.join(destination, 'CREDITS.md'));
-await fs.copyFile(path.join(sdk, 'LICENSE.txt'), path.join(destination, 'LICENSE-RenPy.txt'));
 console.log(`Sample created: ${destination}`);

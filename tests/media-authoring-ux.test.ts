@@ -7,7 +7,6 @@ import { actionText, applyTextScript, projectToText, textCommandAction } from '.
 import { textAssistance } from '../src/core/text-completion';
 import { linePreviewSnapshot, linePlaybackPlan, sampleLinePlayback } from '../src/core/line-preview';
 import { moveStageVisual, stageEditedProject, stageVisualObjects } from '../src/core/stage-edit';
-import { compileProject } from '../src/runtime/compiler';
 
 const fixture = () => {
   const project = createProject();
@@ -49,7 +48,6 @@ test('image defaults to this line and can explicitly persist or time out', () =>
     assert.ok(sample.state.visuals.has('image'));
     const next = linePreviewSnapshot(project, { nodeId: node.id, lineId: 'second' });
     assert.equal(next.before.visuals.has('image'), lifetime !== 'line');
-    assert.match(compileProject(project).files['game/story.rpy'], /vn_finish_line_visuals\(\)/);
   }
   assert.equal(createMediaVisual('image', 'picture').lifetime, 'line');
 });

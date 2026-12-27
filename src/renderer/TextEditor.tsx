@@ -69,7 +69,7 @@ import { parameterSuits } from "../core/game-data";
 import { parameterAssetFromText, parameterAssetText } from "../core/parameter-sets";
 import { diagnosticSourceLine, diagnosticVisibleTextLine, uniqueDiagnostics } from '../core/diagnostic-location';
 import { nodeNames } from "./editor";
-import { TextPreview, type TextPreviewSelection } from "./StoryPreview";
+import { TextPreview, type TextPreviewProps, type TextPreviewSelection } from "./StoryPreview";
 import { categoryAssets } from '../core/asset-library';
 import { UiAssetSelect } from './AssetPicker';
 import { applyTextDocumentEdit, patchTextDocument, sourceTextOffset, sourceTextSelection, textDocument, textDocumentContainsLine, textEdit, textFoldAt, visibleLineNumberAt, visibleLineRange, visibleTextLine, visibleTextOffset, type TextDocument, type TextEdit, type TextSourceRange } from '../core/text-document';
@@ -88,7 +88,7 @@ import { StoryAssetDropDialog } from './StoryAssetDropDialog';
 import { storyAssetLine, storyAssetOptions, storyAssetTextRows, writeStoryAssetDrop, type StoryAssetOption, type StoryAssetUse } from '../core/story-asset-drop';
 import type { PreviewSelection } from '../core/line-preview';
 import { foldTextDocument, textSourceLineIsCollapsed, visibleTextSections } from '../core/text-folding';
-import { commandGroup, completionScore, storyTargetItems, textAssistance, type TextCompletion } from '../core/text-completion';
+import { commandGroup, completionScore, presetCommandItems, storyTargetItems, textAssistance, type TextCompletion } from '../core/text-completion';
 import { beginTextParameterDraft, confirmTextParameterDraft, type TextParameterDraft } from '../core/text-parameter-draft';
 import type { TextParameterBundle } from '../core/text-parameter-bundles';
 import { TextAssistance } from './TextAssistance';
@@ -106,8 +106,10 @@ import { BlueprintRenameDialog } from './BlueprintNaming';
 import { NodePicker } from './NodePicker';
 import { MediaCommandPicker } from './MediaCommandPicker';
 import { commandPerformanceBlueprints } from '../core/builtin-performances';
+import { authoringChoices } from './ExtensionAuthoringChoices';
+import { useExtensionCapabilities } from './useExtensionCapabilities';
 import { moveMenuGeometry, moveMenuIndex } from './menu-navigation';
-import { actorActionSummary } from '../core/actor-action-summary';
+import { actorActionSummary, actorMotionSummary } from '../core/actor-action-summary';
 import { storyBlockEnter, storyControlSnippet } from '../core/text-control-authoring';
 import { TextEditRequests } from './text-edit-requests';
 
@@ -152,6 +154,7 @@ export interface TextEditorProps {
   moduleEditor?: ReactNode;
   moduleToolbar?: ReactNode;
   moduleSelection?: TextPreviewSelection;
+  moduleStage?: TextPreviewProps['moduleStage'];
   previewSuspended?: boolean;
 }
 
@@ -183,6 +186,8 @@ type CommandKey =
   | "set"
   | "choice"
   | "option"
+  | "exploration"
+  | "explorationExit"
   | "end"
   | "nodeInstance"
   | "interactionInstance"
@@ -211,8 +216,8 @@ const COMMANDS: CommandDefinition[] = [
   { key: 'musicVolume', label: '音乐音量', description: '立即或渐变调整指定背景音乐轨的音量', icon: Volume2, needsPicker: true },
   { key: "show", label: "显示角色", description: "角色留空跟随当前台词，也可指定角色与表情", icon: UserRound, needsPicker: true },
   { key: "hide", label: "隐藏角色", description: "让角色离开舞台", icon: UserRound, needsPicker: true },
-  { key: "hideInterface", label: "隐藏界面", description: "手动隐藏对话框及快捷按钮", icon: Square, argumentless: true },
-  { key: "showInterface", label: "显示界面", description: "恢复对话框及快捷按钮", icon: Play, argumentless: true },
+  { key: "hideInterface", label: "隐藏界面", description: "跨句隐藏对白、快捷按钮和常驻信息，保留选项", icon: Square, argumentless: true },
+  { key: "showInterface", label: "显示界面", description: "恢复对白、快捷按钮和常驻信息", icon: Play, argumentless: true },
   { key: "startDialogue", label: "开始台词演出", description: "从此处开始本句文字和配音，后续演出继续", icon: Play, argumentless: true },
   { key: "effect", label: "效果", description: "调用可复用演出效果实例", icon: Sparkles, needsPicker: true },
   { key: "blueprint", label: "蓝图", description: "选择并调用工程里的自定义演出", icon: Workflow, needsPicker: true },
@@ -222,13 +227,15 @@ const COMMANDS: CommandDefinition[] = [
   { key: "set", label: "设置", description: "修改好感度等状态变量", icon: Settings2, needsPicker: true },
   { key: "choice", label: "选择", description: "显示问题，再用选项填写回答和去向", icon: ListChecks },
   { key: "option", label: "选项", description: "添加一个选项并连接目标段落", icon: ListChecks, needsPicker: true },
+  { key: "exploration", label: "自由探索", description: "在当前小章节自由移动，进入出口触发区后继续剧情", icon: Play, argumentless: true },
+  { key: "explorationExit", label: "探索出口", description: "在自由探索后填写触发区、目标和出口名称", icon: ArrowRight },
   { key: "call", label: "剧本调用", description: "执行选中的剧情范围，完成后自动返回", icon: Workflow, needsPicker: true },
   { key: "return", label: "剧本调用返回", description: "提前结束被调用的剧情，回到调用处", icon: Undo2, argumentless: true },
   { key: "condition", label: "条件", description: "插入满足与不满足的指令或台词块", icon: Workflow },
   { key: "switch", label: "分支", description: "Switch：按参数值执行一项，未匹配执行其他情况", icon: Workflow },
   { key: "end", label: "返回标题界面", description: "结束剧情并返回标题界面", icon: Check, argumentless: true },
   { key: "start", label: "开始", description: "创建连接下一段的流程起点；新游戏从哪里开始在「故事入口」设置，普通顺序剧情可省略此指令", icon: Play, argumentless: true },
-  { key: "nodeInstance", label: "复用节点", description: "复制已有剧情、互动或小游戏及其设置", icon: Sparkles, needsPicker: true },
+  { key: "nodeInstance", label: "复用节点", description: "复制已有剧情、自由探索、互动或小游戏及其设置", icon: Sparkles, needsPicker: true },
 ];
 
 interface PaletteRange {
@@ -259,6 +266,7 @@ function displayAction(action: StageAction, project: Project, speakerId?: string
     case "sound":
       return `音效：${displayAsset(project, (action as { assetId: string }).assetId)}`;
     case "show": return `显示：${actorActionSummary(project, action, speakerId)}`;
+    case 'playActorMotion': return `动画：${actorMotionSummary(project, action)}`;
     case "hide":
       return `隐藏：${project.characters.find((item) => item.id === (action as { characterId: string }).characterId)?.name ?? "角色"}`;
     case "pause":
@@ -433,7 +441,7 @@ function CommandPicker({ project, state, onInsert, onCancel, assetUrl }: { proje
     { id: "builtin_camera_reset", name: "镜头复位" },
     ...project.effects,
   ];
-  const instanceKinds = state.command === "interactionInstance" ? ["interaction"] : state.command === "minigameInstance" ? ["minigame"] : ["passage", "condition", "choice", "interaction", "minigame", "set", "call", "jump"];
+  const instanceKinds = state.command === "interactionInstance" ? ["interaction"] : state.command === "minigameInstance" ? ["minigame"] : ["passage", "condition", "choice", "exploration", "interaction", "minigame", "set", "call", "jump"];
   const instances = project.nodes.filter((node) => instanceKinds.includes(node.kind));
   const instance = instances.find((node) => node.id === targetId) ?? instances[0];
   const selectedVariable = variables.find((item) => item.id === variableId);
@@ -554,7 +562,7 @@ function commandLineAt(source: string, offset: number) {
   if (/^\s*[@／/]/.test(source.slice(start, newline < 0 ? source.length : newline))) return source.slice(0, start).split('\n').length;
 }
 
-export function TextEditor({ project, source: storedSource, parsedResult, readTextScript: sharedReader, defaultChapterId, onChange: changeSource, onStageCommit, onUndo: undo, onRedo: redo, canUndo, canRedo, onImport, onExport, onApply, preview, previewBusy, errors = noDiagnostics, checkedDiagnostics = noDiagnostics, onLocateDiagnostic, onOpenEntrySettings, onAuthoringEdit: applyAuthoringEdit, onOpenBlueprint, onOpenPerformance, onNotice, assetUrl, focusSourceLine, modeControls, onSelectionChange, moduleEditor, moduleToolbar, moduleSelection, previewSuspended }: TextEditorProps) {
+export function TextEditor({ project, source: storedSource, parsedResult, readTextScript: sharedReader, defaultChapterId, onChange: changeSource, onStageCommit, onUndo: undo, onRedo: redo, canUndo, canRedo, onImport, onExport, onApply, preview, previewBusy, errors = noDiagnostics, checkedDiagnostics = noDiagnostics, onLocateDiagnostic, onOpenEntrySettings, onAuthoringEdit: applyAuthoringEdit, onOpenBlueprint, onOpenPerformance, onNotice, assetUrl, focusSourceLine, modeControls, onSelectionChange, moduleEditor, moduleToolbar, moduleSelection, moduleStage, previewSuspended }: TextEditorProps) {
   const split=useStorySplit();
   const [softWrap,setSoftWrap]=useState(()=>{try{return localStorage.getItem('vns:text-soft-wrap')==='true';}catch{return false;}});
   const [localReader] = useState(createTextScriptReader);
@@ -626,7 +634,9 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     }
     return counts;
   }, [chapters, parsed.sourceMap]);
-  const performanceGraphs = useMemo(() => isModule ? [] : availablePerformanceBlueprints(parsed.project), [isModule, parsed.project]);
+  const commandProject = useMemo(() => authoringChoices(parsed.project), [parsed.project]);
+  const capabilities = useExtensionCapabilities(project);
+  const performanceGraphs = useMemo(() => isModule ? [] : availablePerformanceBlueprints(commandProject), [isModule, commandProject]);
   const pickerProject = useMemo(() => isModule ? project : withProjectGraphs({ ...parsed.project }, performanceGraphs.filter(graph => graph.kind !== 'ui')), [isModule, parsed.project, project, performanceGraphs]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; start: number; end: number }>();
   const contextMenuRef = useViewportMenu(contextMenu);
@@ -676,10 +686,11 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   const referenceStart = referenceOffset > 0 ? storedSource.lastIndexOf('\n', referenceOffset - 1) + 1 : 0;
   const referenceEnd = storedSource.indexOf('\n', referenceOffset);
   const referenceLine = storedSource.slice(referenceStart, referenceEnd < 0 ? undefined : referenceEnd);
+  const commandContext = useMemo(() => ({ source: storedSource, start: referenceStart, end: referenceStart + referenceLine.length, menu: capabilities }), [storedSource, referenceStart, referenceLine, capabilities]);
   const baseAssistance = useMemo(() => {
     if (isModule || !(inputFocused || resourceBrowsing) || !selectionCollapsed || composing || !assistanceEnabled || paletteOpen || dismissedAssistance === assistanceKey) return;
-    return textAssistance(parsed.project, source, cursorOffset ?? 0, explicitAssistance, referenceLine);
-  }, [isModule, inputFocused, resourceBrowsing, selectionCollapsed, composing, assistanceEnabled, paletteOpen, dismissedAssistance, assistanceKey, parsed.project, source, cursorOffset, explicitAssistance, referenceLine]);
+    return textAssistance(commandProject, source, cursorOffset ?? 0, explicitAssistance, referenceLine, commandContext);
+  }, [isModule, inputFocused, resourceBrowsing, selectionCollapsed, composing, assistanceEnabled, paletteOpen, dismissedAssistance, assistanceKey, commandProject, source, cursorOffset, explicitAssistance, referenceLine, commandContext]);
   const pendingParameter = baseAssistance && parameterDraft?.key === assistanceKey ? parameterDraft : undefined;
   const pendingBundle = baseAssistance && parameterBundle?.key === assistanceKey ? parameterBundle.editor : undefined;
   const assistance = pendingParameter ? { ...pendingParameter.draft.assistance, parameterEdits: baseAssistance?.parameterEdits, parameterChoices: baseAssistance?.parameterChoices, parameterValues: baseAssistance?.parameterValues, parameterBundles: baseAssistance?.parameterBundles, placement: baseAssistance?.placement } : baseAssistance;
@@ -936,6 +947,12 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
   }, [isModule, selectionCollapsed, selectionEnd, cursorOffset, cursorLine, document, previewSourceMap]);
   useEffect(() => { if (!isModule && cursorSelection) onSelectionChange?.(cursorSelection); }, [cursorSelection, onSelectionChange, isModule]);
   useEffect(() => { setPreviewSelection(undefined); }, [cursorOffset, isModule, moduleSelection?.nodeId, moduleSelection?.lineId]);
+  useEffect(() => {
+    if (isModule && moduleStage?.revealInteraction) {
+      setPreviewSelection(undefined);
+      setPreviewMode('stage');
+    }
+  }, [isModule, moduleStage?.revealInteraction]);
   useEffect(() => { setContextMenu(undefined); setPaletteOpen(false); setPicker(undefined); setPaletteRange(undefined); setFindOpen(false); }, [isModule]);
 
   const matches = useMemo(() => {
@@ -1049,10 +1066,17 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     const visibleLines = source.split('\n');
     const start = visibleLines.slice(0, first - 1).reduce((sum, line) => sum + line.length + 1, 0);
     const end = visibleLines.slice(0, last).reduce((sum, line) => sum + line.length + 1, 0) - 1;
-    const rawLines = storedSource.split('\n');
-    const selected = document.projection.flatMap((line, index) => !line.hidden && visibleTextLine(document, index + 1) >= first && visibleTextLine(document, index + 1) <= last ? [rawLines[index]] : []).join('\n');
+    const selectedSourceLines = new Set(document.projection.flatMap((line, index) => {
+      const visible = visibleTextLine(document, index + 1);
+      return !line.hidden && visible >= first && visible <= last ? [index + 1] : [];
+    }));
     setContextMenu(undefined);
-    try { setEncapsulation({ start, end, actions: performanceFromText(parsed.project, selected), standalone: /^\s*[@／/]\s*(独立演出)(?:[:：]|\s*$)/m.test(selected) }); setAuthoringMessage(''); }
+    try {
+      const actions = performanceFromText(parsed.project, storedSource, selectedSourceLines);
+      const standalone = /^\s*[@／/]\s*独立演出(?:[:：]|\s*$)/m.test(source.slice(start, end));
+      setEncapsulation({ start, end, actions, standalone });
+      setAuthoringMessage('');
+    }
     catch (error) { setAuthoringMessage(error instanceof Error ? error.message : String(error)); }
   };
   const openQuickPerformance = (initialScope?: string) => {
@@ -1122,7 +1146,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
     if (/^parameter:|^name:/.test(item.id) && baseAssistance) {
       setParameterBundle(undefined);
       const original = pendingParameter ? baseAssistance.parameterEdits?.find(candidate => candidate.id === item.id) : item;
-      const draft = original && beginTextParameterDraft(parsed.project, source, cursorOffset ?? 0, baseAssistance, original, referenceLine);
+      const draft = original && beginTextParameterDraft(commandProject, source, cursorOffset ?? 0, baseAssistance, original, referenceLine, commandContext);
       if (draft) {
         setParameterDraft({ key: assistanceKey, draft, query: '' }); setCompletionIndex(0);
         const editor = draft.assistance.parameterBundles?.find(bundle => bundle.fields.some(field => field.parameter.name === item.label));
@@ -1358,7 +1382,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
                 synchronizeSelection(input);
                 if (event.ctrlKey || event.metaKey) {
                   const clicked = input.value.split('\n')[visibleLineNumberAt(document, input.selectionStart) - 1];
-                  if (!/^\s*[@／/]\s*(?:剧本跳转|剧本调用|跳转|调用|jump|call)(?:\s*[:：]|\s+)/i.test(clicked)) openBlueprintAt(input.selectionStart);
+                  if (!/^\s*[@／/]\s*(?:剧本跳转|剧本调用|跳转|调用|jump|call|探索出口)(?:\s*[:：]|\s+)/i.test(clicked)) openBlueprintAt(input.selectionStart);
                   return;
                 }
                 const line = visibleLineNumberAt(document, input.selectionStart);
@@ -1388,9 +1412,14 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
                   const snippet = storyControlSnippet(item.key === 'condition' ? '条件' : '分支', indentation);
                   insertText(snippet.insertText, snippet.caretOffset);
                 } else if (item.needsPicker) setPicker({ command: item.key, range: paletteRange ?? { start: source.length, end: source.length } });
+                else if (item.key === 'explorationExit') insertText('@探索出口：', '@探索出口：'.length);
                 else insertText(`@${item.label}${item.argumentless ? '' : '：'}\n`);
               } })),
-              ...commandPerformanceBlueprints(parsed.project).map(graph => ({ id: graph.id, name: blueprintCallName(graph), hint: `${graph.exposedInputs.length} 个输入`, category: blueprintGroup(project, graph.id) || (projectGraphs(project).some(item => item.id === graph.id) ? '未分组蓝图' : '内置演出'), choose: () => graph.exposedInputs.length ? setPicker({ command: 'blueprint', blueprintId: graph.id, range: paletteRange ?? { start: source.length, end: source.length } }) : insertText(actionText(pickerProject, { kind: 'blueprint', blueprintId: graph.id }) + '\n') })),
+              ...presetCommandItems(parsed.project, paletteRange ? { ...commandContext, ...sourceTextSelection(document, paletteRange) } : commandContext).map(item => ({
+                id: item.id, name: item.label, hint: item.detail, category: commandGroup(item.label),
+                choose: () => insertText(item.insertText, item.insertText.length),
+              })),
+              ...commandPerformanceBlueprints(commandProject).filter(graph => capabilities.canAddNode(graph.id)).map(graph => ({ id: graph.id, name: blueprintCallName(graph), hint: `${graph.exposedInputs.length} 个输入`, category: blueprintGroup(project, graph.id) || (projectGraphs(project).some(item => item.id === graph.id) ? '未分组蓝图' : '内置演出'), choose: () => graph.exposedInputs.length ? setPicker({ command: 'blueprint', blueprintId: graph.id, range: paletteRange ?? { start: source.length, end: source.length } }) : insertText(actionText(pickerProject, { kind: 'blueprint', blueprintId: graph.id }) + '\n') })),
             ].sort((a, b) => Number(b.category === '基础') - Number(a.category === '基础'))} />}
             {paletteOpen && picker && <div ref={commandParameters} className="story-command-parameters" onKeyDown={event => {
               if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 || event.key !== 'Escape') return;
@@ -1407,7 +1436,7 @@ export function TextEditor({ project, source: storedSource, parsedResult, readTe
         <section className="text-preview-panel">
           <TextPreview allowSuspend onNotice={onNotice} performanceContent={!isModule && onStageCommit ? (active, select, following, liveProject, liveCommit) => hasTextErrors ? <section className="passage-performances"><h3>演出设置</h3><p role="status" className="muted">文本中有未完成或无效的指令。修正后即可编辑当前台词的演出设置。</p></section> : <PassagePerformances selectedLineIds={following && active.nodeId === cursorSelection?.nodeId ? selectedDialogueIds : undefined} key={active.nodeId} project={liveProject} nodeId={active.nodeId} lineId={active.lineId} commit={liveCommit ?? commitStage} assetUrl={assetUrl ?? (id => project.assets.find(asset => asset.id === id)?.path)} select={select} openBlueprint={onOpenBlueprint} openPerformance={onOpenPerformance} /> : undefined} commit={onStageCommit ? commitStage : undefined} editDisabled={hasTextErrors ? '文本中有未完成或无效的指令，修正后可编辑舞台。' : undefined} nodeSelection={isModule ? moduleSelection?.nodeId : cursorSelection?.nodeId} suspended={previewSuspended} project={parsed.project} source={source} sourceMap={previewSourceMap} cursorOffset={isModule ? undefined : cursorOffset} selection={previewSelection ?? moduleSelection} assetUrl={assetUrl ?? ((id) => project.assets.find((asset) => asset.id === id)?.path)} headerActions={<div className="segmented text-preview-modes" role="group" aria-label="预览内容"><button type="button" aria-pressed={previewMode === 'stage'} className={previewMode === 'stage' ? 'active' : ''} onClick={() => setPreviewMode('stage')}>画面</button><button type="button" aria-pressed={previewMode === 'structure'} className={previewMode === 'structure' ? 'active' : ''} onClick={() => setPreviewMode('structure')}>结构</button></div>} alternateContent={previewMode === 'structure' ? <div className="text-preview-scroll">
             <TextStructure key={range?.key ?? 'all'} rows={rows} onSelect={row => { if (row.nodeId && row.lineId) { setPreviewSelection({ nodeId: row.nodeId, lineId: row.lineId }); setPreviewMode('stage'); } }} />
-          </div> : undefined} />
+          </div> : undefined} moduleStage={isModule && !previewSelection ? moduleStage : undefined} />
         </section>
       </div>
       {assetDrop && assetDrop.session === storyAssetSession && <StoryAssetDropDialog name={assetDrop.name} target={assetDrop.label} options={assetDrop.options} onCancel={() => setAssetDrop(undefined)} onApply={confirmAssetDrop} />}

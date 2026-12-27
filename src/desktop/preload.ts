@@ -165,11 +165,6 @@ const bridge: StudioBridge = {
   extensionCatalog: () => ipcRenderer.invoke('studio:extensions-list'),
   officialBaseSource: () => ipcRenderer.invoke('studio:official-base-source'),
   revealOfficialBase: () => ipcRenderer.invoke('studio:official-base-directory'),
-  runtimeExtensionCatalog: () => ipcRenderer.invoke('studio:runtime-extensions-list'),
-  addRuntimeExtensionSource: () => ipcRenderer.invoke('studio:runtime-extensions-add-source'),
-  createRuntimeExtension: () => ipcRenderer.invoke('studio:runtime-extensions-create'),
-  publishRuntimeExtension: () => ipcRenderer.invoke('studio:runtime-extensions-publish'),
-  setRuntimeExtensionTrust: (manifest, trusted) => ipcRenderer.invoke('studio:runtime-extensions-trust', manifest, trusted),
   listEditorPlugins: () => ipcRenderer.invoke('studio:editor-plugins-list'),
   addEditorPluginSource: () => ipcRenderer.invoke('studio:editor-plugins-import'),
   createEditorPlugin: () => ipcRenderer.invoke('studio:editor-plugins-create'),
@@ -226,23 +221,17 @@ const bridge: StudioBridge = {
   exportText: (project, mode) => ipcRenderer.invoke('studio:export-text', project, mode),
   preview: (project, options) => ipcRenderer.invoke('studio:preview', project, options),
   controlPreview: command => ipcRenderer.invoke('studio:preview-control', command),
+  controlPreviewReading: request => ipcRenderer.invoke('studio:preview-reading', request),
   controlBlueprintDebug: request => ipcRenderer.invoke('studio:blueprint-debug-control', request),
   setPreviewViewport: viewport => ipcRenderer.invoke('studio:preview-viewport', viewport),
-  exportGame: project => ipcRenderer.invoke('studio:export', project),
+  exportGame: (project, signingId) => ipcRenderer.invoke('studio:export', project, signingId),
+  androidSigning: (project, request) => ipcRenderer.invoke('studio:android-signing', request, project),
+  releaseAndroidSigning: id => ipcRenderer.invoke('studio:android-signing', { action: 'release', id }),
   chooseExportDirectory: current => ipcRenderer.invoke('studio:export-directory', current),
+  androidTools: action => ipcRenderer.invoke('studio:android-tools', action),
   openExportDirectory: directory => ipcRenderer.invoke('studio:open-export-directory', directory),
-  checkExport: project => ipcRenderer.invoke('studio:export-check', project),
-  setupExport: (project, options) => ipcRenderer.invoke('studio:export-setup', project, options),
-  cancelExportSetup: () => ipcRenderer.invoke('studio:export-setup-cancel'),
-  exportSetupStatus: () => ipcRenderer.invoke('studio:export-setup-status'),
-  onExportSetupProgress(callback) {
-    const listener = (_event: Electron.IpcRendererEvent, progress: import('../core/bridge').ExportSetupProgress) => callback(progress);
-    ipcRenderer.on('studio:export-setup-progress', listener);
-    return () => ipcRenderer.removeListener('studio:export-setup-progress', listener);
-  },
-  openExportTool: (tool, project) => ipcRenderer.invoke('studio:export-tool', tool, project),
+  checkExport: (project, signingId) => ipcRenderer.invoke('studio:export-check', project, signingId),
   assetUrl: relative => `studio-asset://project/${encodeURIComponent(relative)}`,
-  defaultFontUrl: () => 'studio-asset://runtime/default-font',
   environment: () => ipcRenderer.invoke('studio:environment'),
   onRuntimeEvent(callback) {
     const listener = (_event: Electron.IpcRendererEvent, event: RuntimeEvent) => callback(event);

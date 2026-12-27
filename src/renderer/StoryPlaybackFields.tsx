@@ -88,7 +88,9 @@ export function StoryPassageReference({ project, value, onChange, label = '剧�
   </div>;
 }
 
-export function StoryEntryFields({ project, value, onChange, allowDefault = false }: { project: Project; value?: StoryEntryTarget; onChange: (target?: StoryEntryTarget) => void; allowDefault?: boolean }) {
+export function StoryEntryFields({ project, value, onChange, allowDefault = false, inlinePicker = false }: {
+  project: Project; value?: StoryEntryTarget; onChange: (target?: StoryEntryTarget) => void; allowDefault?: boolean; inlinePicker?: boolean;
+}) {
   const kind = value?.kind ?? (allowDefault ? '' : 'passage');
   const entries = kind === 'chapter' ? project.chapters : kind === 'scene' ? project.scenes : [];
   const issue = value && resolveStoryEntry(project, value).problem;
@@ -98,7 +100,9 @@ export function StoryEntryFields({ project, value, onChange, allowDefault = fals
       if (!selected) onChange(undefined);
       else onChange({ kind: selected, id: selected === 'chapter' ? project.chapters[0]?.id ?? '' : selected === 'scene' ? project.scenes[0]?.id ?? '' : project.nodes.find(node => node.kind === 'passage')?.id ?? '' });
     }}>{allowDefault && <option value="">作品默认入口</option>}<option value="chapter">章节</option><option value="scene">小章节</option><option value="passage">段落</option></select></label>
-    {kind === 'passage' && <StoryPassageReference project={project} value={value?.id} onChange={id => onChange({ kind: 'passage', id })} />}
+    {kind === 'passage' && (inlinePicker
+      ? <StoryPassagePicker project={project} value={value?.id} allowLocate={false} onChange={id => onChange({ kind: 'passage', id })} />
+      : <StoryPassageReference project={project} value={value?.id} onChange={id => onChange({ kind: 'passage', id })} />)}
     {(kind === 'chapter' || kind === 'scene') && <label>{kind === 'chapter' ? '章节' : '小章节'}<select aria-label="剧情目录目标" value={value?.id ?? ''} onChange={event => onChange({ kind, id: event.currentTarget.value })}>
       <option value="" disabled>请选择</option>{value?.id && !entries.some(item => item.id === value.id) && <option value={value.id} disabled>原目录已失效</option>}{entries.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>}

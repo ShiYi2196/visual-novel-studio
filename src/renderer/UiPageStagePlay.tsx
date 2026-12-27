@@ -1,99 +1,149 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowUpRight, GitBranch, Plus, Trash2 } from 'lucide-react';
-import { createBlueprintGraph } from '../core/blueprint';
-import { availableBlueprintName } from '../core/blueprint-names';
-import { makeId, type CustomUiPage, type MinigameDefinition, type Project } from '../core/model';
-import { addProjectGraphs, projectGraphs } from '../core/project-resources';
+import type { CustomUiPage, MinigameDefinition, Project } from '../core/model';
+import { projectGraphs } from '../core/project-resources';
+import { isStagePlayBlueprint, retiredMinigameProblem } from '../core/stage-object-validation';
+import { createStagePlayDefinition, removeStagePlayDefinition, stagePlayCreationProblem, stagePlayRemovalProblem } from '../core/stage-play-definitions';
 import { resolveUiPageOpening, uiPageOpeningPresets } from '../core/ui-page-opening';
-import { UiAssetSelect } from './AssetPicker';
 import type { OpenBlueprintGraph } from './blueprint-navigation';
-import { Field, IconButton } from './components';
+import { Field } from './components';
 import type { Commit } from './editor';
-import { ParameterEditor } from './ParameterEditor';
 import type { AssetUrl } from './StageEditor';
 import { StageObjectEditor } from './StageObjectEditor';
+import { useUiInspectorGroupActive } from './UiInspectorContext';
 import { UiPropertyGroup } from './UiPropertyGroup';
+import { WorkbenchDialog } from './WorkbenchDialog';
 
-type Props = { project: Project; page: CustomUiPage; commit: Commit; assetUrl: AssetUrl; openBlueprint?: OpenBlueprintGraph; disabled?: boolean };
+type Props = {
+  project: Project; page: CustomUiPage; commit: Commit; assetUrl: AssetUrl;
+  openBlueprint?: OpenBlueprintGraph; disabled?: boolean; onCloseSetup: () => void;
+};
 
-function minigameChange(commit: Commit, id: string, label: string, change: (game: MinigameDefinition, draft: Project) => void) {
-  return commit(label, draft => {
-    const game = draft.minigames.find(item => item.id === id);
-    if (game) change(game, draft);
-  });
+function definitionLabel(games: MinigameDefinition[], game: MinigameDefinition) {
+  const kind = game.mode === 'script' ? '旧脚本已停用' : game.stageObjects === undefined ? '旧版' : '舞台';
+  const duplicate = games.some(item => item.uiPageId === game.uiPageId && item.id !== game.id && item.name === game.name);
+  return `${kind} · ${game.name}${duplicate ? `（${game.id}）` : ''}`;
 }
 
-export function UiPageStagePlay({ project, page, commit, assetUrl, openBlueprint, disabled }: Props) {
-  const [stageId, setStageId] = useState(''), [legacyId, setLegacyId] = useState('');
+function DefinitionRemoval({ project, game, commit, disabled, onRemoved }: Pick<Props, 'project' | 'commit' | 'disabled'> & {
+  game: MinigameDefinition; onRemoved: () => void;
+}) {
+  const [pending, setPending] = useState<MinigameDefinition>();
+  const [error, setError] = useState('');
+  const active = useUiInspectorGroupActive();
+  const problem = useMemo(() => active || pending ? stagePlayRemovalProblem(project, pending ?? game) : undefined, [active, project, pending, game]);
+  const mounts = pending?.stageObjects ?? [];
+  const remove = () => {
+    if (!pending || problem || disabled) return;
+    try {
+      const result = commit('移除玩法定义', draft => removeStagePlayDefinition(draft, pending), { separate: true });
+      if (result === false) { setError('移除未完成，请重试。'); return; }
+      setPending(undefined);
+      onRemoved();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+  };
+  return <>
+    <button type="button" className="small-button danger-text" disabled={!!problem || disabled} title={problem} onClick={() => { setError(''); setPending(game); }}>
+      <Trash2 size={13} aria-hidden="true" />移除玩法定义
+    </button>
+    {problem && <p className="ui-page-help" role="status">{problem}</p>}
+    {pending && createPortal(<WorkbenchDialog label="移除玩法定义" isolateEscape onCancel={() => setPending(undefined)}>
+      <section className="dialog">
+        <h2>移除「{definitionLabel(project.minigames, pending)}」？</h2>
+        {!!mounts.length && <p>将同时移除此定义下的 {mounts.length} 个舞台对象挂载、{mounts.filter(mount => mount.hotspot).length} 个热区和 {mounts.reduce((total, mount) => total + mount.components.length, 0)} 个组件实例。</p>}
+        <p>保留页面、蓝图、脚本素材和剧情中的舞台对象。移除后可用 Ctrl+Z 撤销。</p>
+        {(problem || error) && <p role="alert" className="danger-text">{problem || error}</p>}
+        <div className="dialog-actions">
+          <button type="button" data-dialog-initial onClick={() => setPending(undefined)}>取消</button>
+          <button type="button" className="danger-text" disabled={!!problem || disabled} onClick={remove}>确认移除</button>
+        </div>
+      </section>
+    </WorkbenchDialog>, document.body)}
+  </>;
+}
+
+function DefinitionFields({ project, game, commit, openBlueprint }: Pick<Props, 'project' | 'commit' | 'openBlueprint'> & { game: MinigameDefinition }) {
+  const stage = game.stageObjects !== undefined;
+  const retired = game.mode === 'script';
+  const scriptAsset = game.script && project.assets.find(asset => asset.id === game.script?.assetId && asset.kind === 'script');
+  const graphs = projectGraphs(project).filter(isStagePlayBlueprint);
+  const graphId = retired ? undefined : game.blueprintId;
+  const change = (label: string, edit: (target: MinigameDefinition) => void) => commit(label, draft => {
+    const target = draft.minigames.find(item => item.id === game.id && item.uiPageId === game.uiPageId);
+    if (target) edit(target);
+  });
+  return <>
+    <Field label="玩法名称"><input aria-label={stage ? '舞台玩法名称' : '旧小游戏名称'} maxLength={120} value={game.name} onChange={event => {
+      const name = event.currentTarget.value;
+      if (name.trim()) change('玩法名称', target => { target.name = name; });
+    }} /></Field>
+    {retired && <p className="ui-page-help" role="alert">{retiredMinigameProblem}</p>}
+    {game.script && <details className="ui-page-legacy-args">
+      <summary>原脚本信息（只读）</summary>
+      <p className="ui-page-help">{scriptAsset ? scriptAsset.name + ' · ' + scriptAsset.path : '素材缺失 · ' + game.script.assetId}</p>
+      <p className="ui-page-help">入口　{game.script.entry}</p>
+      <code className="path-value">{JSON.stringify(game.script.args)}</code>
+    </details>}
+    {(!stage || retired) && <Field label={retired ? '改用逻辑蓝图' : '逻辑蓝图'} layout="stacked">
+      <select aria-label="小游戏逻辑蓝图" value={graphId ?? ''} disabled={!graphs.length} onChange={event => {
+        const id = event.currentTarget.value;
+        if (!graphs.some(graph => graph.id === id)) return;
+        change('小游戏逻辑蓝图', target => {
+          target.mode = 'blueprint';
+          target.blueprintId = id;
+        });
+      }}>
+        <option value="" disabled>{graphs.length ? '选择蓝图' : '暂无独立小游戏逻辑蓝图'}</option>
+        {graphId && !graphs.some(graph => graph.id === graphId) && <option value={graphId} disabled>原蓝图不可用 · {graphId}</option>}
+        {graphs.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+    </Field>}
+    {graphId && openBlueprint && <button type="button" className="text-button" onClick={() => openBlueprint(graphId)}><ArrowUpRight size={13} />{stage ? '编辑小游戏逻辑蓝图' : '编辑逻辑蓝图'}</button>}
+    {stage && resolveUiPageOpening(project, game.uiPageId).presentation !== 'overlay' && <div role="status" className="stage-object-page-notice">
+      <span>独立页面会遮住原舞台。改为叠加后，页面里的全屏图像仍按原样显示。</span>
+      <button type="button" className="small-button" onClick={() => commit('将舞台玩法页面改为叠加弹窗', draft => {
+        const target = draft.ui.customPages.find(item => item.id === game.uiPageId);
+        if (target) { target.opening = { ...target.opening, ...uiPageOpeningPresets.dialog.value }; target.modal = true; }
+      }, { separate: true })}>改为叠加弹窗</button>
+    </div>}
+    {stage && <StageObjectEditor project={project} game={game} commit={commit} />}
+  </>;
+}
+
+export function UiPageStagePlay({ project, page, commit, openBlueprint, disabled, onCloseSetup }: Props) {
+  const [selectedId, setSelectedId] = useState('');
   const [notice, setNotice] = useState('');
   const games = project.minigames.filter(game => game.uiPageId === page.id);
-  const stageGames = games.filter(game => game.stageObjects !== undefined);
-  const legacyGames = games.filter(game => game.stageObjects === undefined);
-  const stage = stageGames.find(game => game.id === stageId) ?? stageGames[0];
-  const legacy = legacyGames.find(game => game.id === legacyId) ?? legacyGames[0];
-  const graphs = projectGraphs(project);
-  const stageLimit = project.minigames.length >= 128 || graphs.length >= 256;
-  const legacyUsed = !!legacy && project.nodes.some(node => node.kind === 'minigame' && node.minigameId === legacy.id);
+  const selected = games.find(game => game.id === selectedId) ?? games[0];
+  const creationProblem = stagePlayCreationProblem(project, page.id);
   const createStage = () => {
     setNotice('');
-    const id = makeId('minigame');
     try {
-      const result = commit('创建独立舞台交互试点', draft => {
-        if (!draft.ui.customPages.some(item => item.id === page.id)) throw new Error('此页面已不存在。');
-        if (draft.minigames.length >= 128 || projectGraphs(draft).length >= 256) throw new Error('小游戏或蓝图数量已达到上限。');
-        const graph = createBlueprintGraph('minigame', availableBlueprintName(draft, '舞台互动逻辑'));
-        const names = new Set(draft.minigames.map(item => item.name));
-        let name = '舞台交互试点';
-        for (let suffix = 2; names.has(name); suffix++) name = `舞台交互试点 ${suffix}`;
-        addProjectGraphs(draft, graph);
-        draft.minigames.push({ id, name, mode: 'blueprint', blueprintId: graph.id, uiPageId: page.id, stageObjects: [] });
-      }, { separate: true });
-      if (result !== false) setStageId(id);
+      let id = '';
+      const result = commit('创建独立舞台玩法', draft => { id = createStagePlayDefinition(draft, page.id); }, { separate: true });
+      if (result === false || !id) { setNotice('创建未完成，请重试。'); return; }
+      setSelectedId(id);
+      onCloseSetup();
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   };
-  const stageGraphId = stage?.blueprintId, legacyGraphId = legacy?.blueprintId;
-  return <UiPropertyGroup id="page-stage-interaction" title="舞台交互玩法" icon={<GitBranch size={15} />} summary={games.length ? `${games.length} 项` : undefined} lazy>
+  return <UiPropertyGroup id="page-stage-interaction" title="舞台交互玩法" icon={<GitBranch size={15} />} summary={games.length ? `${games.length} 项` : undefined}
+    searchKeywords={['小游戏', '舞台玩法开发', '玩法定义', ...games.map(game => game.name)]} revealOn={selected ? undefined : page.id} defaultOpen={!selected} lazy>
     <fieldset className="ui-page-fieldset ui-page-stage-play" disabled={disabled}>
-      <button type="button" className="small-button" title={stageLimit ? '小游戏或蓝图数量已达上限' : '为此页创建独立小游戏，不改动普通剧情或时间轴'} disabled={stageLimit} onClick={createStage}><Plus size={13} />创建独立舞台玩法</button>
-      {stage && <>
-        {stageGames.length > 1 && <Field label="舞台玩法"><select aria-label="选择舞台交互试点" value={stage.id} onChange={event => setStageId(event.currentTarget.value)}>{stageGames.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>}
-        <Field label="玩法名称"><input aria-label="舞台玩法名称" maxLength={120} value={stage.name} onChange={event => { if (event.target.value.trim()) minigameChange(commit, stage.id, '舞台玩法名称', game => { game.name = event.target.value; }); }} /></Field>
-        {stageGraphId && openBlueprint && <button type="button" className="text-button" onClick={() => openBlueprint(stageGraphId)}><ArrowUpRight size={13} />编辑小游戏逻辑蓝图</button>}
-        {resolveUiPageOpening(project, page.id).presentation !== 'overlay' && <div role="status" className="stage-object-page-notice"><span>独立页面会遮住原舞台。改为叠加后，页面里的全屏图像仍按原样显示。</span><button type="button" className="small-button" onClick={() => commit('将舞台玩法页面改为叠加弹窗', draft => {
-          const target = draft.ui.customPages.find(item => item.id === page.id);
-          if (target) { target.opening = { ...target.opening, ...uiPageOpeningPresets.dialog.value }; target.modal = true; }
-        }, { separate: true })}>改为叠加弹窗</button></div>}
-        <StageObjectEditor key={stage.id} project={project} game={stage} commit={commit} />
-      </>}
-      {legacy && <details className="ui-page-secondary" data-page-legacy-minigames>
-        <summary title="保留已有剧情调用，不自动转为独立舞台玩法">旧工程交互定义</summary>
-        <Field label="旧交互定义"><select aria-label="选择旧小游戏定义" value={legacy.id} onChange={event => setLegacyId(event.target.value)}>{legacyGames.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <div className="ui-page-legacy-name"><Field label="名称"><input aria-label="旧小游戏名称" maxLength={120} value={legacy.name} onChange={event => { if (event.target.value.trim()) minigameChange(commit, legacy.id, '小游戏名称', game => { game.name = event.target.value; }); }} /></Field><IconButton title={legacyUsed ? '剧情节点正在使用此小游戏' : '删除小游戏定义'} disabled={legacyUsed} onClick={() => {
-          commit('删除小游戏定义', draft => {
-            if (!draft.nodes.some(node => node.kind === 'minigame' && node.minigameId === legacy.id)) draft.minigames = draft.minigames.filter(item => item.id !== legacy.id);
-          }, { separate: true });
-          setLegacyId(legacyGames.find(item => item.id !== legacy.id)?.id ?? '');
-        }}><Trash2 size={13} /></IconButton></div>
-        <Field label="逻辑来源"><select aria-label="小游戏逻辑来源" value={legacy.mode} onChange={event => minigameChange(commit, legacy.id, '小游戏逻辑来源', (game, draft) => {
-          if (event.target.value === 'blueprint') {
-            game.mode = 'blueprint';
-            game.blueprintId ??= projectGraphs(draft).find(item => item.kind === 'minigame')?.id;
-          } else {
-            const script = draft.assets.find(item => item.kind === 'script');
-            if (!script) return;
-            game.mode = 'script'; game.script ??= { assetId: script.id, entry: 'minigame_main', args: {} }; game.script.assetId ||= script.id;
-          }
-        })}><option value="blueprint">蓝图</option><option value="script" disabled={!project.assets.some(item => item.kind === 'script')}>Ren'Py 脚本</option></select></Field>
-        {legacy.mode === 'blueprint' ? <>
-          <Field label="逻辑蓝图"><select aria-label="小游戏逻辑蓝图" value={legacyGraphId ?? ''} onChange={event => minigameChange(commit, legacy.id, '小游戏逻辑蓝图', game => { game.blueprintId = event.target.value || undefined; })}><option value="">选择蓝图</option>{graphs.filter(item => item.kind === 'minigame').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-          {legacyGraphId && openBlueprint && <button type="button" className="text-button" onClick={() => openBlueprint(legacyGraphId)}><ArrowUpRight size={13} />编辑逻辑蓝图</button>}
-        </> : <>
-          <Field label="脚本素材"><UiAssetSelect project={project} assetUrl={assetUrl} kind="script" category="all" label="小游戏脚本素材" value={legacy.script?.assetId} empty="选择 .rpy 脚本" onChange={assetId => minigameChange(commit, legacy.id, '小游戏脚本素材', game => { game.script = { assetId: assetId ?? '', entry: game.script?.entry ?? 'minigame_main', args: game.script?.args ?? {} }; })} /></Field>
-          <Field label="入口 Label"><input aria-label="小游戏脚本入口" value={legacy.script?.entry ?? ''} onChange={event => { if (/^[a-z][a-z0-9_]{0,63}$/.test(event.target.value)) minigameChange(commit, legacy.id, '小游戏脚本入口', game => { game.script = { assetId: game.script?.assetId ?? '', entry: event.target.value, args: game.script?.args ?? {} }; }); }} /></Field>
-          <div className="ui-page-legacy-args"><small>入口参数</small><ParameterEditor value={legacy.script?.args ?? {}} onChange={args => minigameChange(commit, legacy.id, '小游戏脚本参数', game => { if (game.script) game.script.args = args; })} /></div>
-        </>}
-      </details>}
+      <button type="button" className="small-button" title={creationProblem ?? '为此页创建玩法定义和独立逻辑蓝图'} disabled={!!creationProblem} onClick={createStage}><Plus size={13} />创建独立舞台玩法</button>
+      {creationProblem && <p className="ui-page-help" role="status">{creationProblem}</p>}
       {notice && <p className="ui-page-help" role="alert">{notice}</p>}
+      {selected ? <>
+        <Field label="玩法定义" layout="stacked"><select aria-label="选择玩法定义" value={selected.id} onChange={event => { setSelectedId(event.currentTarget.value); setNotice(''); }}>
+          {games.map(game => <option key={game.id} value={game.id}>{definitionLabel(games, game)}</option>)}
+        </select></Field>
+        <DefinitionRemoval key={selected.id} project={project} game={selected} commit={commit} disabled={disabled} onRemoved={() => {
+          setSelectedId(games.find(game => game.id !== selected.id)?.id ?? '');
+          setNotice('');
+          onCloseSetup();
+        }} />
+        <DefinitionFields key={'fields:' + selected.id} project={project} game={selected} commit={commit} openBlueprint={openBlueprint} />
+      </> : <button type="button" className="text-button" onClick={onCloseSetup}>收起开发入口</button>}
     </fieldset>
   </UiPropertyGroup>;
 }

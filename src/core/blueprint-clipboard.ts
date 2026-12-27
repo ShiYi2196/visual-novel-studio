@@ -33,7 +33,7 @@ const fragmentV1Schema = z.object({
   referenceNames: z.record(z.string().min(1).max(150).regex(/^[a-zA-Z0-9_:]+$/), z.string().min(1).max(120)).optional(),
 }).strict();
 const assetVariableKindsSchema = z.record(safeId, z.enum(parameterAssetKinds));
-const fragmentSchema = z.discriminatedUnion('version', [fragmentV1Schema,
+const legacyFragmentSchema = z.discriminatedUnion('version', [fragmentV1Schema,
   fragmentV1Schema.extend({ version: z.literal(2), assetVariableKinds: assetVariableKindsSchema }),
   fragmentV1Schema.extend({ version: z.literal(3), assetVariableKinds: assetVariableKindsSchema.optional() }),
   fragmentV1Schema.extend({ version: z.literal(4), assetVariableKinds: assetVariableKindsSchema.optional() }),
@@ -41,7 +41,36 @@ const fragmentSchema = z.discriminatedUnion('version', [fragmentV1Schema,
   fragmentV1Schema.extend({ version: z.literal(6), assetVariableKinds: assetVariableKindsSchema.optional(), componentReferences: blueprintComponentReferencesSchema.optional(), animationPresets: uiAnimationPresetLibrarySchema }),
   fragmentV1Schema.extend({ version: z.literal(7), assetVariableKinds: assetVariableKindsSchema.optional(), componentReferences: blueprintComponentReferencesSchema.optional(), animationPresets: uiAnimationPresetLibrarySchema, interaction: blueprintInteractionFragmentSchema }),
 ]);
-export type BlueprintFragment = z.infer<typeof fragmentSchema>;
+
+// The v8 envelope separates feature gates from dependency payloads. No future
+// node/IR capabilities are accepted merely because their names were declared.
+export const KNOWN_BLUEPRINT_FRAGMENT_FEATURES = Object.freeze([
+  'blueprint.fragment.v8', 'blueprint.music-motion.v1', 'blueprint.ui-transform.v1',
+  'blueprint.asset-variables.v1', 'blueprint.component-references.v1',
+  'blueprint.animation-presets.v1', 'blueprint.interaction.v1',
+] as const);
+export type BlueprintFragmentFeatureId = typeof KNOWN_BLUEPRINT_FRAGMENT_FEATURES[number];
+const fragmentAttachmentsSchema = z.object({
+  assetVariableKinds: assetVariableKindsSchema.optional(),
+  componentReferences: blueprintComponentReferencesSchema.optional(),
+  animationPresets: uiAnimationPresetLibrarySchema.optional(),
+  interaction: blueprintInteractionFragmentSchema.optional(),
+}).strict();
+const fragmentV8Schema = fragmentV1Schema.extend({
+  version: z.literal(8),
+  requiredFeatures: z.array(z.enum(KNOWN_BLUEPRINT_FRAGMENT_FEATURES)).min(1).max(KNOWN_BLUEPRINT_FRAGMENT_FEATURES.length),
+  attachments: fragmentAttachmentsSchema.optional(),
+});
+export type LegacyBlueprintFragment = z.infer<typeof legacyFragmentSchema>;
+export type BlueprintFragmentV8 = z.infer<typeof fragmentV8Schema>;
+// Optional-never fields preserve generic legacy readers' type-level field
+// access without admitting these fields into the strict v8 wire schema.
+export type BlueprintFragment = LegacyBlueprintFragment | (BlueprintFragmentV8 & {
+  assetVariableKinds?: never; componentReferences?: never; animationPresets?: never; interaction?: never;
+});
+export interface CaptureBlueprintFragmentOptions {
+  readonly requiredFeatures: readonly BlueprintFragmentFeatureId[];
+}
 
 function requiresModernFragment(node: BlueprintNode) {
   try { return usesExtendedMusicNode(node) || nodeHasActorMotion(node) || nodeUsesUniversalMotion(node); }
@@ -116,11 +145,79 @@ function validateWires({ nodes, links, source }: BlueprintFragment): void {
   for (const id of dataRoutes.keys()) visit(id);
 }
 
+type FragmentAttachments = z.infer<typeof fragmentAttachmentsSchema>;
+
+function checkFragmentFeatureIds(ids: readonly unknown[]): void {
+  if (ids.some(id => typeof id !== 'string' || !(KNOWN_BLUEPRINT_FRAGMENT_FEATURES as readonly string[]).includes(id))) throw new Error('蓝图片段包含不支持的能力，请确认双方使用的编辑器版本。');
+  if (new Set(ids).size !== ids.length) throw new Error('蓝图片段的能力声明重复，请重新复制。');
+}
+
+function detectedFragmentFeatures(nodes: readonly BlueprintNode[], source: BlueprintFragment['source'], attachments: FragmentAttachments): BlueprintFragmentFeatureId[] {
+  const enabled: Record<BlueprintFragmentFeatureId, boolean> = {
+    'blueprint.fragment.v8': true,
+    'blueprint.music-motion.v1': nodes.some(requiresModernFragment),
+    'blueprint.ui-transform.v1': nodes.some(requiresV4Fragment),
+    'blueprint.asset-variables.v1': nodes.some(isAssetVariableReference),
+    'blueprint.component-references.v1': !componentReferencesMatchNodes({}, nodes, source) || !!Object.keys(attachments.componentReferences ?? {}).length,
+    'blueprint.animation-presets.v1': nodes.some(node => node.type === 'playUiAnimationPreset') || !!attachments.interaction && blueprintInteractionAnimationIds(attachments.interaction.clickPlans).length > 0,
+    'blueprint.interaction.v1': usesBlueprintInteractionFragment(nodes),
+  };
+  return KNOWN_BLUEPRINT_FRAGMENT_FEATURES.filter(id => enabled[id]);
+}
+
+function checkedV8Fragment(value: Record<string, unknown>): BlueprintFragmentV8 {
+  if (!Array.isArray(value.requiredFeatures)) throw new Error('不支持这个蓝图片段版本，请确认双方使用的编辑器版本。');
+  checkFragmentFeatureIds(value.requiredFeatures);
+  // The attachments container adds one level relative to the v7 payload.
+  checkKeys(value, 17);
+  const result = fragmentV8Schema.safeParse(value);
+  if (!result.success) throw new Error('蓝图片段的数据不完整或含有无法识别的字段、节点或引脚。');
+  const fragment = result.data, attachments = fragment.attachments ?? {};
+  if (fragment.attachments && !Object.keys(fragment.attachments).length) throw new Error('蓝图片段包含未使用的附带契约，请重新复制。');
+  const assetNodes = new Set(fragment.nodes.filter(isAssetVariableReference).map(node => node.id));
+  const assetKinds = Object.keys(attachments.assetVariableKinds ?? {});
+  if (assetNodes.size !== assetKinds.length || assetKinds.some(id => !assetNodes.has(id))
+    || attachments.assetVariableKinds !== undefined && !assetKinds.length) throw new Error('蓝图片段的素材变量类型表不完整或包含多余条目。');
+  const componentCount = Object.keys(attachments.componentReferences ?? {}).length;
+  if (attachments.componentReferences !== undefined && !componentCount
+    || !componentReferencesMatchNodes(attachments.componentReferences ?? {}, fragment.nodes, fragment.source)) throw new Error('蓝图片段的组件契约与引用节点不对应，请重新复制。');
+  const interaction = attachments.interaction;
+  if (usesBlueprintInteractionFragment(fragment.nodes) !== !!interaction
+    || interaction && !blueprintInteractionMatches({ ...fragment, version: 7, interaction, animationPresets: attachments.animationPresets ?? [] })) throw new Error('蓝图片段的点击步骤预设或弹窗契约与引用节点不对应，请重新复制。');
+  if (attachments.animationPresets !== undefined && !attachments.animationPresets.length
+    || !blueprintAnimationPresetsMatchNodes(attachments.animationPresets ?? [], fragment.nodes,
+      interaction ? blueprintInteractionAnimationIds(interaction.clickPlans) : [])) throw new Error('蓝图片段携带的界面动画预设与引用节点不对应，请重新复制。');
+  const detected = detectedFragmentFeatures(fragment.nodes, fragment.source, attachments);
+  if (detected.length !== fragment.requiredFeatures.length || detected.some(id => !fragment.requiredFeatures.includes(id))) throw new Error('蓝图片段声明的能力与节点内容不匹配，请重新复制。');
+  validateWires(fragment);
+  return fragment;
+}
+
+/** Validate and project a v8 envelope into the existing strict review contract.
+ * Callers doing dependency review must use this adapter before legacy reviewers.
+ * It never mutates the source envelope, nodes, links, or attachment payloads.
+ */
+export function toLegacyBlueprintFragment(fragment: BlueprintFragment): LegacyBlueprintFragment {
+  const checked = checkedFragment(fragment);
+  if (checked.version !== 8) return checked;
+  const { requiredFeatures: _features, attachments: _attachments, ...common } = checked;
+  const attachments = checked.attachments ?? {};
+  const interaction = attachments.interaction;
+  const usesAnimation = checked.nodes.some(node => node.type === 'playUiAnimationPreset');
+  const version = interaction ? 7 : usesAnimation ? 6 : attachments.componentReferences ? 5
+    : checked.nodes.some(requiresV4Fragment) ? 4 : checked.nodes.some(requiresModernFragment) ? 3 : attachments.assetVariableKinds ? 2 : 1;
+  const converted = checkedFragment({ ...common, ...attachments, version,
+    ...(interaction || usesAnimation ? { animationPresets: attachments.animationPresets ?? [] } : {}) });
+  if (converted.version === 8) throw new Error('蓝图片段版本转换失败。');
+  return converted;
+}
+
 function checkedFragment(value: unknown): BlueprintFragment {
   if (!record(value) || value.format !== format) throw new Error('这不是叙事工坊的蓝图片段，请复制完整的片段文本。');
-  if (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7) throw new Error('不支持这个蓝图片段版本，请确认双方使用的编辑器版本。');
+  if (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8) throw new Error('不支持这个蓝图片段版本，请确认双方使用的编辑器版本。');
   if (!Array.isArray(value.nodes) || !value.nodes.length || value.nodes.length > maxNodes || !Array.isArray(value.links) || value.links.length > maxLinks) throw new Error('蓝图片段的节点或连线数量无效。');
   if (value.nodes.some(node => record(node) && Array.isArray(node.pins) && node.pins.length > 4096)) throw new Error('蓝图片段中的节点引脚过多。');
+  if (value.version === 8) return checkedV8Fragment(value);
   if (value.version === 2 || value.version !== 1 && value.assetVariableKinds !== undefined) {
     const count = record(value.assetVariableKinds) ? Object.keys(value.assetVariableKinds).length : 0;
     if (!count || count > value.nodes.length) throw new Error('蓝图片段的素材变量类型表不完整或包含多余条目。');
@@ -130,7 +227,7 @@ function checkedFragment(value: unknown): BlueprintFragment {
     if (!count || count > value.nodes.length) throw new Error('蓝图片段的组件引用表不完整或包含多余条目。');
   }
   checkKeys(value, value.version === 7 ? 16 : 6);
-  const parsed = fragmentSchema.safeParse(value);
+  const parsed = legacyFragmentSchema.safeParse(value);
   if (!parsed.success) throw new Error('蓝图片段的数据不完整或含有无法识别的字段、节点或引脚。');
   if ((parsed.data.version === 5 || parsed.data.version === 6 || parsed.data.version === 7) && !componentReferencesMatchNodes(parsed.data.componentReferences ?? {}, parsed.data.nodes, parsed.data.source)) throw new Error('蓝图片段的组件契约与引用节点不对应，请重新复制。');
   if (parsed.data.version < 5 && (parsed.data.version === 4) !== parsed.data.nodes.some(requiresV4Fragment)) throw new Error('蓝图片段版本与确认框、界面变换或组件启停能力不匹配，请重新复制。');
@@ -148,7 +245,7 @@ function checkedFragment(value: unknown): BlueprintFragment {
   return parsed.data;
 }
 
-export function captureBlueprintFragment(project: Project, graph: BlueprintGraph, ids: readonly string[]): BlueprintFragment {
+export function captureBlueprintFragment(project: Project, graph: BlueprintGraph, ids: readonly string[], options?: CaptureBlueprintFragmentOptions): BlueprintFragment {
   normalGraph(graph);
   const selection = new Set(ids), selected = graph.nodes.filter(node => selection.has(node.id));
   if (!selection.size) throw new Error('请先选中要复制的蓝图节点。');
@@ -176,11 +273,26 @@ export function captureBlueprintFragment(project: Project, graph: BlueprintGraph
   const components = captureBlueprintComponentReferences(project, graph, nodes);
   const componentRefs = Object.keys(components).length ? { componentReferences: components } : {};
   const interaction = usesBlueprintInteractionFragment(nodes) ? captureBlueprintInteraction(project, graph, nodes, links) : undefined;
-  const animationPresetData = interaction || nodes.some(node => node.type === 'playUiAnimationPreset') ? { animationPresets: captureBlueprintAnimationPresets(project, nodes, interaction ? blueprintInteractionAnimationIds(interaction.clickPlans) : []) } : {};
-  const version = interaction ? 7 : 'animationPresets' in animationPresetData ? 6 : 'componentReferences' in componentRefs ? 5 : nodes.some(requiresV4Fragment) ? 4 : nodes.some(requiresModernFragment) ? 3 : 'assetVariableKinds' in assetKinds ? 2 : 1;
-  return checkedFragment({ format, version, ...assetKinds, ...componentRefs, ...animationPresetData, ...(interaction ? { interaction } : {}), source: { projectId: project.id, graphId: graph.id, ...(graph.uiPageId ? { pageId: graph.uiPageId } : {}) },
-    nodes, links, omittedEntry: selected.length !== nodes.length, ...(Object.keys(referenceNames).length ? { referenceNames } : {}),
-    boundaryLinks: graph.links.filter(link => included.has(link.fromNodeId) !== included.has(link.toNodeId)).length });
+  const animationPresets = interaction || nodes.some(node => node.type === 'playUiAnimationPreset')
+    ? captureBlueprintAnimationPresets(project, nodes, interaction ? blueprintInteractionAnimationIds(interaction.clickPlans) : [])
+    : undefined;
+  const animationPresetData = animationPresets ? { animationPresets } : {};
+  const version = interaction ? 7 : animationPresets ? 6 : 'componentReferences' in componentRefs ? 5 : nodes.some(requiresV4Fragment) ? 4 : nodes.some(requiresModernFragment) ? 3 : 'assetVariableKinds' in assetKinds ? 2 : 1;
+  const source = { projectId: project.id, graphId: graph.id, ...(graph.uiPageId ? { pageId: graph.uiPageId } : {}) };
+  const common = { format, source, nodes, links, omittedEntry: selected.length !== nodes.length,
+    ...(Object.keys(referenceNames).length ? { referenceNames } : {}),
+    boundaryLinks: graph.links.filter(link => included.has(link.fromNodeId) !== included.has(link.toNodeId)).length };
+  if (options?.requiredFeatures.length) {
+    checkFragmentFeatureIds(options.requiredFeatures);
+    const attachments = { ...assetKinds, ...componentRefs,
+      ...(animationPresets?.length ? { animationPresets } : {}),
+      ...(interaction ? { interaction } : {}) };
+    const requiredFeatures = detectedFragmentFeatures(nodes, source, attachments);
+    if (options.requiredFeatures.some(id => !requiredFeatures.includes(id))) throw new Error('蓝图片段声明的能力与节点内容不匹配，请重新复制。');
+    return checkedFragment({ ...common, version: 8, requiredFeatures,
+      ...(Object.keys(attachments).length ? { attachments } : {}) });
+  }
+  return checkedFragment({ ...common, version, ...assetKinds, ...componentRefs, ...animationPresetData, ...(interaction ? { interaction } : {}) });
 }
 
 export function serializeBlueprintFragment(fragment: BlueprintFragment): string {
@@ -207,7 +319,7 @@ export function pasteBlueprintFragment(graph: BlueprintGraph, fragment: Blueprin
   if (graph.native) throw new Error('高级代码入口不能粘贴节点；请把节点粘贴到普通蓝图，再调用该入口。');
   if (graph.script) throw new Error('文本行为不能粘贴节点；请导入源码，或把节点粘贴到普通蓝图。');
   normalGraph(graph);
-  const { nodes, links } = checkedFragment(fragment);
+  const { nodes, links } = toLegacyBlueprintFragment(fragment);
   if (graph.nodes.length + nodes.length > maxNodes || graph.links.length + links.length > maxLinks) throw new Error('粘贴后会超过每张蓝图 512 个节点或 2048 条连线的上限。');
   const minX = Math.min(...nodes.map(node => node.x)), minY = Math.min(...nodes.map(node => node.y));
   const moved = new Map<string, string>();

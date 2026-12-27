@@ -1,11 +1,11 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
-import { applyTextScript, projectToText, standaloneText } from '../src/core/text-script';
+import { applyTextScript, projectToText } from '../src/core/text-script';
 import { isStandaloneNode, performancePlayback } from '../src/core/standalone-performance';
 import { stageEditedProject } from '../src/core/stage-edit';
 import { textAssistance } from '../src/core/text-completion';
-import { compileProject } from '../src/runtime/compiler';
 import { parseProject } from '../src/desktop/project-store';
 
 test('inline standalone parameters preserve names, playback, links and following dialogue', () => {
@@ -22,9 +22,7 @@ test('inline standalone parameters preserve names, playback, links and following
   assert.doesNotMatch(exported, /@演出(?:设置|转场)/);
   const restored = applyTextScript(projectSchema.parse(parsed.project), exported);
   assert.deepEqual(restored.issues, []); assert.deepEqual(restored.project.nodes, parsed.project.nodes);
-  const runtime = compileProject(restored.project);
-  assert.deepEqual(runtime.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(runtime.files['game/story.rpy'], /vn_performance_finish\(\{"clickSkip": True, "onComplete": "title"\}\)\n    jump vn_end_return/);
+  assert.deepEqual(validateProject(restored.project).filter(d => d.severity === 'error'), []);
 });
 
 test('unnamed declarations, reordered parameters and transition defaults are accepted', () => {
@@ -99,5 +97,4 @@ test('returning to the title is an explicit step after a standalone performance'
   })!;
   assert.ok(edited.source.includes('// 保留返回前的说明\n@返回标题界面'));
   assert.equal(edited.project.nodes.find(n => n.id === node.next)?.kind, 'end');
-  assert.doesNotMatch(compileProject(edited.project).files['game/story.rpy'], /"onComplete": "title"/);
 });

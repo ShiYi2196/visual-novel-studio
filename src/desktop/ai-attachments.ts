@@ -5,7 +5,7 @@ import { aiAttachmentLimit, aiAttachmentPathsSchema, extractAiAttachmentPathMent
 import { readTextDocument } from './text-import';
 
 const documents = new Set(['.docx', '.txt', '.md']);
-const plainText = new Set(['.json', '.csv', '.tsv', '.rpy', '.py', '.js', '.ts', '.tsx', '.css', '.html', '.xml', '.yaml', '.yml', '.srt', '.vtt', '.log']);
+const plainText = new Set(['.json', '.csv', '.tsv', '.py', '.js', '.ts', '.tsx', '.css', '.html', '.xml', '.yaml', '.yml', '.srt', '.vtt', '.log']);
 
 /** Resolve only paths that exist and were typed into this explicitly authorized request. */
 export async function resolveMentionedAiAttachmentPaths(prompt: string) {

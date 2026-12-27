@@ -56,7 +56,7 @@ export const componentVariables = {
 
 export const componentEngineMetadata: ExtensionMetadata = {
   id: 'qa.component-engine', name: '组件引擎验收', version: '1.0.0', author: '验收夹具', license: '仅限隔离验收',
-  description: '用于组件引擎编辑器和 Ren’Py 8.5.3 真机隔离验收。',
+  description: '用于组件引擎的编辑器与舞台预览验收。',
 };
 export const componentEngineSelection: ExtensionSelection = { pages: ['say'], blueprints: [], components: [componentEngineIds.countdownGraph, componentEngineIds.itemGraph, componentEngineIds.eventsGraph] };
 
@@ -415,30 +415,6 @@ export function componentEngineFixture() {
 }
 
 export type ComponentEngineFixture = ReturnType<typeof componentEngineFixture>;
-
-export function readOnlyComponentProbe(outputDirectory: string) {
-  const output = outputDirectory.replaceAll('\\', '/');
-  return `init 100 python:
-    import json as qa_component_json
-    import os as qa_component_os
-    import time as qa_component_clock
-    def qa_component_records(host_id=None):
-        return [record for record in globals().get("vn_component_instances", {}).values() if record.get("task", {}).get("page") == "ui:say" and (host_id is None or record.get("host") == host_id)]
-    def qa_component_record(host_id):
-        rows = qa_component_records(host_id)
-        if len(rows) != 1: raise AssertionError((host_id, "expected one mounted instance", len(rows)))
-        return rows[0]
-    def qa_component_state(host_id, name="remaining"):
-        return qa_component_record(host_id)["state"][name]
-    def qa_component_image_asset(component_id):
-        return vn_ui_get(component_id, "image")
-    def qa_component_trace(name, **values):
-        directory = ${JSON.stringify(output)}
-        qa_component_os.makedirs(directory, exist_ok=True)
-        with open(qa_component_os.path.join(directory, name + ".json"), "w", encoding="utf-8") as file:
-            qa_component_json.dump(dict(name=name, values=values), file, ensure_ascii=False, indent=2)
-`;
-}
 
 export async function writeComponentEngineAssets(project: Project, directory: string) {
   for (const asset of project.assets.filter(item => item.id.startsWith('qa_item_art_') || item.id === componentEngineIds.stagePortrait)) {

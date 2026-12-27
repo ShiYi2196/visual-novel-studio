@@ -1,3 +1,4 @@
+import { uiFontFamily } from './UiAppearance';
 import { uiTextShadow, textClipCss } from '../core/ui-text-effects';
 import { isStaticVisualLeaf, visualPhasePose } from '../core/visual-transitions';
 import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
@@ -55,7 +56,7 @@ function ClipText({ motion, text, elapsed, clipEnd, playerCps }: { motion: TextM
   const plan = useMemo(() => textRevealPlan(motion, text, playerCps), [motion, text, playerCps]);
   const leaving = useMemo(() => textExitPlan(motion, text), [motion, text]);
   const exitAt = leaving && clipEnd !== undefined ? clipEnd - leaving.total : undefined;
-  return <StyledText style={motion} text={text} plan={plan} scale={1} reveal={elapsed} exit={exitAt !== undefined && elapsed >= exitAt ? elapsed - exitAt : undefined} />;
+  return <StyledText style={motion} text={text} plan={plan} scale={1} clipElapsed={elapsed} exit={exitAt !== undefined && elapsed >= exitAt ? elapsed - exitAt : undefined} />;
 }
 
 const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, playing = false, rootId = object.instanceId, skipEnter = false, mediaAdvance = 0, timedImage = false }: VisualPreviewProps) {
@@ -137,8 +138,8 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
   const imageAlignment = object.imageAlign === 'top' ? 'xMidYMin' : object.imageAlign === 'bottom' ? 'xMidYMax' : 'xMidYMid';
   const fontId = object.fontAssetId ?? project.ui.fontAssetId;
   const usesFont = object.content === 'text' || object.glyphParticles?.source === 'text';
-  const fontSource = useMemo(() => !usesFont ? undefined : fontId ? assetUrl(fontId) : window.studio?.defaultFontUrl?.(), [usesFont, fontId, assetUrl]);
-  const fontFamily = fontId ? `vns_${fontId}` : 'vns_runtime_default';
+  const fontSource = useMemo(() => usesFont && fontId ? assetUrl(fontId) : undefined, [usesFont, fontId, assetUrl]);
+  const fontFamily = fontId ? `vns_${fontId}` : undefined;
   const childProject = useMemo(() => object.content === 'group' ? { ...project, width: object.width * project.width, height: object.height * project.height } : project, [project, object.content, object.width, object.height]);
   const particles = useMemo(() => {
     if (particleObject.content !== 'particles') return;
@@ -225,7 +226,7 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
       {object.content === 'video' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} style={{ overflow: 'hidden' }}><video ref={videoRef} loop={object.loop ?? false} src={mediaSource} preload="auto" playsInline controls={false} style={{ width: '100%', height: '100%', objectFit: object.imageFit === 'contain' ? 'contain' : object.imageFit === 'cover' ? 'cover' : 'fill', pointerEvents: 'none' }} /></foreignObject>}
       {object.content === 'text' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}>
         {fontSource && <style>{`@font-face { font-family: ${JSON.stringify(fontFamily)}; src: url(${JSON.stringify(fontSource)}); }`}</style>}
-        <div data-visual-text style={{ width: '100%', height: '100%', display: 'flex', alignItems: object.textVerticalAlign === 'top' ? 'flex-start' : object.textVerticalAlign === 'bottom' ? 'flex-end' : 'center', justifyContent: object.textAlign === 'left' ? 'flex-start' : object.textAlign === 'right' ? 'flex-end' : 'center', overflow: 'hidden', color: object.color, textShadow: uiTextShadow({ style: object.textEffects }, 1), clipPath: textClipCss(object.textClip), fontSize: object.fontSize, fontFamily: fontSource ? fontFamily : 'sans-serif', fontStyle: object.textItalic ? 'italic' : 'normal', fontSynthesis: 'style', lineHeight: 'normal', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: object.textAlign ?? 'center' }}><span>{object.textMotion ? <ClipText motion={object.textMotion} text={object.text} elapsed={elapsed} clipEnd={object.persistent ? undefined : object.duration} playerCps={playerTextSpeed(project)} /> : object.text}</span></div>
+        <div data-visual-text style={{ width: '100%', height: '100%', display: 'flex', alignItems: object.textVerticalAlign === 'top' ? 'flex-start' : object.textVerticalAlign === 'bottom' ? 'flex-end' : 'center', justifyContent: object.textAlign === 'left' ? 'flex-start' : object.textAlign === 'right' ? 'flex-end' : 'center', overflow: 'hidden', color: object.color, textShadow: uiTextShadow({ style: object.textEffects }, 1), clipPath: textClipCss(object.textClip), fontSize: object.fontSize, fontFamily: uiFontFamily(fontId), fontStyle: object.textItalic ? 'italic' : 'normal', fontSynthesis: 'style', lineHeight: 'normal', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: object.textAlign ?? 'center' }}><span>{object.textMotion ? <ClipText motion={object.textMotion} text={object.text} elapsed={elapsed} clipEnd={object.persistent ? undefined : object.duration} playerCps={playerTextSpeed(project)} /> : object.text}</span></div>
       </foreignObject>}
       {particles && <g transform={particleShift}>{particles}</g>}
     </g>

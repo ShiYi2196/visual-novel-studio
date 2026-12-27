@@ -7,7 +7,7 @@ import { createBlueprintEncapsulationFixture } from './lib/blueprint-encapsulati
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
 import { projectSchema } from '../src/core/model';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { saveProject } from '../src/desktop/project-store';
 import { cleanVerificationDirectories, type VerificationCleanup } from './lib/verification-cleanup';
@@ -35,7 +35,7 @@ const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projec
 const dialog = () => page!.getByRole('dialog', { name: '封装为用户节点', exact: true });
 const record = (value: string) => { checks.push(value); console.log('PASS ' + checks.length + ': ' + value); };
 async function launch() {
-  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl });
   page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name);
   if (builtRenderer) expect(fileURLToPath(page.url())).toBe(path.join(root, 'dist/index.html'));
@@ -120,8 +120,8 @@ try {
   expect(module).toBeTruthy(); expect(module.kind).toBe('macro'); expect(module.exposedInputs).toHaveLength(2); expect(module.exposedOutputs).toHaveLength(1);
   expect(selection.every(id => module.nodes.some(n => n.id === id))).toBe(true);
   expect(saved.blueprints.find(g => g.id === cache.id)!.nodes.find(n => n.id === callerId)?.properties.graphId).toBe(module.id);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
-  record('真实框选片段提取两个输入和一个输出；重复名称阻止提交，1024/1280 对话框可见且无页面级溢出，替换后编译通过。');
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
+  record('真实框选片段提取两个输入和一个输出；重复名称阻止提交，1024/1280 对话框可见且无页面级溢出，替换后工程校验通过。');
 
   phase = 'one-step undo and redo';
   await page!.getByRole('button', { name: '撤销', exact: true }).click(); saved = await save();
@@ -162,7 +162,7 @@ try {
   const uiModule = saved.blueprints.find(g => g.name === '界面关闭用户节点')!; expect(uiModule).toBeTruthy();
   expect(saved.blueprints.find(g => g.id === events.id)?.uiPageId).toBe(fixture.root.id);
   expect(uiModule.nodes.some(n => n.id === closeNode.id)).toBe(true);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   await page!.screenshot({ path: path.join(output, 'page-event-encapsulated.png') });
   record('页面事件图保留归属和触发入口，只封装关闭动作；界面草稿内一次撤销/重做，保存时新模块与原事件图一同持久化。');
 

@@ -63,18 +63,19 @@ export function storedResourceName(root: string, relative: string, assetId: stri
   catch (error) { if (error instanceof ImplicitNetworkLinkError) return relative; throw error; }
 }
 
-async function resolveDiscoveryAlias(root: string, original: string, key: string, paths: ResourcePathLedger['paths'], aliases: Record<string, string> | undefined, existence: Map<string, boolean>) {
+async function resolveResourceAlias(root: string, original: string, key: string, paths: ResourcePathLedger['paths'], aliases: Record<string, string> | undefined, existence?: Map<string, boolean>, signal?: AbortSignal) {
   const seen = new Set<string>();
   let file = original;
   while (!seen.has(key)) {
+    signal?.throwIfAborted();
     seen.add(key);
     let next = aliases && Object.hasOwn(aliases, key) ? aliases[key] : undefined;
     if (!next && Object.hasOwn(paths, key)) {
-      let exists = existence.get(file);
+      let exists = existence?.get(file);
       if (exists === undefined) {
-        await checkResourceLinksAsync(file);
+        await checkResourceLinksAsync(file, signal);
         exists = await fs.access(file).then(() => true, () => false);
-        existence.set(file, exists);
+        existence?.set(file, exists);
       }
       if (!exists) next = paths[key];
     }
@@ -82,6 +83,17 @@ async function resolveDiscoveryAlias(root: string, original: string, key: string
     file = containedPath(root, next); key = next.replaceAll('\\', '/').toLowerCase();
   }
   return original;
+}
+
+export function localResourceBatch(root: string) {
+  let ledger: ResourcePathLedger | undefined;
+  return async (asset: Asset, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const original = containedPath(root, asset.path);
+    ledger ??= readResourcePaths(root);
+    const key = asset.path.replaceAll('\\', '/').toLowerCase();
+    return resolveResourceAlias(root, original, key, ledger.paths, ledger.assets?.[asset.id], undefined, signal);
+  };
 }
 
 export async function resolveAssetDiscoveryPaths(root: string, assets: readonly Asset[]): Promise<Set<string>> {
@@ -104,7 +116,7 @@ export async function resolveAssetDiscoveryPaths(root: string, assets: readonly 
       const key = relative.replaceAll('\\', '/').toLowerCase();
       const aliases = asset.id ? ledger.assets?.[asset.id] : undefined;
       known.add((aliases && Object.hasOwn(aliases, key)) || Object.hasOwn(ledger.paths, key)
-        ? await resolveDiscoveryAlias(root, file, key, ledger.paths, aliases, existence) : file);
+        ? await resolveResourceAlias(root, file, key, ledger.paths, aliases, existence) : file);
     }
   }
   return known;

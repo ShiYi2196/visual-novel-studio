@@ -12,7 +12,6 @@ import { galleryEntries } from '../src/core/gallery';
 import { managedMusicCollectionAssetIds } from '../src/core/ui-managed-collection-data';
 import { managedListSchema } from '../src/core/ui-managed-list-schema';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { createScreens } from '../src/runtime/screens';
 import { resolveUiControllerProject } from '../src/core/ui-controller-project';
 import { validateProject } from '../src/core/validate';
 import { fixtureList, managedListFixture } from '../scripts/lib/managed-lists-fixture';
@@ -212,9 +211,7 @@ test('原画廊与音乐名单停用只隐藏所关联的呈现；保留名单�
     assert.deepEqual(entries(),[]); assert.deepEqual(visibility(),[false,true]);
     const raw = project.ui.components.map(node => node.id === widget.id ? {...node,kind:'panel' as const} : node);
     assert.deepEqual([...managedListIndex(project,raw).disabledWidgets],[widget.id]);
-    const screens = createScreens(project);
-    const body = (id:string) => screens.split(`screen vn_components_${page}_component_${id}(`)[1].split('\nscreen ')[0];
-    assert.match(body(widget.id),/^    if False and /m); assert.doesNotMatch(body(caption.id),/^    if False and /m);
+
     behavior.enabled = true; owner.active = false;
     assert.deepEqual(entries(),expected); assert.deepEqual(visibility(),[false,false]);
     owner.active = true;

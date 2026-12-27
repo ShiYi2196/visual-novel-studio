@@ -5,9 +5,9 @@ import { createServer } from 'vite';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { projectSchema, type Project } from '../src/core/model';
+import { effectiveUiComponents, projectSchema, type Project } from '../src/core/model';
 import type { StudioBridge } from '../src/core/bridge';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 declare global { interface Window { __presentation: { snapshot?: () => { project: Project; dirty: boolean }; saved?: Project } } }
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,7 +34,7 @@ await page.addInitScript((initial: Project) => {
     autosave: async () => ({ savedAt: Date.now() }), importAssets: async () => null, importText: async () => null,
     preview: async () => ({ ok: true, diagnostics: [], log: '' }), exportGame: async () => null,
     checkExport: async project => ({ platform: project.exportSettings?.platform ?? 'windows', ready: true, checks: [], diagnostics: [] }),
-    assetUrl: relative => `/resources/templates/aihong/${relative}`, environment: async () => ({ sdkPath: null, appVersion: 'workbench-test' }),
+    assetUrl: relative => `/resources/templates/aihong/${relative}`, environment: async () => ({ appVersion: 'workbench-test' }),
     onRuntimeEvent: () => () => undefined, onCloseRequested: snapshot => { harness.snapshot = snapshot; return () => undefined; },
   }; window.studio = bridge;
 }, initial);
@@ -77,9 +77,10 @@ try {
   await row(dialogue.id).getByRole('button', { name: /在画布隐藏/ }).click();
   await expect(widget(dialogue.id)).toHaveCount(0);
   project = await snapshot();
-  const compiled = compileProject(project);
-  expect(compiled.diagnostics.filter(d => d.severity === 'error')).toEqual([]);
-  expect(compiled.files['game/screens.rpy']).toContain(`id "vn_component_${dialogue.id}"`);
+  expect(validateProject(project).filter(issue => issue.severity === 'error')).toEqual([]);
+  const effectiveDialogue = effectiveUiComponents(project.ui).find(component => component.id === dialogue.id);
+  expect(effectiveDialogue).toMatchObject({ page: 'say', binding: 'dialogue', editor: { hidden: true } });
+  expect(effectiveDialogue?.visible).not.toBe(false);
   checks.push('层级搜索可选中被遮挡的控件；重命名和隐藏继承控件只创建本地覆盖，游戏控件仍保留。');
 
   await row('test_cover').click();

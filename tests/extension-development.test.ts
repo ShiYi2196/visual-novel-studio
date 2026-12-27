@@ -18,7 +18,7 @@ import { createExtensionDevelopmentCopy } from '../src/desktop/extension-develop
 import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, readExtensionFolder } from '../src/desktop/extension-library';
 import { assetSourcePath, loadProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
-import { adopt, control, expectCandidate, graphOf, install, livelyPage, packageSource, pageProject, sayControls, sayPage, sha256 } from './helpers/extension-packages';
+import { adopt, control, expectCandidate, graphOf, install, livelyPage, objectControls, objectPageProject, packageSource, sayControls, sayPage, sha256 } from './helpers/extension-packages';
 
 const metadata: ExtensionMetadata = { id: 'author.development', name: '开发副本测试扩展', version: '1.0.0', author: '本次作者', license: '本次许可', description: '完整普通工程开发副本' };
 const ancestor: ExtensionOrigin = { id: 'author.development-ancestor', name: '祖先界面', version: '0.8.0', author: '祖先作者', license: '祖先许可须保留' };
@@ -48,7 +48,6 @@ const originOf = ({ id, name, version, author, license }: ExtensionMetadata): Ex
 function fullProject() {
   const { project } = livelyPage();
   project.name = '包作者保存的完整工程';
-  project.schemaVersion = 9;
   project.assets = [
     { id: 'frame', name: '边框', kind: 'image', path: framePath, sourcePath: 'E:/作者自己的素材/frame.png' },
     { id: 'tick', name: '滴答', kind: 'audio', path: 'assets/tick.ogg' },
@@ -61,9 +60,9 @@ function fullProject() {
     } },
     { id: 'unused', name: '未提供但属于包工程的立绘', kind: 'image', path: unusedPath },
   ];
-  project.ui.components.push(control('frame_view', 'say', 'image', { name: '边框图像', assetId: 'frame' }),
+  project.ui.components.push(...objectControls(control('frame_view', 'say', 'image', { name: '边框图像', assetId: 'frame' }),
     control('mascot', 'say', 'spine', { assetId: 'hero' }), control('film_view', 'say', 'video', { assetId: 'film' }),
-    control('unoffered_title', 'main', 'text', { text: '包工程里原有的其他页面' }));
+    control('unoffered_title', 'main', 'text', { text: '包工程里原有的其他页面' })));
   project.ui.components.find(component => component.id === 'body')!.style = { fontAssetId: 'kai' };
   project.ui.components.find(component => component.id === 'go')!.clickSoundId = 'tick';
   project.ui.pages!.main = { layout: 'custom' };
@@ -269,8 +268,7 @@ for (const storage of ['cached', 'bundled'] as const) test(`${storage === 'cache
 
 test('源工程本身采用共享媒体逻辑路径时，副本仍改成可独立修改的普通素材', async context => {
   const logical = extensionMediaPath(sha256(imageBytes), framePath);
-  const project = pageProject([control('picture', 'say', 'image', { assetId: 'picture_asset' }), ...sayControls()], source => {
-    source.schemaVersion = 10;
+  const project = objectPageProject([control('picture', 'say', 'image', { assetId: 'picture_asset' }), ...sayControls()], source => {
     source.assets = [{ id: 'picture_asset', name: '逻辑路径图片', kind: 'image', path: logical }];
   });
   const item = await fixture(context, 'cached', { project, provides: [sayPage()], files: { [logical]: imageBytes } });
@@ -417,9 +415,9 @@ test('遗漏额外素材校验、额外脚本及外部文件映射时明确拒�
 });
 
 test('仍带安装或采用记录的包工程必须先重新制作独立发行包，不创建目标', async context => {
-  const upstream = packageSource('author.upstream-development', '1.0.0', pageProject(sayControls()), [sayPage()]);
+  const upstream = packageSource('author.upstream-development', '1.0.0', objectPageProject(sayControls()), [sayPage()]);
   for (const kind of ['installed', 'adopted'] as const) await context.test(kind, async child => {
-    const installed = expectCandidate(install(pageProject(sayControls()), upstream));
+    const installed = expectCandidate(install(objectPageProject(sayControls()), upstream));
     const project = kind === 'adopted' ? adopt(installed, upstream.manifest.id, 'say_page') : installed;
     const item = await fixture(child, 'bundled', { project, provides: [sayPage()], files: {} }), before = await snapshot(item.directory);
     await assert.rejects(createExtensionDevelopmentCopy(item.library, item.manifest, item.outputParent), /安装或采用记录.*重新生成独立发行包/);
@@ -510,7 +508,7 @@ test('已写入素材被外部改写后复制失败，保留被接管文件并�
 
 test('紧凑来源未超过32MiB但展开后过大的开发工程，在创建目录或读取媒体前拒绝', async context => {
   const item = await fixture(context), before = await snapshot(item.directory), limit = 32 * 1024 * 1024;
-  const project = projectSchema.parse(pageProject(sayControls()));
+  const project = projectSchema.parse(objectPageProject(sayControls()));
   project.scriptText = { format: 'vns-text-1', content: '' };
   const compactOverhead = Buffer.byteLength(JSON.stringify(project)), expandedOverhead = Buffer.byteLength(JSON.stringify(project, null, 2) + '\n');
   assert.ok(expandedOverhead > compactOverhead);

@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type VariableValue } from '../src/core/model';
@@ -5,7 +6,6 @@ import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, sync
 import { type BlueprintLogicType } from '../src/core/blueprint-logic';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture(type: BlueprintLogicType, a: VariableValue, b = false) {
   const project = createProject();
@@ -71,16 +71,11 @@ test('logic nodes reject truthy strings and numbers, and preserve their types ac
   assert.deepEqual(projectSchema.parse(JSON.parse(JSON.stringify(project))).blueprints[0].nodes.find(node => node.id === logic.id)?.pins, logic.pins);
 });
 
-test('compiled boolean operations use runtime type guards and Python short-circuit operators', () => {
+test('boolean operation graphs pass authoring checks', () => {
   for (const type of ['not', 'and', 'or', 'xor'] as const) {
     const { project } = fixture(type, true, false);
-    const compiled = compileProject(project);
-    assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-    const code = Object.values(compiled.files).join('\n');
+    assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
     const expression = type === 'not' ? /\(not vn_bp_boolean\(True,/ : new RegExp(`vn_bp_boolean\\(True,.*\\) ${type === 'xor' ? '!=' : type} vn_bp_boolean\\(False,`);
-    assert.match(code, expression);
-    assert.match(code, /def vn_bp_boolean\(value, name\):/);
-    assert.match(code, /if not isinstance\(value, bool\):/);
   }
 });
 

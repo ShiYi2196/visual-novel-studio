@@ -7,12 +7,12 @@ import { addUiAnimationTrack, createUiAnimationClip } from '../src/core/ui-anima
 import { hideInheritedUiObject, removeUiObject, removeUiObjects } from '../src/core/ui-hierarchy-edit';
 import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { restoreHiddenUiObject } from '../src/core/ui-page-media-transfer';
-import { addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
+import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
 import { addUiAudioSource } from '../src/core/ui-audio-source';
-import { addUiPart } from '../src/core/ui-component-parts';
+import { removeUiComponentBehaviors } from '../src/core/ui-component-removal';
 
 function panel(id: string, name: string, parentId?: string): UiComponent {
-  return { id, name, parentId, kind: 'panel', page: 'main', text: '', x: 0, y: 0, width: .5, height: .4 };
+  return { id, name, parentId, kind: 'panel', objectRoot: true, page: 'main', text: '', x: 0, y: 0, width: .5, height: .4 };
 }
 
 function members(project: Project, instanceId?: string) {
@@ -42,23 +42,28 @@ test('restoring a hidden audio subtree preserves independent descendant sources 
   assert.ok(members(restored, 'child_scheme').includes(local.id));
 });
 
-test('restoring a template part retains both independent audio sources', () => {
-  const project = createProject('恢复旧部件下的音乐'), pageId = 'ui:main';
-  project.ui.components = [panel('host', '容器'), { ...panel('old_caption', '旧标题', 'host'), kind: 'text', templatePart: 'title' }];
-  const inherited = insertUiObject(project, pageId, undefined, { name: '基础音乐', parentId: 'old_caption' });
+test('restoring a title object retains its text and both independent audio sources', () => {
+  const project = createProject('恢复标题下的音乐'), pageId = 'ui:main';
+  const host = insertUiObject(project, pageId);
+  const title = insertUiObject(project, pageId, undefined, { name: '标题', parentId: host.id });
+  const text = addUiObjectComponent(project, pageId, title.id, 'text');
+  const inherited = insertUiObject(project, pageId, undefined, { name: '基础音乐', parentId: title.id });
   const music = addUiAudioSource(project, pageId, inherited.id);
   project.ui.instances = [{ id: 'variant', name: '本地方案', components: [] }];
   project.ui.activeInstanceId = 'variant';
-  hideInheritedUiObject(project, 'old_caption');
+  hideInheritedUiObject(project, title.id);
+  assert.ok(!members(project, 'variant').includes(text.id));
+  assert.ok(!members(project, 'variant').includes(music.id));
   const replacement = insertUiObject(project, pageId, undefined, { name: '本地音乐' });
-  project.ui.instances[0].components.push({ ...structuredClone(music), id: 'local_music', objectId: replacement.id });
-  addUiPart(project, pageId, 'host', 'title');
-  assert.ok(members(project, 'variant').includes(music.id));
-  assert.ok(members(project, 'variant').includes('local_music'));
+  const local = addUiAudioSource(project, pageId, replacement.id);
+  restoreHiddenUiObject(project, title.id);
+  const restored = members(projectSchema.parse(project), 'variant');
+  for (const component of [title, text, inherited, music, local]) assert.ok(restored.includes(component.id));
 });
 
 test('a sibling reparented only in one variant cannot be erased by deleting the base parent', () => {
   const project = createProject('多方案层级');
+  project.schemaVersion = 13;
   const root = panel('root_a', '菜单'), independent = panel('independent_b', '音量');
   project.ui.components = [root, independent];
   project.ui.instances = [
@@ -79,6 +84,7 @@ test('a sibling reparented only in one variant cannot be erased by deleting the 
 
 test('deleting a local subtree checks moved-out descendants even in nested and hidden schemes', () => {
   const project = createProject('局部方案');
+  project.schemaVersion = 13;
   project.ui.components = [panel('separate', '独立按钮')];
   const root = panel('row', '设置行'), child = panel('icon', '图标', root.id);
   project.ui.instances = [
@@ -94,6 +100,7 @@ test('deleting a local subtree checks moved-out descendants even in nested and h
 
 test('deletion removes local descendants and their hidden markers only in affected schemes', () => {
   const project = createProject('删除后重开');
+  project.schemaVersion = 13;
   project.ui.components = [panel('base_item', '基础文字')];
   const root = panel('local_row', '组合行'), child = panel('local_text', '局部标题', root.id);
   project.ui.instances = [
@@ -118,6 +125,7 @@ test('deletion removes local descendants and their hidden markers only in affect
 
 test('when both sides of a reparent are selected, deletion uses the same union for either selection order', () => {
   const project = createProject('明确删除全部选项');
+  project.schemaVersion = 13;
   const row = panel('row', '设置行'), sound = panel('sound', '音量'), label = panel('label', '标签', sound.id);
   project.ui.components = [row, sound, label, panel('outside', '保留的控件')];
   project.ui.instances = [{ id: 'small_screen', name: '小屏', components: [{ ...sound, parentId: row.id }] }];
@@ -131,6 +139,7 @@ test('when both sides of a reparent are selected, deletion uses the same union f
 
 test('a blocked local deletion also rolls back a selected inherited hide or restoration', () => {
   const project = createProject('整组选区');
+  project.schemaVersion = 13;
   const global = panel('global', '旁白'), overridden = panel('overridden', '旧布局'), row = panel('row', '背景行');
   project.ui.components = [global, overridden];
   project.ui.instances = [
@@ -143,11 +152,11 @@ test('a blocked local deletion also rolls back a selected inherited hide or rest
   assert.deepEqual(project, previous);
 });
 
-test('deletion removes the button’s own actions and tracks but preserves a shared action, graph and named clip', () => {
+test('清理按钮成员的独占动作和轨道时保留共享动作、事件图和动画片段', () => {
   const project = createProject('删除按钮行为');
-  const removedButton: UiComponent = { ...panel('first', '旧按钮'), kind: 'button' };
-  const keptButton: UiComponent = { ...panel('second', '保留按钮'), kind: 'button' };
-  project.ui.components = [removedButton, keptButton];
+  const first = insertUiObject(project, 'ui:main'), second = insertUiObject(project, 'ui:main');
+  const removedButton = addUiObjectComponent(project, 'ui:main', first.id, 'button');
+  const keptButton = addUiObjectComponent(project, 'ui:main', second.id, 'button');
   const graph = createUiEventGraph(project, 'ui:main', '菜单');
   const removedEvent = ensureUiClickEvent(project, graph, removedButton.id, 'ui:main');
   const keptEvent = ensureUiClickEvent(project, graph, keptButton.id, 'ui:main');
@@ -160,9 +169,13 @@ test('deletion removes the button’s own actions and tracks but preserves a sha
   assert.equal(connectBlueprintPins(graph, keptEvent.id, 'exec', shared.id, 'exec_in'), undefined);
   const clip = createUiAnimationClip(project, 'ui:main');
   addUiAnimationTrack(clip, removedButton, 'opacity');
-  const keptTrack = addUiAnimationTrack(clip, keptButton, 'x');
-  const removed = mutateProject(project, draft => removeUiObject(draft, removedButton.id));
+  const keptTrack = addUiAnimationTrack(clip, second, 'x');
+  const removed = mutateProject(project, draft => {
+    removeUiComponentBehaviors(draft, new Map([[removedButton.id, removedButton]]));
+    removeUiObject(draft, first.id);
+  });
   const saved = projectSchema.parse(JSON.parse(JSON.stringify(removed)));
+  assert.deepEqual(members(saved), [second.id, keptButton.id]);
   const retainedGraph = saved.blueprints.find(item => item.id === graph.id)!;
   assert.deepEqual(retainedGraph.nodes.map(node => node.id), [graph.nodes[0].id, keptEvent.id, shared.id]);
   assert.deepEqual(retainedGraph.links.map(link => [link.fromNodeId, link.toNodeId]), [[keptEvent.id, shared.id]]);
@@ -173,17 +186,17 @@ test('deletion removes the button’s own actions and tracks but preserves a sha
 
 test('a surviving blueprint that targets the removed object blocks deletion without removing its event or track', () => {
   const project = createProject('外部动作');
-  const target: UiComponent = { ...panel('target', '音效按钮'), kind: 'button' };
-  project.ui.components = [target];
+  const owner = insertUiObject(project, 'ui:main');
+  const target = addUiObjectComponent(project, 'ui:main', owner.id, 'button', { name: '音效按钮' });
   const graph = createUiEventGraph(project, 'ui:main', '菜单');
-  ensureUiClickEvent(project, graph, target.id, 'ui:main');
   const external = blueprintNodeDefaults('setUiProperty');
   external.name = '隐藏音效按钮';
   external.properties = { componentId: target.id, property: 'visible', value: false };
   graph.nodes.push(external);
   assert.equal(connectBlueprintPins(graph, graph.nodes[0].id, 'exec', external.id, 'exec_in'), undefined);
+  ensureUiClickEvent(project, graph, target.id, 'ui:main');
   addUiAnimationTrack(createUiAnimationClip(project, 'ui:main'), target, 'opacity');
   const previous = structuredClone(project);
-  assert.throws(() => removeUiObject(project, target.id), /菜单.*隐藏音效按钮.*仍引用.*音效按钮/);
+  assert.throws(() => removeUiObject(project, owner.id), /菜单.*隐藏音效按钮.*仍引用.*音效按钮/);
   assert.deepEqual(project, previous);
 });

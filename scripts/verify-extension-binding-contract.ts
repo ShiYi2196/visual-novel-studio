@@ -8,21 +8,16 @@ import { addGameDataParameter } from '../src/core/game-data';
 import { createProject } from '../src/core/model';
 import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { readExtensionFolder } from '../src/desktop/extension-library';
-import { parseProject, saveProject } from '../src/desktop/project-store';
-import { pythonLiteral } from '../src/runtime/literals';
-import { buildProject, runRenpy } from '../src/runtime/service';
+import { loadProject, saveProject } from '../src/desktop/project-store';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
-import { isolateRenpySaves } from './lib/renpy-saves';
-import { preserveRenpyScreenshots } from './lib/text-typography';
 import { uiImageFixturePng } from './lib/ui-image-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 if (installedExecutable) throw new Error('验收需要当前源码的开发构建。');
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
-const sdk = process.env.VNS_RENPY_SDK ?? path.join(root, 'resources/runtime');
 const output = path.join(root, 'artifacts/stage-viewport-2026-11-25/binding-contract', new Date().toISOString().replaceAll(':', '-') + '-' + process.pid);
 const scratch = path.join(output, 'scratch'), authorDir = path.join(scratch, 'author'), workDir = path.join(scratch, 'reader'), packages = path.join(scratch, 'packages');
-const workFile = path.join(workDir, 'project.vns.json'), previousSaves = process.env.RENPY_PATH_TO_SAVES;
+const workFile = path.join(workDir, 'project.vns.json');
 const report: Record<string, unknown> = { status: 'running' }, pageErrors: string[] = [];
 const packageName = '换图与通关标记', line = '这是接收作品里的台词。';
 let app: ElectronApplication | undefined, page: Page | undefined;
@@ -95,56 +90,8 @@ async function closeEditor() {
 }
 const chooseFile = (name: string) => app!.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, name);
 
-function gameTest(picture: string, button: string, label: string, gameData: string) {
-  return `init 1000 python:
-    def qa_shown(image):
-        return (vn_ui_get(${pythonLiteral(picture)}, "imageStatus") == "loaded" and vn_ui_get(${pythonLiteral(picture)}, "imageSource") == image
-            and vn_ui_get(${pythonLiteral(picture)}, "imageSourceWidth") == 64 and vn_ui_get(${pythonLiteral(picture)}, "imageSourceHeight") == 32)
-
-    def qa_blocks_game_write():
-        try:
-            vn_parameter_set(${pythonLiteral(gameData)}, False, False)
-        except Exception as problem:
-            return "只能读取" in str(problem)
-        return False
-
-testsuite global:
-    before testcase:
-        $ _test.timeout = 20.0
-        $ _test.screenshot_directory = "tests/screenshots"
-        $ preferences.text_cps = 0
-        $ preferences.afm_enable = False
-    teardown:
-        exit
-
-testcase receiving_work_supplies_values_and_lifetimes:
-    pause until screen "main_menu"
-    click id "vn_main_start"
-    pause until ${pythonLiteral(line)}
-    pause until eval (qa_shown("first_image"))
-    assert eval (persistent.vn_var_reader_done is False and vn_var_reader_view == "first_image" and persistent.vn_var_reader_pick == "second_image")
-    assert eval (renpy.get_widget("say", ${pythonLiteral('vn_component_' + label)}) is not None and vn_parameter_get(${pythonLiteral(gameData)}) is True)
-    $ qa_write_refused = qa_blocks_game_write()
-    assert eval (qa_write_refused and vn_parameter_get(${pythonLiteral(gameData)}) is True)
-    screenshot "01-work-initial.png"
-    click id ${pythonLiteral('vn_component_' + button)} pos (.5, .5)
-    pause until eval (qa_shown("second_image"))
-    assert eval (persistent.vn_var_reader_done is True and vn_var_reader_view == "second_image" and persistent.vn_var_reader_pick == "second_image")
-    assert ${pythonLiteral(line)}
-    screenshot "02-package-wrote.png"
-    run MainMenu(confirm=False)
-    pause until screen "main_menu"
-    click id "vn_main_start"
-    pause until ${pythonLiteral(line)}
-    pause until eval (qa_shown("first_image"))
-    assert eval (persistent.vn_var_reader_done is True and vn_var_reader_view == "first_image" and persistent.vn_var_reader_pick == "second_image")
-    screenshot "03-new-game.png"
-`;
-}
-
 try {
   await fs.mkdir(packages, { recursive: true });
-  await isolateRenpySaves(scratch);
   const author = authorWork(), reader = readerWork(), authorFile = path.join(authorDir, 'project.vns.json');
   for (const directory of [authorDir, workDir]) await fs.mkdir(path.join(directory, 'assets'), { recursive: true });
   await fs.writeFile(path.join(authorDir, 'assets/author-only.png'), uiImageFixturePng());
@@ -177,6 +124,7 @@ try {
 
   const manager = await openEditor(workFile, 'reader-profile', reader.project.name);
   const initial = await fs.readFile(workFile), review = manager.getByRole('region', { name: '影响预览' });
+  const baseline = (await loadProject(workFile, undefined, null)).project;
   await chooseFile(path.join(folder, 'extension.vns.json')); await manager.getByRole('button', { name: '选择本地扩展…' }).click();
   await manager.locator(`[data-extension-id="${source.manifest.id}"]`).click();
   const selector = (name: string) => manager.getByLabel('作品参数：' + name, { exact: true });
@@ -198,32 +146,21 @@ try {
   await manager.getByRole('button', { name: '用作对话页' }).click();
   await review.getByRole('button', { name: '确认采用' }).click(); await expect(review).toBeHidden();
   await closeEditor(); assert.deepEqual(pageErrors, []);
-  const adopted = parseProject(JSON.parse(await fs.readFile(workFile, 'utf8'))).project;
-  const baseline = parseProject(JSON.parse(initial.toString('utf8'))).project;
+  const adopted = (await loadProject(workFile, undefined, null)).project;
   assert.deepEqual(adopted.variables, baseline.variables); assert.deepEqual(adopted.assets, baseline.assets);
   const installed = adopted.extensions?.installed.find(row => row.id === source.manifest.id);
   assert.ok(installed); assert.deepEqual(installed.bindings, choices);
   report.desktop = { choices, unchangedParameters: baseline.variables.length, unchangedAssets: baseline.assets.length };
 
-  const game = path.join(scratch, 'game'), id = (name: string) => { const value = installed.idMap['page_say/control/' + name]; assert.ok(value); return value; };
-  const built = await buildProject({ project: adopted, projectDir: workDir, outputDir: game, sdkRoot: sdk, development: true });
-  await fs.writeFile(path.join(output, 'build.log'), built.log + '\n' + JSON.stringify(built.diagnostics));
-  assert.equal(built.ok, true, `构建失败：${built.log.slice(-2000)} ${JSON.stringify(built.diagnostics)}`);
-  const tests = gameTest(id('picture'), id('apply_picture'), id('label'), reader.speakerFlag);
-  await fs.writeFile(path.join(game, 'game/testcases.rpy'), tests); await fs.writeFile(path.join(output, 'testcases.rpy'), tests);
-  const result = await runRenpy(sdk, game, ['test', '--report-detailed'], { savedir: path.join(scratch, 'saves'), timeoutMs: 150_000, env: { RENPY_RENDERER: 'gl2' } });
-  await fs.writeFile(path.join(output, 'runtime.log'), result.log); await preserveRenpyScreenshots(game, path.join(output, 'screenshots'));
-  assert.equal(result.code, 0, result.log.slice(-5000)); assert.match(result.log, /Test cases\s*:\s*1\s*\|\s*1 passed/);
-  const assertions = tests.split('\n').filter(row => row.startsWith('    assert ')).length;
-  assert.match(result.log, new RegExp(`Assertions\\s*:\\s*${assertions}\\s*\\|\\s*${assertions} passed`));
-  const screenshots = (await fs.readdir(path.join(output, 'screenshots'))).filter(name => name.endsWith('.png')).sort();
-  assert.deepEqual(screenshots, ['01-work-initial.png', '02-package-wrote.png', '03-new-game.png']);
-  report.runtime = { cases: 1, assertions, screenshots }; report.status = 'passed';
+  for (const name of ['picture', 'apply_picture', 'label']) {
+    const id = installed.idMap['page_say/control/' + name];
+    assert.ok(id && adopted.ui.components.some(component => component.id === id), '未保留扩展控件映射：' + name);
+  }
+  report.status = 'passed';
 } catch (error) {
   report.error = error instanceof Error ? error.stack : String(error); report.status = 'failed'; process.exitCode = 1;
   if (page && !page.isClosed()) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined);
 } finally {
-  if (previousSaves === undefined) delete process.env.RENPY_PATH_TO_SAVES; else process.env.RENPY_PATH_TO_SAVES = previousSaves;
   try { await closeEditor(); } catch (error) { report.closeError = String(error); report.status = 'failed'; process.exitCode = 1; }
   const cleanup = await cleanVerificationDirectories(output, ['scratch']);
   if (cleanup.errors.length) { report.status = 'failed'; process.exitCode = 1; }

@@ -8,16 +8,17 @@ import type { StoryConnectionTarget } from '../core/story-connection-edit';
 import { FlowTransitionInspector, originalStoryTransition } from './FlowTransitionInspector';
 import type { Commit } from './editor';
 import type { StudioEdge } from './SelectableEdge';
+import type { AssetUrl } from './StageEditor';
 
 function transitionEdge(source: StoryNode, port: string): StudioEdge {
   const target = targets(source).find(output => output.port === port)?.target;
   return { id: `module:${source.id}:${port}`, source: source.id, sourceHandle: port, target: target ?? '', type: 'studio', data: { label: '段落衔接', storySource: source.id, storyPort: port, storyTarget: target } };
 }
 
-export function ScriptModuleConnection({ project, source, passage, target, exit, active, options, activate, commit, select, inspect }: {
+export function ScriptModuleConnection({ project, source, passage, target, exit, active, options, activate, assetUrl, commit, select, inspect }: {
   project: Project; source: StoryNode; passage?: StoryNode; target?: StoryNode; exit: ScriptModuleExit;
   active: boolean; options: readonly StoryConnectionTarget[]; activate: () => void;
-  commit: Commit; select: (id: string) => void; inspect: () => void;
+  assetUrl: AssetUrl; commit: Commit; select: (id: string) => void; inspect: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [originalExpanded, setOriginalExpanded] = useState(false);
@@ -61,13 +62,13 @@ export function ScriptModuleConnection({ project, source, passage, target, exit,
     </div>
     {error && <p className="danger-text" role="alert">{error}</p>}
     {expanded && <div className="script-module-transition-content">
-      <FlowTransitionInspector project={project} edge={transitionEdge(source, exit.port)} showConnection={false} commit={commit}
+      <FlowTransitionInspector project={project} edge={transitionEdge(source, exit.port)} showConnection={false} assetUrl={assetUrl} commit={commit}
         onLocateStory={select} onLocateGameFlow={() => {}} onInspectSource={inspect} report={setError} />
       {folded && passage && previousTransition && <div className="script-module-original-transition">
         <button type="button" className="text-button" aria-expanded={originalExpanded} onClick={() => setOriginalExpanded(value => !value)}>
           <ChevronDown size={13} style={{ transform: originalExpanded ? 'rotate(180deg)' : undefined }} />段落原有出口过渡 · {flowTransitionSummary(previousTransition)}
         </button>
-        {originalExpanded && <FlowTransitionInspector project={project} edge={transitionEdge(passage, 'next')} showConnection={false} commit={commit}
+        {originalExpanded && <FlowTransitionInspector project={project} edge={transitionEdge(passage, 'next')} showConnection={false} assetUrl={assetUrl} commit={commit}
           onLocateStory={select} onLocateGameFlow={() => {}} onInspectSource={() => {}} report={setError} />}
       </div>}
     </div>}

@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUiPagePreviewFixture } from '../scripts/lib/ui-page-preview-fixture';
 import { uiStageFixture } from '../scripts/lib/ui-stage-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
-import { compileProject } from '../src/runtime/compiler';
 
 const click = (componentId: string): UiPreviewEvent => ({ kind: 'click', componentId });
 const advance = (seconds: number): UiPreviewEvent => ({ kind: 'advance', seconds });
@@ -210,14 +210,5 @@ test('generated callbacks capture page tokens and cancellation guards cover loop
   f.chain(outer, outer.nodes[0], loop); f.link(outer, loop, 'loop_body', call, 'exec_in');
   const confirm = f.add(outer, 'confirmMessage'); f.link(outer, loop, 'completed', confirm, 'exec_in');
   synchronizeBlueprintSignatures(f.project);
-  const built = compileProject(f.project);
-  assert.deepEqual(built.diagnostics.filter(d => d.severity === 'error'), []);
-  const script = built.files['game/story.rpy'], screens = built.files['game/screens.rpy'];
-  assert.ok(script.includes('$ renpy.dynamic("vn_bp_task", "vn_bp_wait")'));
-  assert.ok(script.includes('while vn_bp_task_alive(vn_bp_task) and vn_bp_local("vn_bp_index_'));
-  assert.match(script, /call vn_blueprint_.* from vn_blueprint_nested_.*\n\s+if not vn_bp_task_alive\(vn_bp_task\):\n\s+\$ vn_bp_leave_frame\(\)\n\s+return/);
-  assert.match(script, /call vn_confirm_prompt.*\n\s+if not vn_bp_task_alive\(vn_bp_task\):\n\s+\$ vn_bp_leave_frame\(\)\n\s+return/);
-  assert.ok(screens.includes(`Function(vn_run_ui_show, "${f.show.id}", page_id="waiting_page")`));
-  assert.ok(screens.includes(`Function(vn_run_blueprint, "${f.closer.id}", page_id="waiting_page", button_id="close_button")`));
-  assert.ok(screens.includes('timer 0.5 repeat True action Function(vn_run_blueprint,'));
+  assert.deepEqual(validateProject(f.project).filter(d => d.severity === 'error'), []);
 });

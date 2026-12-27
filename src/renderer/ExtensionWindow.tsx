@@ -57,14 +57,6 @@ export function ExtensionWindow() {
       if (!result.repair) throw new Error(result.message || '补齐素材已取消。');
       return result.repair;
     },
-    setRuntimeExtensionTrust: async (manifest, trusted) => {
-      const result = await currentRequest.current({ kind: 'runtime-trust', manifest, trusted });
-      if (!result.runtimeInfo) throw new Error(result.message || '未能更新代码信任。');
-      return result.runtimeInfo;
-    },
-    addRuntimeExtensionSource: async () => (await currentRequest.current({ kind: 'runtime-import' })).runtimeInfo ?? null,
-    createRuntimeExtension: async () => (await currentRequest.current({ kind: 'runtime-create' })).directory ?? null,
-    publishRuntimeExtension: async () => (await currentRequest.current({ kind: 'runtime-publish' })).runtimeInfo ?? null,
     addEditorPluginSource: async () => (await currentRequest.current({ kind: 'editor-plugin-import' })).editorPluginInfo ?? null,
     createEditorPlugin: async () => (await currentRequest.current({ kind: 'editor-plugin-create' })).directory ?? null,
     publishEditorPlugin: async () => (await currentRequest.current({ kind: 'editor-plugin-publish' })).editorPluginInfo ?? null,
@@ -91,11 +83,6 @@ export function ExtensionWindow() {
     onApply={async (command, manifest, mount) => {
       const result = await request({ kind: 'apply', command, manifest, mount });
       if (result.status !== 'completed') throw new Error(result.message || '扩展操作已取消。');
-      return result.message;
-    }}
-    onRuntimeEdit={async action => {
-      const result = await request(action.kind === 'install' ? { kind: 'runtime-install', manifest: action.manifest } : { kind: 'runtime-remove', packageId: action.packageId });
-      if (result.status !== 'completed') throw new Error(result.message || '高级代码扩展操作已取消。');
       return result.message;
     }}
     onClose={() => { void studio?.closeExtensionWindow?.().catch(reason => setError(errorMessage(reason))); }} />;

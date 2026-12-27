@@ -1,7 +1,7 @@
 import { cloneData } from "./project-mutation";
 import { projectGraphs } from './project-resources';
 import { actionSchema, type Project, type VisualObject } from './model';
-import { applyVisualInputs, createVisualObject, retimeVisualObject, visualInputFields } from './visual-object';
+import { applyVisualInputsWithAuthoredVideoDuration, createVisualObject, retimeVisualObject, visualInputFields, type VisualInputValues } from './visual-object';
 import { visualInputScalar, visualParameterEntries } from './visual-parameters';
 
 export function assertCompositionInsertion(project: Pick<Project, 'blueprints' | 'timelinePresets'>, parentId: string, resourceId: string) {
@@ -29,7 +29,7 @@ export function compositionResourceRoot(project: Pick<Project, 'blueprints' | 't
   const node = graph?.nodes.find(item => item.type === 'savedAction');
   const root = node && actionSchema.parse(JSON.parse(String(node.properties.action)));
   if (!root || root.kind !== 'visual' || root.content !== 'group') throw new Error('组合资源已不存在。');
-  const values: Record<string, import('./model').VariableValue> = {};
+  const values: VisualInputValues = {};
   const forwarded = deferParameters ? new Set(visualParameterEntries(root, []).filter(entry => entry.path.at(-2) !== 'parameterValues').map(entry => JSON.stringify(entry.path))) : undefined;
   for (const field of visualInputFields(root)) {
     if (forwarded?.has(JSON.stringify(field.path))) continue;
@@ -39,7 +39,7 @@ export function compositionResourceRoot(project: Pick<Project, 'blueprints' | 't
     const value = reader ? graph!.exposedInputs.find(item => item.id === reader.properties.inputId)?.defaultValue : node!.properties['object_' + field.key];
     if (value !== undefined) values[field.key] = visualInputScalar(field.name, value);
   }
-  return applyVisualInputs(root, values, undefined, !deferParameters);
+  return applyVisualInputsWithAuthoredVideoDuration(root, values, undefined, !deferParameters);
 }
 
 function derivedId(instanceId: string, sourceId: string) {
@@ -75,6 +75,10 @@ export function materializeVisualCompositions(project: Pick<Project, 'blueprints
     result.maskAssetId = root.maskAssetId; result.dissolve = root.dissolve;
     // Instance animation is an additional transform; source effects remain authored in the resource.
     result.curves = root.curves;
+    if (root.persistent !== undefined) result.persistent = root.persistent;
+    if (root.lifetime !== undefined) result.lifetime = root.lifetime;
+    if (root.visualTransitions !== undefined) result.visualTransitions = cloneData(root.visualTransitions);
+    if (root.transitionWait !== undefined) result.transitionWait = root.transitionWait;
     stack = [...stack, root.compositionId];
   }
   if (result.children) result.children = result.children.map(child => materializeVisualCompositions(project, child, stack));

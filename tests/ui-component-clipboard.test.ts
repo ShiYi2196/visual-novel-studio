@@ -4,25 +4,41 @@ import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } fro
 import { createProject, effectiveUiComponents, projectSchema, type UiComponent } from '../src/core/model';
 import { createUiParameterBinding, uiClickHandlers } from '../src/core/ui-logic';
 import { listUiParameterBindings } from '../src/core/ui-parameter-links';
-import { insertUiTemplate, readUiTemplate, setUiSharedTemplateFontSize } from '../src/core/ui-component-templates';
+import { insertUiObjectRecipe } from '../src/core/ui-object-recipes';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { reparentUiComponent, reorderUiList } from '../src/core/ui-hierarchy';
 import { createUiAnimationClip, addUiAnimationTrack, uiAnimationClipProblems } from '../src/core/ui-animation-clips';
 import { mutateProject } from '../src/core/project-mutation';
 import { behaviorScriptPins, compileBehaviorScript } from '../src/core/behavior-script';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
+import { addUiObjectComponent, addUiObjectPageMedia, insertUiObject, uiObjectMembers, uiObjectRoot } from '../src/core/ui-objects';
 import { dialogueIndicatorSetting } from '../src/core/ui-page-media';
 import { addUiAudioSource } from '../src/core/ui-audio-source';
 import { createUiPrefab, instantiateUiPrefab } from '../src/core/ui-prefab';
 
+function member(components: readonly UiComponent[], ownerId: string, kind: UiComponent['kind']) {
+  const result = uiObjectMembers(components, ownerId).find(item => item.kind === kind);
+  assert.ok(result, `对象 ${ownerId} 缺少 ${kind} 组件`);
+  return result;
+}
+
+function childMember(components: readonly UiComponent[], parentId: string, kind: UiComponent['kind']) {
+  const result = components.find(item => item.kind === kind && item.objectId && uiObjectRoot(components, item.id)?.parentId === parentId);
+  assert.ok(result?.objectId);
+  return result;
+}
+
 function fixture() {
-  const project = createProject('控件复制'), rect = { x: 0, y: 0, width: .2, height: .2 };
-  const button: UiComponent = { ...rect, id: 'button', page: 'custom', kind: 'button', text: '按钮' };
-  const icon: UiComponent = { ...rect, id: 'icon', page: 'custom', kind: 'image', text: '', parentId: button.id, assetId: 'picture' };
-  const label: UiComponent = { ...rect, id: 'label', page: 'custom', kind: 'text', text: '同页另一项' };
-  project.assets = [{ id: 'picture', kind: 'image', name: '图标', path: 'icon.png' }];
-  project.ui.customPages = [{ id: 'source', name: '来源', modal: true, components: [button, icon, label] }, { id: 'target', name: '目标', modal: true, components: [] }];
+  const project = createProject('对象复制');
+  project.assets = [{ id: 'picture', kind: 'image', name: '图标', path: 'assets/icon.png' }];
+  project.ui.customPages = [{ id: 'source', name: '来源', modal: true, components: [] }, { id: 'target', name: '目标', modal: true, components: [] }];
+  const items = project.ui.customPages[0].components;
+  const owner = insertUiObjectRecipe(project, 'source', 'imageButton', { text: '按钮' });
+  const button = member(items, owner.id, 'button'), caption = member(items, owner.id, 'text');
+  const icon = childMember(items, owner.id, 'image');
+  icon.assetId = 'picture';
+  const other = insertUiObject(project, 'source', 'text', { text: '同页另一项' });
+  const label = member(items, other.id, 'text');
   const clip = createUiAnimationClip(project, 'source');
   const track = addUiAnimationTrack(clip, icon, 'opacity'); track.keys.at(-1)!.value = .5;
   const shared = createBlueprintGraph('ui', '共用回调'); button.events = { onClick: shared.id };
@@ -36,16 +52,18 @@ function fixture() {
     assert.equal(connectBlueprintPins(graph, from.id, output, to.id, input), undefined);
   }
   project.blueprints.push(graph, shared);
-  return { project, graph, shared, clip, button, icon, label, click, write, target };
+  return { project, graph, shared, clip, owner, button, caption, icon, label, click, write, target };
 }
 
 test('one selection maps event chains, typed references between roots and animation tracks, while preserving a shared callback', () => {
   const { project, graph, shared, clip, button, icon, label } = fixture();
   const source = captureUiSelection(project, 'source', [button.id, icon.id, label.id]);
-  const [buttonCopy, labelCopy] = pasteUiSelection(project, source, 'source');
-  const items = project.ui.customPages[0].components, iconCopy = items.find(c => c.parentId === buttonCopy)!;
+  assert.deepEqual(source.roots, [button.objectId, label.objectId]);
+  const [ownerCopy, otherCopy] = pasteUiSelection(project, source, 'source');
+  const items = project.ui.customPages[0].components, iconCopy = childMember(items, ownerCopy, 'image');
+  const buttonCopy = member(items, ownerCopy, 'button'), labelCopy = member(items, otherCopy, 'text');
   assert.notEqual(iconCopy.id, icon.id); assert.equal(iconCopy.assetId, icon.assetId);
-  const [event, callback] = uiClickHandlers(project, 'source', buttonCopy);
+  const [event, callback] = uiClickHandlers(project, 'source', buttonCopy.id);
   assert.equal(event.source, 'event'); assert.equal(callback.graphId, shared.id);
   const edited = project.blueprints.find(item => item.id === graph.id)!;
   const play = edited.nodes.find(node => node.id === edited.links.find(link => link.fromNodeId === event.nodeId)!.toNodeId)!;
@@ -54,10 +72,10 @@ test('one selection maps event chains, typed references between roots and animat
   assert.notEqual(copiedClip.tracks[0].keys[0].id, clip.tracks[0].keys[0].id);
   const copyWrite = edited.nodes.find(node => node.id === edited.links.find(link => link.fromNodeId === play.id)!.toNodeId)!;
   const literal = edited.nodes.find(node => node.id === edited.links.find(link => link.toNodeId === copyWrite.id && link.toPinId === 'componentId')!.fromNodeId)!;
-  assert.equal(literal.properties.value, labelCopy); assert.equal(copyWrite.properties.value, icon.id);
+  assert.equal(literal.properties.value, labelCopy.id); assert.equal(copyWrite.properties.value, icon.id);
   assert.deepEqual(uiAnimationClipProblems(project, copiedClip), []);
   const reopened = projectSchema.parse(JSON.parse(JSON.stringify(project)));
-  assert.deepEqual(uiClickHandlers(reopened, 'source', buttonCopy), [event, callback]);
+  assert.deepEqual(uiClickHandlers(reopened, 'source', buttonCopy.id), [event, callback]);
   assert.deepEqual(uiClickHandlers(project, 'source', button.id).map(handler => handler.source), ['event', 'callback']);
 });
 
@@ -75,14 +93,14 @@ test('cross-page paste preflights external component and page variable dependenc
 });
 
 test('cross-page cut moves current data, keeps component and animation identities, and the move fits a single history transaction', () => {
-  const { project, shared, clip, button, icon, label } = fixture();
+  const { project, shared, clip, button, caption, icon, label } = fixture();
   const cut = captureUiSelection(project, 'source', [button.id, label.id], { cut: true });
-  button.text = '剪切之后的新标题';
-  const next = mutateProject(project, draft => { assert.deepEqual(pasteUiSelection(draft, cut, 'target'), [button.id, label.id]); });
-  assert.equal(project.ui.customPages[0].components.length, 3); assert.equal(project.ui.customPages[1].components.length, 0);
+  caption.text = '剪切之后的新标题';
+  const next = mutateProject(project, draft => { assert.deepEqual(pasteUiSelection(draft, cut, 'target'), [button.objectId, label.objectId]); });
+  assert.equal(project.ui.customPages[0].components.length, 8); assert.equal(project.ui.customPages[1].components.length, 0);
   const reopened = projectSchema.parse(JSON.parse(JSON.stringify(next)));
   assert.equal(reopened.ui.customPages[0].components.length, 0);
-  assert.equal(reopened.ui.customPages[1].components.find(item => item.id === button.id)?.text, button.text);
+  assert.equal(member(reopened.ui.customPages[1].components, button.objectId!, 'text').text, caption.text);
   const handlers = uiClickHandlers(reopened, 'target', button.id);
   assert.equal(handlers.length, 2); assert.equal(handlers[1].graphId, shared.id);
   assert.equal(uiClickHandlers(reopened, 'source', button.id).length, 0);
@@ -121,76 +139,101 @@ test('a shared callback hard-coded to the original icon explains the conflict be
   assert.deepEqual(project, before);
 });
 
-test('duplicating just a template part produces an ordinary child, while the group preserves the part role', () => {
-  const { project, button, icon } = fixture();
-  project.schemaVersion = 2; button.template = { kind: 'imageButton' }; icon.templatePart = 'icon';
-  const [part] = pasteUiSelection(project, captureUiSelection(project, 'source', [icon.id], { detach: false }), 'source');
-  assert.equal(project.ui.customPages[0].components.find(c => c.id === part)!.templatePart, undefined);
-  const [copy] = pasteUiSelection(project, captureUiSelection(project, 'source', [button.id]), 'source');
-  assert.equal(project.ui.customPages[0].components.filter(c => c.parentId === copy && c.templatePart === 'icon').length, 1);
+test('单独复制图标成员时保留所属子对象，整组复制时重映射父子关系', () => {
+  const { project, owner, icon } = fixture();
+  const items = project.ui.customPages[0].components;
+  const selection = captureUiSelection(project, 'source', [icon.id], { detach: false });
+  assert.deepEqual(selection.roots, [icon.objectId]);
+  const [child] = pasteUiSelection(project, selection, 'source');
+  assert.notEqual(child, icon.objectId);
+  assert.equal(uiObjectRoot(items, child)?.parentId, owner.id);
+  const image = member(items, child, 'image');
+  assert.notEqual(image.id, icon.id);
+  assert.equal(image.assetId, icon.assetId);
+  const [copy] = pasteUiSelection(project, captureUiSelection(project, 'source', [owner.id]), 'source');
+  const children = items.filter(item => item.parentId === copy);
+  assert.equal(children.length, 2);
+  for (const item of children) {
+    const copiedIcon = member(items, item.id, 'image');
+    assert.ok(![icon.id, image.id].includes(copiedIcon.id));
+    assert.equal(copiedIcon.assetId, icon.assetId);
+  }
 });
 
-test('a title cut or copied to the page root keeps its appearance but stops following the old row', () => {
+test('复制标题保留捕获时的样式，剪切标题对象到页面根时携带最新样式和原成员', () => {
   const project = createProject('独立标题'), page = 'ui:preferences';
-  const row = insertUiTemplate(project, page, 'volumeRow'), title = readUiTemplate(project, page, row.id)!.title!;
+  const row = insertUiObjectRecipe(project, page, 'volumeRow');
+  const title = childMember(project.ui.components, row.id, 'text');
+  const ownerId = title.objectId!;
   const initial = structuredClone(project), copy = captureUiSelection(project, page, [title.id]);
   const cut = captureUiSelection(project, page, [title.id], { cut: true });
   assert.deepEqual(project, initial);
+  title.style = { ...title.style, fontSize: 32 };
   const [copyId] = pasteUiSelection(project, copy, page);
-  const copied = project.ui.components.find(c => c.id === copyId)!;
-  assert.notEqual(copyId, title.id); assert.equal(copied.parentId, undefined); assert.equal(copied.templatePart, undefined);
-  assert.equal(copied.templateFontSize, undefined); assert.equal(copied.style?.fontSize, title.style?.fontSize);
-  assert.equal(readUiTemplate(project, page, row.id)?.title?.id, title.id);
-  setUiSharedTemplateFontSize(project, 'volumeRow', 32);
-  const moved = mutateProject(project, draft => { assert.deepEqual(pasteUiSelection(draft, cut, page), [title.id]); });
-  assert.equal(readUiTemplate(project, page, row.id)?.title?.id, title.id);
-  assert.equal(readUiTemplate(moved, page, row.id)?.title, undefined);
-  setUiSharedTemplateFontSize(moved, 'volumeRow', 44);
-  const standalone = projectSchema.parse(JSON.parse(JSON.stringify(moved))).ui.components.find(c => c.id === title.id)!;
-  assert.equal(standalone.parentId, undefined); assert.equal(standalone.templatePart, undefined); assert.equal(standalone.templateFontSize, undefined);
-  assert.equal(standalone.style?.fontSize, 32); assert.equal(standalone.text, title.text);
+  const copied = member(project.ui.components, copyId, 'text');
+  assert.notEqual(copyId, ownerId);
+  assert.notEqual(copied.id, title.id);
+  assert.equal(uiObjectRoot(project.ui.components, copyId)!.parentId, undefined);
+  assert.equal(copied.style?.fontSize, 24);
+  const moved = mutateProject(project, draft => { assert.deepEqual(pasteUiSelection(draft, cut, page), [ownerId]); });
+  assert.equal(childMember(project.ui.components, row.id, 'text').id, title.id);
+  const saved = projectSchema.parse(JSON.parse(JSON.stringify(moved))).ui.components;
+  const standalone = member(saved, ownerId, 'text');
+  assert.equal(uiObjectRoot(saved, ownerId)!.parentId, undefined);
+  assert.equal(standalone.id, title.id);
+  assert.equal(standalone.style?.fontSize, 32);
+  assert.equal(standalone.text, title.text);
+  assert.equal(childMember(saved, row.id, 'preference').preference, 'musicVolume');
 });
 
 test('a cut icon keeps its animation on the same page; external playback blocks a cross-page move before the source is touched', () => {
   const { project, button, icon, clip, click } = fixture();
-  project.schemaVersion = 2; button.template = { kind: 'imageButton' }; icon.templatePart = 'icon';
   const before = structuredClone(project), cut = captureUiSelection(project, 'source', [icon.id], { cut: true });
   assert.throws(() => pasteUiSelection(project, cut, 'target'), /页面事件.*还在使用/);
   assert.deepEqual(project, before);
-  assert.deepEqual(pasteUiSelection(project, cut, 'source'), [icon.id]);
-  const moved = project.ui.customPages[0].components.find(c => c.id === icon.id)!;
-  assert.equal(moved.parentId, undefined); assert.equal(moved.templatePart, undefined); assert.equal(moved.assetId, icon.assetId);
+  assert.deepEqual(pasteUiSelection(project, cut, 'source'), [icon.objectId]);
+  const items = project.ui.customPages[0].components;
+  const moved = member(items, icon.objectId!, 'image');
+  assert.equal(uiObjectRoot(items, moved.id)!.parentId, undefined);
+  assert.equal(moved.id, icon.id);
+  assert.equal(moved.assetId, icon.assetId);
+  assert.equal(project.ui.animations![0].tracks[0].componentId, moved.id);
   assert.equal(project.ui.animations![0].id, clip.id); assert.deepEqual(uiAnimationClipProblems(project, project.ui.animations![0]), []);
   assert.equal(uiClickHandlers(project, 'source', button.id)[0].nodeId, click.id);
 });
 
-test('sorting siblings keeps their roles; reparenting a part into another template preserves its own original part', () => {
-  const project = createProject('部件换父'), page = 'ui:preferences';
-  const a = insertUiTemplate(project, page, 'volumeRow'), b = insertUiTemplate(project, page, 'volumeRow');
-  const { title, slider } = readUiTemplate(project, page, a.id)!;
-  const other = readUiTemplate(project, page, b.id)!.title!, objects = project.ui.components;
-  const sameParent = reparentUiComponent(objects, title!.id, a.id, project);
-  Object.assign(title!, sameParent);
-  for (const { id, change } of reorderUiList(objects, title!.id, slider!.id, 'before', project)) Object.assign(objects.find(c => c.id === id)!, change);
-  assert.equal(title!.templatePart, 'title'); assert.equal(title!.templateFontSize, 24);
-  for (const { id, change } of reorderUiList(objects, title!.id, other.id, 'after', project)) Object.assign(objects.find(c => c.id === id)!, change);
-  assert.equal(title!.parentId, b.id); assert.equal(title!.templatePart, undefined); assert.equal(title!.templateFontSize, undefined);
-  assert.equal(readUiTemplate(project, page, a.id)?.title, undefined);
-  assert.equal(readUiTemplate(project, page, b.id)?.title?.id, other.id);
-  assert.deepEqual(readUiTemplate(project, page, b.id)?.problems, []);
+test('标题子对象同级排序和跨行换父级时保留两个标题各自的成员', () => {
+  const project = createProject('标题换父'), page = 'ui:preferences';
+  const first = insertUiObjectRecipe(project, page, 'volumeRow'), second = insertUiObjectRecipe(project, page, 'volumeRow');
+  const objects = project.ui.components;
+  const title = childMember(objects, first.id, 'text'), slider = childMember(objects, first.id, 'preference');
+  const other = childMember(objects, second.id, 'text'), owner = uiObjectRoot(objects, title.id)!;
+  Object.assign(owner, reparentUiComponent(objects, owner.id, first.id, project));
+  for (const { id, change } of reorderUiList(objects, owner.id, slider.objectId!, 'before', project)) Object.assign(objects.find(item => item.id === id)!, change);
+  assert.equal(owner.parentId, first.id);
+  assert.equal(member(objects, owner.id, 'text').style?.fontSize, 24);
+  for (const { id, change } of reorderUiList(objects, owner.id, other.objectId!, 'after', project)) Object.assign(objects.find(item => item.id === id)!, change);
+  assert.equal(owner.parentId, second.id);
+  assert.equal(uiObjectRoot(objects, slider.id)?.parentId, first.id);
+  assert.equal(uiObjectRoot(objects, other.id)?.parentId, second.id);
+  assert.equal(member(objects, owner.id, 'text').id, title.id);
+  assert.equal(member(objects, other.objectId!, 'text').id, other.id);
+  projectSchema.parse(project);
 });
 
-test('pasting a following title uses the latest shared size, including after undoing the insertion into an older-format project', () => {
-  const project = createProject('剪贴中的模板');
+test('整行粘贴保留捕获的字号和声道，撤销创建后仍可粘贴并升级对象格式', () => {
+  const project = createProject('剪贴中的音量行');
   const earlier = structuredClone(project);
-  const root = insertUiTemplate(project, 'ui:preferences', 'volumeRow');
+  const root = insertUiObjectRecipe(project, 'ui:preferences', 'volumeRow', { style: { fontSize: 29 } });
   const source = captureUiSelection(project, 'ui:preferences', [root.id]);
-  setUiSharedTemplateFontSize(project, 'volumeRow', 36);
+  project.ui.componentTemplates = { volumeRow: { fontSize: 36 } };
   const [copy] = pasteUiSelection(project, source, 'ui:preferences');
-  assert.equal(readUiTemplate(project, 'ui:preferences', copy)?.fontSize, 36);
-  assert.equal(readUiTemplate(project, 'ui:preferences', copy)?.fontMode, 'shared');
+  assert.equal(childMember(project.ui.components, copy, 'text').style?.fontSize, 29);
   const [first] = pasteUiSelection(earlier, source, 'ui:preferences');
-  assert.equal(earlier.schemaVersion, 2); assert.equal(readUiTemplate(earlier, 'ui:preferences', first)?.fontMode, 'shared');
+  assert.equal(earlier.schemaVersion, 13);
+  const saved = projectSchema.parse(earlier).ui.components;
+  assert.equal(childMember(saved, first, 'text').style?.fontSize, 29);
+  assert.equal(childMember(saved, first, 'preference').preference, 'musicVolume');
 });
 
 test('existing automatic parameter-link graphs keep working and remain editable on an independently copied control', () => {
@@ -198,7 +241,8 @@ test('existing automatic parameter-link graphs keep working and remain editable 
   project.variables.push({ id: 'opacity_var', name: '淡入值', type: 'number', initial: .5, persistent: false });
   const binding = createUiParameterBinding(project, label.id, 'opacity', 'opacity_var', 'source');
   const [copy] = pasteUiSelection(project, captureUiSelection(project, 'source', [label.id]), 'target');
-  const copiedBinding = listUiParameterBindings(project, copy, 'target').find(item => item.variableId === 'opacity_var');
+  const copiedLabel = member(project.ui.customPages[1].components, copy, 'text');
+  const copiedBinding = listUiParameterBindings(project, copiedLabel.id, 'target').find(item => item.variableId === 'opacity_var');
   assert.equal(copiedBinding?.managed, true); assert.notEqual(copiedBinding?.graphId, binding.id);
   assert.equal(listUiParameterBindings(project, label.id, 'source').find(item => item.graphId === binding.id)?.managed, true);
 });
@@ -209,22 +253,28 @@ function scriptedControls() {
   graph.nodes = []; graph.links = []; graph.script = { language: 'vns-ts', version: 2, source }; Object.assign(graph, behaviorScriptPins(compileBehaviorScript(source, { version: 2 })));
   graph.componentDefinition = { version: 2, fields: { target: { type: 'component', targetKind: 'text' } }, capabilities: { objects: [{ fieldId: 'target', access: 'write' }] } };
   project.blueprints = [graph]; project.schemaVersion = 23;
-  const button: UiComponent = { id: 'script_button', kind: 'button', page: 'custom', text: '更新', x: 0, y: 0, width: .2, height: .1,
-    scriptBehaviors: [{ id: 'caption_behavior', graphId: graph.id, definition: true, version: 2, event: 'click', inputs: { target: { source: 'component', componentId: 'script_label' }, value: { source: 'constant', value: 'script_label' } } }] };
-  const label: UiComponent = { id: 'script_label', kind: 'text', page: 'custom', text: '原文字', x: .3, y: 0, width: .2, height: .1 };
-  project.ui.customPages = [{ id: 'source', name: '来源', modal: true, components: [button, label] }, { id: 'target', name: '目标', modal: true, components: [] }];
+  project.ui.customPages = [{ id: 'source', name: '来源', modal: true, components: [] }, { id: 'target', name: '目标', modal: true, components: [] }];
+  const owner = insertUiObject(project, 'source', undefined, { name: '更新', x: 0, y: 0, width: .2, height: .1 });
+  const other = insertUiObject(project, 'source', 'text', { text: '原文字', x: .3, y: 0, width: .2, height: .1 });
+  const label = member(project.ui.customPages[0].components, other.id, 'text');
+  const button = addUiObjectComponent(project, 'source', owner.id, 'button', {
+    scriptBehaviors: [{ id: 'caption_behavior', graphId: graph.id, definition: true, version: 2, event: 'click', inputs: {
+      target: { source: 'component', componentId: label.id }, value: { source: 'constant', value: label.id },
+    } }],
+  });
   return { project, graph, button, label };
 }
 
 test('ordinary control copies remap attached behaviors and component arguments without rewriting literal text', () => {
   for (const pageId of ['source', 'target']) {
     const { project, graph, button, label } = scriptedControls();
-    const [buttonId, labelId] = pasteUiSelection(project, captureUiSelection(project, 'source', [button.id, label.id]), pageId);
-    const page = project.ui.customPages.find(page => page.id === pageId)!, copy = page.components.find(component => component.id === buttonId)!;
+    const [ownerId, otherId] = pasteUiSelection(project, captureUiSelection(project, 'source', [button.id, label.id]), pageId);
+    const page = project.ui.customPages.find(page => page.id === pageId)!;
+    const copy = member(page.components, ownerId, 'button'), labelId = member(page.components, otherId, 'text').id;
     const behavior = copy.scriptBehaviors![0];
     assert.notEqual(behavior.id, button.scriptBehaviors![0].id); assert.equal(behavior.graphId, graph.id);
     assert.deepEqual(behavior.inputs.target, { source: 'component', componentId: labelId }); assert.deepEqual(behavior.inputs.value, { source: 'constant', value: label.id });
-    const result = previewUiLogic(project, page.components, pageId, {}, [{ kind: 'click', componentId: buttonId }], { timed: true });
+    const result = previewUiLogic(project, page.components, pageId, {}, [{ kind: 'click', componentId: copy.id }], { timed: true });
     assert.equal(result.incomplete, false); assert.equal(result.components.find(item => item.component.id === labelId)?.component.text, label.id);
     assert.equal(project.ui.customPages[0].components.find(component => component.id === label.id)?.text, '原文字');
     if (pageId === 'source') assert.equal(result.components.find(item => item.component.id === label.id)?.component.text, '原文字');

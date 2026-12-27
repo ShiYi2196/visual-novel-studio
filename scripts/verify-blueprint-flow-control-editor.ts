@@ -8,7 +8,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
 import { projectSchema, type Project, type BlueprintNode } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Only isolated development verification is permitted.');
 const root = path.resolve('.'), output = path.join(root, 'artifacts/blueprint-flow-control-editor', new Date().toISOString().replaceAll(':', '-'));
@@ -26,7 +26,7 @@ const inspector = () => page!.locator('.blueprint-properties');
 const card = (id: string) => page!.locator('.react-flow__node[data-id="' + id + '"]');
 const record = (message: string) => { checks.push(message); console.log('PASS ' + checks.length + ': ' + message); };
 async function launch() {
-  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl });
   page = await app.firstWindow(); page.setDefaultTimeout(14000); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 }); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000));
 }
@@ -90,7 +90,7 @@ try {
   await page!.getByRole('button', { name: '重做', exact: true }).click(); await save();
   await connect(once.id, 'exec_out', gate.id, 'close'); saved = await save();
   expect(graph(saved).links.some(l => l.fromNodeId === once.id && l.toNodeId === gate.id && l.toPinId === 'close')).toBe(true);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   record('真实连接点区分打开门、尝试执行与重置；改接可撤销，有限的关门/重置回线不会被误判为死循环。');
 
   phase = 'scope and page contract'; await select(once.id); await inspector().getByLabel(once.name + ' · 状态作用域', { exact: true }).selectOption('page');
@@ -127,8 +127,8 @@ try {
   expect(await page!.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   await page!.screenshot({ path: path.join(output, 'control-native-template-1024.png') });
   expect(saved.minigames).toEqual(original.minigames); expect(saved.scriptText?.content).toBe(original.scriptText?.content); expect(errors).toEqual([]);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
-  record('内置设置模板使用同一节点与页面实例接口；1024 宽可操作，没有小游戏定义、文本改写或编译错误。');
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
+  record('内置设置模板使用同一节点与页面实例接口；1024 宽可操作，没有小游戏定义、文本改写或工程校验错误。');
 } catch (error) {
   failure = String(error); console.error('FAIL [' + phase + ']: ' + failure); await page?.screenshot({ path: path.join(output, 'failure.png'), timeout: 10000, animations: 'disabled' }).catch(() => undefined);
 } finally {

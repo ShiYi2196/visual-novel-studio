@@ -1,9 +1,10 @@
-import type { BlueprintGraph, Project, UiComponent } from './model';
+import type { BlueprintGraph, Project } from './model';
 import { behaviorScriptProblem } from './behavior-script';
 import { uiBehaviorTargetKinds } from './behavior-script-schema';
-import { componentV2ProjectFormat, requireProjectFormat, uiContentMatches } from './project-format';
+import { componentV2ProjectFormat, requireProjectFormat } from './project-format';
 import { isTimelineResource } from './project-resources';
 import { uiControllerSlotSourceSchema } from './ui-controller-schema';
+import { hasComponentMounts } from './component-mounts';
 import { componentDefinitionV2, componentFieldForPin, componentV2DefinitionProblem } from './component-v2-contract';
 import { componentBlueprintPins } from './component-v2-blueprint';
 
@@ -72,8 +73,7 @@ export function setUiBehaviorDefinition(project: Project, graphId: string, enabl
     requireProjectFormat(project, componentV2ProjectFormat);
   } else if (graph.componentDefinition) {
     if (graph.actionModule) throw new Error('按钮动作模块使用此组件定义，不能取消。');
-    if (uiContentMatches(project, host => !!host.scriptBehaviors?.some(instance => instance.definition && instance.graphId === graphId))
-      || project.minigames.some(minigame => minigame.stageObjects?.some(object => object.components.some(instance => instance.graphId === graphId)))) throw new Error('页面、舞台对象、预制体或可恢复的扩展记录仍有挂载实例，不能取消该定义。');
+    if (hasComponentMounts(project, graphId)) throw new Error('页面、舞台对象、常驻对象、预制体或可恢复的扩展记录仍有挂载实例，不能取消该定义。');
     if (Object.keys(graph.componentDefinition.targets ?? {}).length || Object.keys(graph.componentDefinition.routes ?? {}).length) throw new Error('请先移除该定义的目标类型和页面功能，再取消定义。');
     if (graph.componentDefinition.version === 2 && (graph.componentDefinition.events?.length || graph.componentDefinition.state?.length || graph.componentDefinition.messages?.length || Object.keys(graph.componentDefinition.fields ?? {}).length || Object.values(graph.componentDefinition.capabilities ?? {}).some(items => items?.length))) throw new Error('请先移除组件的字段、事件、实例状态、消息和能力声明，再取消定义。');
     if (graph.nodes.some(node => node.type === 'uiComponentRoute')) throw new Error('请先移除画布上的页面功能接线节点，再取消定义。');

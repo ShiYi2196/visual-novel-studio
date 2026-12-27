@@ -1,6 +1,6 @@
 import { makeId, uiComponentLimit, uiComponentSchema, type Project, type UiComponent } from './model';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
-import { assertUnlocked, editTarget, templatePage } from './ui-component-templates';
+import { assertUnlocked, editTarget, templatePage } from './ui-object-authoring';
 import { confirmationPageInterface } from './ui-confirmation';
 import { resolveUiControllerPage, uiControllerRouteKey } from './ui-controller-routes';
 import { uiControllerRouteLimit, uiControllerViews, type UiControllerSlotSource } from './ui-controller-schema';

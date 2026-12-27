@@ -1,17 +1,26 @@
 import { projectGraphs } from './project-resources';
 import { effectiveScene, effectiveUiComponents, type Project, type UiComponent } from './model';
 import { expandStageAction } from './text-script';
-import { managedMusicCollectionAssetIds } from './ui-managed-collection-data';
-import { uiComponentContextProjectFormat } from './project-format';
+import { managedCollectionItems, managedMusicCollectionAssetIds } from './ui-managed-collection-data';
+import { resolveUiControllerPage } from './ui-controller-routes';
 
 /** The same playlist is used by the compiled music room and the editor. */
 export function musicRoomEntries(project: Project, components = effectiveUiComponents(project.ui)) {
  const sourceComponents = [...components, ...project.ui.customPages.flatMap(page => page.components)];
+ const lists = sourceComponents.filter(component => component.kind === 'musicTrackList');
+ const pages = new Set(sourceComponents.filter(component => component.kind === 'panel' && component.list?.assetIds?.length).map(component => component.page));
+ for (const page of pages) {
+  const groups = page === 'custom' ? project.ui.customPages.map(item => item.components) : [components.filter(item => item.page === page)];
+  for (const group of groups) {
+   const projected = resolveUiControllerPage(project, group);
+   lists.push(...projected.components.filter(item => item.kind === 'musicTrackList' && item.list?.assetIds?.length));
+  }
+ }
  const entries = project.scenes.flatMap(scene => (effectiveScene(project, scene.id)?.entryActions ?? []).flatMap(action => expandStageAction(project, action)));
  const lines = project.nodes.flatMap(node => node.kind === 'passage' ? node.lines.flatMap(line => line.actions.flatMap(action => expandStageAction(project, action))) : []);
  const blueprintIds = projectGraphs(project).flatMap(graph => graph.nodes.filter(node => node.type === 'playMusic').flatMap(node =>
   graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'assetId') ? project.assets.filter(a => a.kind === 'audio').map(a => a.id) : typeof node.properties.assetId === 'string' ? [node.properties.assetId] : []));
- const ids = new Set([...entries, ...lines].flatMap(action => action.kind === 'music' ? [action.assetId] : []).concat(blueprintIds, sourceComponents.filter(c => c.kind === 'musicTrackList').flatMap(c => managedMusicCollectionAssetIds(project, c, sourceComponents) ?? [])));
+ const ids = new Set([...entries, ...lines].flatMap(action => action.kind === 'music' ? [action.assetId] : []).concat(blueprintIds, lists.flatMap(item => managedMusicCollectionAssetIds(project, item, sourceComponents) ?? [])));
  return project.assets.filter(asset => asset.kind === 'audio' && ids.has(asset.id));
 }
 
@@ -22,12 +31,19 @@ export interface MusicPreviewState {
 export type MusicControl = 'musicPrevious' | 'musicNext' | 'musicPlayPause' | 'musicStop' | 'musicLoop' | 'musicShuffle';
 export const isMusicControl = (action?: string): action is MusicControl => ['musicPrevious','musicNext','musicPlayPause','musicStop','musicLoop','musicShuffle'].includes(action ?? '');
 
-export function musicCollectionView(project: Project, component: UiComponent, page = 0, unlocks?: readonly string[], playlist = musicRoomEntries(project)) {
+export function musicCollectionTracks(project: Project, component: UiComponent, playlist = musicRoomEntries(project)) {
  const assetIds = managedMusicCollectionAssetIds(project, component);
- const entries = assetIds ? assetIds.flatMap(id => { const entry = playlist.find(a => a.id === id); return entry ? [entry] : []; }) : playlist;
+ if (!assetIds) return playlist;
+ const byId = new Map(playlist.map(track => [track.id, track]));
+ return assetIds.flatMap(id => byId.get(id) ?? []);
+}
+
+export function musicCollectionView(project: Project, component: UiComponent, page = 0, unlocks?: readonly string[], playlist = musicRoomEntries(project)) {
+ const entries = musicCollectionTracks(project, component, playlist);
+ const open = new Set(managedCollectionItems(project, component)?.filter(item => item.unlocked).map(item => item.assetId));
  const size = component.list?.rows ? component.list.rows * (component.list.columns ?? 1) : Math.max(1, entries.length);
  const pages = Math.max(1, Math.ceil(entries.length / size)), current = Math.min(pages - 1, Math.max(0, Number.isInteger(page) ? page : 0));
- return { page: current, pages, total: entries.length, entries: entries.slice(current * size, (current + 1) * size).map(entry => ({ ...entry, unlocked: !unlocks || unlocks.includes(entry.id) })) };
+ return { page: current, pages, total: entries.length, entries: entries.slice(current * size, (current + 1) * size).map(entry => ({ ...entry, unlocked: !unlocks || open.has(entry.id) || unlocks.includes(entry.id) })) };
 }
 
 // Seeded shuffling keeps replaying an event log stable as other controls change.

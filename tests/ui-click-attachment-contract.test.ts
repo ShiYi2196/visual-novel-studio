@@ -1,63 +1,78 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { blueprintPin, createBlueprintGraph } from '../src/core/blueprint';
+import { blueprintPin } from '../src/core/blueprint';
 import { applyBlueprintInterfaceChange, type BlueprintInterfaceChange } from '../src/core/blueprint-interface';
-import { createProject, type MinigameDefinition, type UiComponent } from '../src/core/model';
+import { createProject, type MinigameDefinition } from '../src/core/model';
 import { stageObjectPreviewBindings } from '../src/core/stage-object-preview';
 import { createUiActionModule } from '../src/core/ui-action-module';
 import { isUiBehaviorDefinition, setUiBehaviorDefinition, uiBehaviorDefinitions } from '../src/core/ui-behavior-definition';
 import { uiAttachableBuiltinDescriptions, uiBuiltinAcceptsHost, uiBuiltinDescription, uiBuiltinFieldProblem } from '../src/core/ui-builtin-components';
+import { uiClickStepsMount } from '../src/core/ui-click-steps';
+import { ensureUiClickPlan } from '../src/core/ui-click-steps-authoring';
 import { uiClickPlanComponentProblems } from '../src/core/ui-click-steps-validation';
 import { uiClickStepsBuiltinType } from '../src/core/ui-interaction-stack-schema';
 import { buildUiObjectInventory } from '../src/core/ui-object-inventory';
+import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
 import { uiScriptBehaviorProblems } from '../src/core/ui-script-behaviors';
-import { addUiScriptBehavior, reconnectUiBehavior } from '../src/renderer/ui-behavior-authoring';
+import { addUiScriptBehavior, createUiBehaviorResource, reconnectUiBehavior } from '../src/renderer/ui-behavior-authoring';
 
-function button(): UiComponent {
-  return { id: 'shop_button', kind: 'button', page: 'main', text: '购买', x: 0, y: 0, width: .2, height: .1 };
+function shopButton() {
+  const project = createProject('商店按钮'), pageId = 'ui:main';
+  const owner = insertUiObject(project, pageId, undefined, { name: '购买' });
+  const click = addUiObjectComponent(project, pageId, owner.id, 'button');
+  return { project, pageId, owner, click };
 }
 
-test('按钮的点击步骤有正式描述，但不出现在通用添加组件列表中', () => {
-  const project = createProject('按钮挂载'), host = button();
+test('点击步骤挂在点击交互成员上，随所属对象入库，通用添加组件列表不提供该步骤', () => {
+  const { project, pageId, owner, click } = shopButton();
   const description = uiBuiltinDescription(uiClickStepsBuiltinType)!;
   assert.equal(description.name, '点击步骤');
   assert.equal(description.minimumProjectFormat, 25);
-  assert.equal(uiBuiltinAcceptsHost(description, host), true);
-  assert.equal(uiBuiltinAcceptsHost(description, { ...host, kind: 'image' }), false);
+  assert.equal(uiBuiltinAcceptsHost(description, click), true);
+  assert.equal(uiBuiltinAcceptsHost(description, owner), false);
+  assert.equal(uiBuiltinAcceptsHost(description, { ...click, kind: 'image' }), false);
   assert.ok(!uiAttachableBuiltinDescriptions.includes(description));
   assert.ok(uiAttachableBuiltinDescriptions.some(item => item.type === 'ui.cornerBadge'));
-  const mount = { type: uiClickStepsBuiltinType, version: 1 as const, fields: { plan: 'shop_plan' } };
-  host.scriptBehaviors = [{ id: 'shop_click', graphId: '', event: 'click', inputs: {}, builtin: mount }];
-  project.ui.clickPlans = [{ id: 'shop_plan', name: '购买步骤', version: 1, steps: [] }];
-  project.ui.components.push(host);
-  assert.deepEqual(uiScriptBehaviorProblems(project, host, [host]), []);
-  assert.deepEqual(uiClickPlanComponentProblems(project, 'ui:main', host), []);
-  assert.equal(buildUiObjectInventory(project, 'ui:main', [host]).get(host.id)?.entries.find(item => item.id === 'shop_click')?.name, description.name);
+  const plan = ensureUiClickPlan(project, pageId, click.id, 'empty');
+  const host = project.ui.components.find(component => component.id === click.id);
+  assert.ok(host);
+  const instance = uiClickStepsMount(host);
+  assert.ok(instance?.builtin);
+  const mount = instance.builtin;
+  assert.equal(mount.fields.plan, plan.id);
+  assert.deepEqual(uiScriptBehaviorProblems(project, host, project.ui.components), []);
+  assert.deepEqual(uiClickPlanComponentProblems(project, pageId, host), []);
+  const inventory = buildUiObjectInventory(project, pageId, project.ui.components);
+  assert.deepEqual([...inventory.keys()], [owner.id]);
+  assert.deepEqual(inventory.get(owner.id)?.entries.map(entry => [entry.id, entry.hostId, entry.name]), [
+    [click.id, owner.id, '点击交互'], [instance.id, click.id, description.name],
+  ]);
   assert.match(uiBuiltinFieldProblem(project, host, { ...mount, fields: {} }) ?? '', /指定步骤方案/);
   assert.match(uiBuiltinFieldProblem(project, host, { ...mount, fields: { plan: ' ', spare: 'extra' } }) ?? '', /不在内置组件/);
   delete project.ui.clickPlans;
-  assert.match(uiClickPlanComponentProblems(project, 'ui:main', host)[0]?.message ?? '', /已不存在/);
+  assert.match(uiClickPlanComponentProblems(project, pageId, host)[0]?.message ?? '', /已不存在/);
 });
 
-test('脚本动作模块不能用旧挂载或普通组件入口注册成常驻事件', () => {
-  const project = createProject('动作与组件分开'), host = button();
-  project.ui.components.push(host);
-  const ordinary = createBlueprintGraph('function', '普通组件');
-  ordinary.componentDefinition = { version: 2 };
-  project.blueprints.push(ordinary);
+test('点击成员无法直接挂载或重连脚本动作模块，舞台预演也跳过错误挂载', () => {
+  const { project, pageId, owner, click } = shopButton();
+  const ordinaryId = createUiBehaviorResource(project, 'blueprint');
   const moduleId = createUiActionModule(project, 'script');
   const graph = project.blueprints.find(item => item.id === moduleId)!;
   assert.equal(isUiBehaviorDefinition(graph), false);
-  assert.ok(uiBehaviorDefinitions(project).some(item => item.id === ordinary.id));
+  assert.ok(uiBehaviorDefinitions(project).some(item => item.id === ordinaryId));
   assert.ok(!uiBehaviorDefinitions(project).some(item => item.id === moduleId));
-  assert.throws(() => addUiScriptBehavior(project, 'ui:main', host.id, moduleId));
-  assert.equal(host.scriptBehaviors, undefined);
-  const instance = { id: 'legacy', graphId: ordinary.id, event: 'click' as const, inputs: {} };
+  const beforeAttach = structuredClone(project.ui.components);
+  assert.throws(() => addUiScriptBehavior(project, pageId, click.id, moduleId));
+  assert.deepEqual(project.ui.components, beforeAttach);
+  const instanceId = addUiScriptBehavior(project, pageId, click.id, ordinaryId);
+  const instance = click.scriptBehaviors?.find(item => item.id === instanceId);
+  assert.ok(instance);
   assert.throws(() => reconnectUiBehavior(project, instance, moduleId));
-  assert.equal(instance.graphId, ordinary.id);
-  const legacy: UiComponent = { ...host, scriptBehaviors: [{ ...instance, graphId: moduleId }] };
-  assert.match(uiScriptBehaviorProblems(project, legacy, [legacy])[0] ?? '', /只能在点击步骤/);
-  const game: MinigameDefinition = { id: 'stage', uiPageId: 'shop_page', name: '商店', mode: 'blueprint', stageObjects: [{ target: { kind: 'visual', instanceId: 'shop' }, components: [{ ...instance, graphId: moduleId, definition: true, version: 2 }] }] };
+  assert.equal(instance.graphId, ordinaryId);
+  const invalidMount = { ...instance, graphId: moduleId };
+  const invalidClick = { ...click, scriptBehaviors: [invalidMount] };
+  assert.match(uiScriptBehaviorProblems(project, invalidClick, [owner, invalidClick])[0] ?? '', /只能在点击步骤/);
+  const game: MinigameDefinition = { id: 'stage', uiPageId: 'shop_page', name: '商店', mode: 'blueprint', stageObjects: [{ target: { kind: 'visual', instanceId: 'shop' }, components: [invalidMount] }] };
   assert.deepEqual(stageObjectPreviewBindings(project, game), []);
   const before = structuredClone(project);
   assert.throws(() => setUiBehaviorDefinition(project, moduleId, false), /动作模块/);

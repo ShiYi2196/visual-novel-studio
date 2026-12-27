@@ -1,10 +1,11 @@
-import type { BlueprintGraph, Project, UiComponent } from './model';
+import type { BlueprintGraph, Project } from './model';
 import { compileBehaviorScript, type ScriptExpression, type ScriptStatement } from './behavior-script';
 import type { UiBehaviorDefinitionV2, UiScriptBehavior } from './behavior-script-schema';
 import { inspectBlueprintInterfaceChange } from './blueprint-interface';
 import { synchronizeBlueprintSignatures } from './blueprint';
 import { projectEditSnapshot, projectReadSnapshot } from './project-mutation';
 import { projectGraphs } from './project-resources';
+import { editableComponentMounts } from './component-mounts';
 import { componentIdentitySchema, componentMessageSchema } from './component-v2-schema';
 
 const editableGraphs = (project: Project) => [...new Set([...projectGraphs(project), ...(project.ui.prefabs ?? []).flatMap(prefab => prefab.graphs), ...(project.ui.prefabInstances ?? []).flatMap(instance => instance.baseline.graphs)])];
@@ -15,23 +16,9 @@ function componentGraph(project: Project, graphId: string): BlueprintGraph & { c
   return graph as BlueprintGraph & { componentDefinition: UiBehaviorDefinitionV2 };
 }
 
-function componentMounts(project: Project, graphId: string): UiScriptBehavior[] {
-  const mounts = new Set<UiScriptBehavior>();
-  const add = (components?: UiComponent[]) => { for (const component of components ?? []) for (const behavior of component.scriptBehaviors ?? []) if (behavior.graphId === graphId) mounts.add(behavior); };
-  add(project.ui.components);
-  for (const instance of project.ui.instances ?? []) add(instance.components);
-  for (const page of project.ui.customPages ?? []) add(page.components);
-  for (const prefab of project.ui.prefabs ?? []) add(prefab.components);
-  for (const instance of project.ui.prefabInstances ?? []) add(instance.baseline.components);
-  for (const game of project.minigames) for (const object of game.stageObjects ?? []) for (const mount of object.components) {
-    if (mount.graphId === graphId) mounts.add(mount);
-  }
-  return [...mounts];
-}
-
 function staleComponentInputValues(project: Project, graphId: string, validPinIds: readonly string[]) {
   const valid = new Set(validPinIds), removed: { mount: UiScriptBehavior; fieldId: string }[] = [];
-  for (const mount of componentMounts(project, graphId)) for (const fieldId of Object.keys(mount.inputs)) if (!valid.has(fieldId)) {
+  for (const mount of editableComponentMounts(project, graphId)) for (const fieldId of Object.keys(mount.inputs)) if (!valid.has(fieldId)) {
     removed.push({ mount, fieldId });
   }
   return removed;
@@ -54,7 +41,7 @@ export function renameComponentEventId(project: Project, graphId: string, previo
   const event = definition.events?.find(item => item.id === previousId);
   if (!event) throw new Error('组件事件已变化，请重新打开。');
   if (previousId === nextId) return;
-  const mounts = componentMounts(project, graphId);
+  const mounts = editableComponentMounts(project, graphId);
   if (mounts.some(({ eventSources }) => eventSources && Object.hasOwn(eventSources, previousId) && Object.hasOwn(eventSources, nextId))) throw new Error('改名会覆盖某个实例已有的事件来源，请先整理该实例。');
   event.id = nextId;
   if (graph.actionModule?.eventId === previousId) graph.actionModule.eventId = nextId;
@@ -81,7 +68,7 @@ export function updateComponentEventKind(project: Project, graphId: string, even
 }
 
 function clearEventSources(project: Project, graphId: string, eventId: string): void {
-  for (const mount of componentMounts(project, graphId)) {
+  for (const mount of editableComponentMounts(project, graphId)) {
     if (!mount.eventSources || !Object.hasOwn(mount.eventSources, eventId)) continue;
     delete mount.eventSources[eventId];
     if (!Object.keys(mount.eventSources).length) delete mount.eventSources;
@@ -109,7 +96,7 @@ export function inspectComponentFieldRemoval(project: Project, graphId: string, 
   const pin = graph.exposedInputs.find(item => item.id === fieldId);
   if (!pin) throw new Error('组件字段已移除。');
   const nodes = graph.nodes.filter(node => node.type === 'getInput' && node.properties.inputId === fieldId || ['getComponentVariable', 'setComponentVariable'].includes(node.type) && node.properties.fieldId === fieldId);
-  const mounts = componentMounts(project, graphId).filter(mount => Object.hasOwn(mount.inputs, fieldId));
+  const mounts = editableComponentMounts(project, graphId).filter(mount => Object.hasOwn(mount.inputs, fieldId));
   const conditions = Object.entries(definition.fields ?? {}).filter(([, field]) => field.visibleWhen?.fieldId === fieldId).map(([id]) => id);
   const clearsRoute = Object.hasOwn(definition.routes ?? {}, fieldId), clearsTarget = Object.hasOwn(definition.targets ?? {}, fieldId);
   const clearsCapability = [...definition.capabilities?.variables ?? [], ...definition.capabilities?.objects ?? []].some(item => item.fieldId === fieldId);

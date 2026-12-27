@@ -1,9 +1,9 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { textCommitFixture } from '../scripts/lib/ui-text-commit-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { ensureUiTextCommittedEvent, uiPageGraphs } from '../src/core/ui-logic';
-import { compileProject } from '../src/runtime/compiler';
 import { projectSchema } from '../src/core/model';
 import { uiTextInput } from '../src/core/ui-control-events';
 
@@ -25,7 +25,7 @@ test('commit values are snapshots even when the callback changes the bound param
  const r=preview(f,[{kind:'textCommit',componentId:'name_control',method:'enter'}]);assert.equal(r.variables.name,'已清空');assert.equal(r.variables.committed,'初始');assert.equal(r.variables.commit_method,'enter');
 });
 test('commit identity, scheme scope and data pins survive schema and native compilation',()=>{
- const f=textCommitFixture();assert.equal(ensureUiTextCommittedEvent(f.project,f.graph,'name_control','ui:preferences').id,f.commit.id);const loaded=projectSchema.parse(JSON.parse(JSON.stringify(f.project)));assert.deepEqual(compileProject(loaded).diagnostics.filter(d=>d.severity==='error'),[]);assert.deepEqual(f.commit.pins.filter(p=>p.dataType!=='exec').map(p=>[p.id,p.dataType]),[['value','string'],['method','string']]);
+ const f=textCommitFixture();assert.equal(ensureUiTextCommittedEvent(f.project,f.graph,'name_control','ui:preferences').id,f.commit.id);const loaded=projectSchema.parse(JSON.parse(JSON.stringify(f.project)));assert.deepEqual(validateProject(loaded).filter(d=>d.severity==='error'),[]);assert.deepEqual(f.commit.pins.filter(p=>p.dataType!=='exec').map(p=>[p.id,p.dataType]),[['value','string'],['method','string']]);
  loaded.ui.instances=[{id:'other',name:'其他方案',components:[]}];loaded.ui.activeInstanceId='other';assert.equal(uiPageGraphs(loaded,'ui:preferences').length,0);
- f.commit.properties.componentId='mode_control';assert.ok(compileProject(f.project).diagnostics.some(d=>d.severity==='error'&&d.message.includes('自由文字')));
+ f.commit.properties.componentId='mode_control';assert.ok(validateProject(f.project).some(d=>d.severity==='error'&&d.message.includes('自由文字')));
 });

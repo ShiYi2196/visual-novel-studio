@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { assetFiles, projectSchema } from '../src/core/model';
 import { currentScriptText } from '../src/core/script-text';
 import { applyTextScript } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { loadProject, saveProject } from '../src/desktop/project-store';
 
 const original = 'C:/Users/LiuXiangdong/OneDrive/文档/Visual Novel Studio/我的视觉小说1/project.vns.json';
@@ -51,7 +51,7 @@ assert.equal(repaired.nodes.find(node => node.id === ending.next)?.kind, 'end');
 const lastPassage = repaired.nodes.find(node => node.id === 'txt_node_19jpmvw');
 assert.ok(lastPassage?.kind === 'passage');
 assert.equal(lastPassage.next, ending.id);
-assert.deepEqual(compileProject(repaired).diagnostics.filter(issue => issue.severity === 'error'), []);
+assert.deepEqual(validateProject(repaired).filter(issue => issue.severity === 'error'), []);
 const candidate = path.join(output, 'project.vns.json');
 await fs.writeFile(candidate, JSON.stringify(repaired, null, 2) + '\n');
 await fs.writeFile(path.join(output, 'ending-before.txt'), tail);

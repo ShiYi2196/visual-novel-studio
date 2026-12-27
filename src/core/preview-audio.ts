@@ -4,8 +4,8 @@ interface PreviewAudioEnvelope { fadeElapsed?: number }
 
 export interface PreviewAudioEvent extends PreviewAudioEnvelope { id?: string; channel: 'music'|'sound'|'voice'; at: number; loop?: boolean; fade?: number; stopGain?: number; key?: string; duration?: number; offset?: number; volume?: number; fadeOut?: number; musicTrack?: number; volumeChange?: { to: number; from?: number }; mixer?: 'music'|'sound'|'ambient'|'voice'; audioSource?: { sourceId: string; owner: string; revision: number; playbackRevision: number } }
 /** BGM is auditioned by the author's manual player, independent of stage transport. */
-export function performancePreviewAudio(events: PreviewAudioEvent[]): PreviewAudioEvent[] {
- return events.filter(event => event.channel !== 'music');
+export function performancePreviewAudio(events: PreviewAudioEvent[], withMusic = false): PreviewAudioEvent[] {
+ return events.filter(event => event.channel !== 'music' || event.key?.startsWith('clip:') || withMusic && !event.key);
 }
 /** Reconstruct only the current source and its pending fade, without replaying earlier sounds. */
 export function previewAudioAt(events: PreviewAudioEvent[], time: number) {

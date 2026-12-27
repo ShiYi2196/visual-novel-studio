@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createProject, projectSchema, type BlueprintGraph, type UiComponent } from '../src/core/model';
 import { compileBehaviorScript, behaviorScriptPins, behaviorScriptProblem, behaviorScriptWriteBatch, defaultBehaviorScript, defaultUiBehaviorScript, evaluateBehaviorScript } from '../src/core/behavior-script';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
@@ -10,9 +8,6 @@ import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { uiScriptBehaviorProblems } from '../src/core/ui-script-behaviors';
 import { blueprintTaskProblems } from '../src/core/blueprint-tasks';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { createBehaviorScriptRuntime } from '../src/runtime/behavior-script-runtime';
-import { createUiComponentStateRuntime } from '../src/runtime/ui-component-state-runtime';
-import { createBlueprintAsyncProgram } from '../src/runtime/blueprint-async-program';
 import { blueprintUsages } from '../src/core/blueprint-usages';
 import { packageContents } from '../src/core/extension-package';
 import { packageSource } from './helpers/extension-packages';
@@ -94,11 +89,6 @@ test('Unicode surrogate joins and lone surrogates compare by the same UTF-16 uni
   ];
   const project = createProject('Unicode一致性'); project.blueprints = cases.map((item, index) => scriptGraph(item.source, 'unicode_' + index));
   for (const item of cases) assert.equal(evaluateBehaviorScript(compileBehaviorScript(item.source), { value: '😀' }).value, item.expected);
-  const runtime = createBehaviorScriptRuntime(project).replace(/^init python:\n/, '').split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-  const pythonSource = `import json\nvn_bp_task = None\ndef vn_bp_task_alive(task): return True\n` + runtime + `\nresults = [vn_script_execute("unicode_" + str(index), {"value": "😀"}) for index in range(${cases.length})]\nprint(json.dumps(results))\n`;
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { input: pythonSource, encoding: 'utf8', windowsHide: true, timeout: 15_000 });
-  assert.ifError(result.error); assert.equal(result.status, 0, result.stderr || result.stdout); assert.deepEqual(JSON.parse(result.stdout), cases.map(item => item.expected));
 });
 
 test('writes remain buffered through failure and a shared caller budget cannot reset per function', () => {
@@ -123,7 +113,6 @@ test('ordinary blueprint calls consume text results and tasks accept the checked
   for (let step = runner.iterator.next(); !step.done; step = runner.iterator.next()) {}
   assert.equal(context.incomplete, false); assert.deepEqual(runner.outputs(caller.id), { caption: '42%' }); assert.deepEqual(blueprintTaskProblems(project, graph.id), []); assert.deepEqual(blueprintTaskProblems(project, caller.id), []);
   const start = blueprintNodeDefaults('startTask'); start.properties.graphId = graph.id; caller.nodes.push(start); synchronizeBlueprintSignatures(project);
-  const native = createBlueprintAsyncProgram(project, () => undefined); assert.match(native, /vn_bp_async_script_format_volume/); assert.match(native, /"entry": "__script"/);
 });
 
 function controlsFixture() {
@@ -166,16 +155,4 @@ test('page behaviors reject record variables outside a row and never share the r
   const row: UiComponent = { id: 'record_row', kind: 'panel', page: 'preferences', text: '', x: 0, y: 0, width: 1, height: .1, repeat: { source: 'history' } };
   project.ui.components.push(row); music.parentId = row.id;
   assert.match(uiScriptBehaviorProblems(project, music).join(' '), /不能挂在按数据重复/);
-});
-
-test('generated Python evaluates the same arithmetic and transaction failure matrix', () => {
-  const project = createProject('跨运行时文本行为');
-  project.blueprints = [scriptGraph(), scriptGraph(defaultUiBehaviorScript, 'show_volume'), scriptGraph('function arithmetic(value: number): string { return String(round(value)) + ":" + String(value % 2) + ":" + String(value); }', 'arithmetic'), scriptGraph('function fail(target: component, value: number): number { setText(target, "失败不写"); return value / 0; }', 'fail'), scriptGraph('function rounded(value: number): number { return round(value); }', 'rounded')];
-  const runtime = createBehaviorScriptRuntime(project).replace(/^init python:\n/, '').split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-  const values = [-2.5, -1.5, -.5, -0.5000000000000001, 0, .42, 0.49999999999999994, 2.5, 1e-7, 1e-6, 1e20, 1e21, 1000000000000000100];
-  const expected = values.map(value => evaluateBehaviorScript(compileBehaviorScript(project.blueprints[2].script!.source), { value }).value);
-  const pythonSource = `import json\nfrom types import SimpleNamespace\nvn_bp_task = {"page": "page", "pageToken": 7}\nvn_bp_async_tasks = {}\nvn_ui_defaults = {"target": {}}\nvn_ui_component_pages = {"target": "page"}\nwrites = []\nrenpy = SimpleNamespace(game=SimpleNamespace(after_rollback=False))\ndef vn_bp_task_alive(task): return not task or not task.get("cancelled")\ndef vn_ui_lifecycle_require_operation(*args): pass\ndef vn_ui_set_many(component, rows): writes.append((component, rows))\ndef vn_ui_get(component, property): return "原值"\n` + runtime + `\nresults = [vn_script_execute("arithmetic", {"value": value}) for value in ${JSON.stringify(values)}]\nfor value, expected_round in ${JSON.stringify(roundCases)}:\n    assert vn_script_execute("rounded", {"value": value}) == expected_round, value\nassert vn_script_text(vn_script_execute("rounded", {"value": -0.0})) == "0"\nassert vn_script_execute("format_volume", {"value": 0}) == "静音"\nassert vn_script_execute("format_volume", {"value": 0.42}) == "42%"\nvn_script_execute("show_volume", {"value": 0.42, "target": "target"})\nassert writes == [("target", [("text", "42%", "override")])]\nfor value in (1, "1", float("inf")):\n    try: vn_script_execute("fail", {"value": value, "target": "target"})\n    except Exception as error: assert "第" in str(error) and "fail" in str(error) and "7" in str(error)\n    else: raise AssertionError("invalid input accepted")\nassert len(writes) == 1\nvn_bp_task["cancelled"] = True\ntry: vn_script_execute("show_volume", {"value": 0.42, "target": "target"})\nexcept Exception: pass\nelse: raise AssertionError("stale page accepted")\nassert len(writes) == 1\nprint(json.dumps(results))\n`;
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { input: pythonSource, encoding: 'utf8', windowsHide: true, timeout: 15_000 });
-  assert.ifError(result.error); assert.equal(result.status, 0, result.stderr || result.stdout); assert.deepEqual(JSON.parse(result.stdout), expected);
 });

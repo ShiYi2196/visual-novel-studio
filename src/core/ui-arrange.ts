@@ -52,8 +52,8 @@ export function planUiArrangement(components: readonly UiComponent[], ids: reado
     const parent = authoredById.get(component.parentId ?? '');
     if (operation.kind !== 'move' && parent && component.childLayer !== 'background' && uiLayoutValues(parent).flow !== 'absolute') return fail('控件由父容器自动排列，请在父容器调整间距；仍可拖动或微调局部偏移。');
   }
-  if (operation.kind === 'distribute' && roots.length < 3) return fail('等距分布需要至少 3 个独立控件；父子一起选算一组。');
-  if (operation.kind === 'align' && operation.target !== 'canvas' && roots.length < 2) return fail('控件之间对齐需要至少 2 个独立控件；单个控件可对齐到游戏画面。');
+  if (operation.kind === 'distribute' && roots.length < 3) return fail('等距分布需要至少 3 个对象；父子一起选算一组。');
+  if (operation.kind === 'align' && operation.target !== 'canvas' && roots.length < 2) return fail('对象之间对齐需要至少 2 个对象；单个对象可对齐到游戏画面。');
   const deltas = new Map<string, UiPoint>();
   let distribution: UiArrangementPlan['distribution'];
   if (operation.kind === 'move') {

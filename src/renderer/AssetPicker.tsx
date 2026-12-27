@@ -4,6 +4,8 @@ import { AssetImportContext } from './AssetImportContext';
 import { createPortal } from 'react-dom';
 import { Image, Music2, Film, Type, Bone, Search, X, Check, Folder, Play, Square, FileCode2, Crop, Scissors } from 'lucide-react';
 import type { Asset, AssetCategory, Project } from '../core/model';
+import type { AudioClip } from '../core/audio-clip';
+import { previewAudioGain, previewClipGain } from '../core/preview-audio';
 import { assetCategories, assetCategoryNames, categoryAcceptsKind, groupedAssets } from '../core/asset-library';
 import type { AssetUrl } from './StageEditor';
 import { completionScore } from '../core/text-completion';
@@ -16,12 +18,12 @@ const ResourceSpinePreview = lazy(() => import('./SpinePreview').then(module => 
 const AssetImageEditor = lazy(() => import('./AssetImageEditor').then(module => ({ default: module.AssetImageEditor })));
 const AssetAudioEditor = lazy(() => import('./AssetAudioEditor').then(module => ({ default: module.AssetAudioEditor })));
 
-const kindNames = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼', script: '脚本', all: '资源' };
+const kindNames = { image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼', script: '旧脚本（已停用）', all: '资源' };
 const ASSET_PAGE_SIZE = 80;
 const categoryCache = new WeakMap<Project, Map<string, AssetCategory>>();
 
-export function AssetAudioPreview({ assetId, src, label, compact = false, disabled = false }: {
-  assetId: string; src?: string; label: string; compact?: boolean; disabled?: boolean;
+export function AssetAudioPreview({ assetId, src, label, compact = false, disabled = false, volume, clip }: {
+  assetId: string; src?: string; label: string; compact?: boolean; disabled?: boolean; volume?: number; clip?: AudioClip;
 }) {
   const player = useRef<HTMLAudioElement>(null);
   const request = useRef(0);
@@ -38,7 +40,28 @@ export function AssetAudioPreview({ assetId, src, label, compact = false, disabl
       releaseAssetAudioPreview(audio);
       audio.pause(); audio.removeAttribute('src'); audio.load();
     };
-  }, [src, assetId]);
+  }, [src, assetId, clip?.instanceId, clip?.offset, clip?.duration]);
+  useEffect(() => {
+    const audio = player.current;
+    if (!audio) return;
+    if (!clip) {
+      if (volume !== undefined && Number.isFinite(volume)) audio.volume = Math.max(0, Math.min(1, volume));
+      return;
+    }
+    if (!playing) return;
+    let frame = 0;
+    const tick = () => {
+      if (audio.paused || !isAssetAudioPreviewOwner(audio)) return;
+      const elapsed = audio.currentTime - clip.offset;
+      if (elapsed >= clip.duration) { audio.pause(); return; }
+      audio.volume = clip.volume * previewAudioGain(elapsed, 0, Math.min(clip.duration, clip.fadeIn)) * previewClipGain(elapsed, { at: 0, duration: clip.duration, fadeOut: clip.fadeOut });
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    const stop = () => { if (audio.currentTime >= clip.offset + clip.duration) audio.pause(); };
+    audio.addEventListener('timeupdate', stop);
+    return () => { cancelAnimationFrame(frame); audio.removeEventListener('timeupdate', stop); };
+  }, [src, assetId, volume, playing, clip]);
   useEffect(() => {
     if (!disabled) return;
     request.current += 1;
@@ -51,6 +74,11 @@ export function AssetAudioPreview({ assetId, src, label, compact = false, disabl
     if (!audio || !src || disabled) return;
     const currentRequest = ++request.current;
     if (!audio.paused) { audio.pause(); if (audio.readyState > 0) audio.currentTime = 0; return; }
+    if (clip) {
+      if (clip.duration <= 0 || clip.offset >= audio.duration) { setFailed(true); return; }
+      audio.volume = clip.fadeIn ? 0 : clip.volume;
+      audio.currentTime = clip.offset;
+    }
     setFailed(false); ownAssetAudioPreview(audio);
     void audio.play().catch(error => {
       if (error?.name === 'AbortError' || request.current !== currentRequest || player.current !== audio || audio.getAttribute('src') !== src || !isAssetAudioPreviewOwner(audio)) return;
@@ -68,7 +96,7 @@ export function AssetAudioPreview({ assetId, src, label, compact = false, disabl
       }} onPause={event => { releaseAssetAudioPreview(event.currentTarget); setPlaying(false); }}
       onEnded={event => { releaseAssetAudioPreview(event.currentTarget); setPlaying(false); }}
       onError={event => { releaseAssetAudioPreview(event.currentTarget); setPlaying(false); setFailed(true); }} />
-    {compact && <button type="button" className="ui-sound-audition" aria-label={playing ? `停止${label}` : label} title={!src ? '音频文件不可用' : playing ? '停止试听' : '试听当前音效'} aria-pressed={playing} disabled={disabled || !src} onClick={toggle}>
+    {compact && <button type="button" className="ui-sound-audition" aria-label={playing ? `停止${label}` : label} title={!src ? '音频文件不可用' : playing ? '停止试听' : label} aria-pressed={playing} disabled={disabled || !src} onClick={toggle}>
       {playing ? <Square size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
     </button>}
     {failed && <small className="asset-audio-preview-error" role="status">无法试听，请检查音频文件。</small>}
@@ -135,6 +163,7 @@ function AssetPicture({ asset, assetUrl, detail = false }: { asset?: Asset; asse
   const url = assetUrl(asset?.id);
   useEffect(() => setFailed(false), [url]);
   if (!asset) return <Image size={22} aria-hidden="true" />;
+  if (asset.kind === 'script') return <><FileCode2 size={detail ? 42 : 22} aria-hidden="true" />{detail && <span role="status">旧脚本仅供查阅，Godot 无法执行。</span>}</>;
   if (asset.kind === 'image' && url && !failed) return <img src={url} alt={detail ? asset.name : ''} loading={detail ? 'eager' : 'lazy'} draggable={false} onError={() => setFailed(true)} />;
   if (detail && asset.kind === 'audio') return <AssetAudioPreview assetId={asset.id} label={`试听 ${asset.name}`} src={url} />;
   if (detail && asset.kind === 'video' && url && !failed) return <video aria-label={`预览 ${asset.name}`} controls preload="metadata" src={url} onError={() => setFailed(true)} />;
@@ -180,7 +209,8 @@ export function UiAssetSelect({ project, kind, value, onChange, assetUrl, label,
   const categories = useMemo(() => open || inlineOpen ? previewCategories(project) : undefined, [project, open, inlineOpen]);
   const assets = useMemo(() => {
     if (!open && !inlineOpen) return [];
-    const items = kind === 'all' ? index.all : index.byKind.get(kind) ?? [];
+    if (kind === 'script') return [];
+    const items = kind === 'all' ? index.all.filter(asset => asset.kind !== 'script') : index.byKind.get(kind) ?? [];
     return allowed ? items.filter(asset => allowed.has(asset.id)) : items;
   }, [index, kind, allowed, open, inlineOpen]);
   const compact = inlineOpen ? assets.filter(asset => category === 'all' || categories?.get(asset.id) === category || asset.id === value) : [];
@@ -281,7 +311,7 @@ export function UiAssetSelect({ project, kind, value, onChange, assetUrl, label,
       {!!presets?.length && <div className="asset-picker-presets" role="group" aria-label={`${displayLabel}默认选项`}>{presets.map(preset => <button type="button" key={preset.id} data-asset-picker-preset={preset.id} className={candidatePreset === preset.id ? 'selected' : undefined} aria-label={preset.label} aria-pressed={candidatePreset === preset.id} disabled={disabled || importing || !onPresetChange} onClick={() => { if (kind === 'audio' && candidatePreset !== preset.id) stopAssetAudioPreview(); setCandidate(undefined); setCandidatePreset(preset.id); }}>
         <span>{preset.label}</span>{preset.description && <small>{preset.description}</small>}{candidatePreset === preset.id && <Check size={14} aria-hidden="true" />}
       </button>)}</div>}
-      <div className="asset-picker-search"><Search size={16} /><input autoFocus aria-label="搜索可选资源" placeholder="搜索名称、角色或文件夹…" value={query} onChange={event => setQuery(event.target.value)} /><select aria-label="可选素材分类" value={scopeCategory} onChange={event => { setScopeCategory(event.target.value as typeof scopeCategory); setGroup(''); }}><option value="all">全部{kindNames[kind]}</option>{(Object.entries(assetCategoryNames) as [AssetCategory, string][]).filter(([key]) => (kind === 'all' || categoryAcceptsKind(key, kind))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select><span role="status">{filteredCount} 项</span></div>
+      <div className="asset-picker-search"><Search size={16} /><input autoFocus aria-label="搜索可选资源" placeholder="搜索名称、角色或文件夹…" value={query} onChange={event => setQuery(event.target.value)} /><select aria-label="可选素材分类" value={scopeCategory} onChange={event => { setScopeCategory(event.target.value as typeof scopeCategory); setGroup(''); }}><option value="all">全部{kindNames[kind]}</option>{(Object.entries(assetCategoryNames) as [AssetCategory, string][]).filter(([key]) => key !== 'script' && (kind === 'all' || categoryAcceptsKind(key, kind))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select><span role="status">{filteredCount} 项</span></div>
       <div className="asset-picker-body"><nav className="asset-picker-folders" aria-label="可选素材文件夹"><button type="button" className={!group ? 'active' : ''} onClick={() => setGroup('')}><Folder size={14} />当前分类全部</button>{groups.map(item => <button type="button" key={item.name} className={group === item.name ? 'active' : ''} title={item.name} onClick={() => setGroup(item.name)}><Folder size={14} /><span>{item.name}</span><small>{item.assets.length}</small></button>)}</nav><div className={`asset-picker-grid${FileIcon ? ' asset-picker-file-list' : ''}`} role="group" aria-label="可选资源">
         {allowEmpty && <button type="button" className={`asset-picker-card ${!candidate && !candidatePreset ? 'selected' : ''}`} aria-pressed={!candidate && !candidatePreset} onClick={() => inspectAsset(undefined)} onDoubleClick={confirmSelection ? undefined : () => choose(undefined)}>{FileIcon ? <X size={14} /> : <span className="asset-picker-card-image"><X size={24} /></span>}<span>{empty}</span></button>}
         {visibleGroups.map(group => <div className="asset-picker-group" key={group.name}><h3>{group.name}</h3><div>{group.assets.map(asset => <button type="button" key={asset.id} className={`asset-picker-card ${!candidatePreset && candidate === asset.id ? 'selected' : ''}`} aria-label={`预览资源 ${asset.name}`} aria-description={FileIcon ? asset.sourcePath ?? asset.path : undefined} aria-pressed={!candidatePreset && candidate === asset.id} onClick={() => inspectAsset(asset.id)} onDoubleClick={confirmSelection ? undefined : () => choose(asset.id)}>
@@ -295,9 +325,9 @@ export function UiAssetSelect({ project, kind, value, onChange, assetUrl, label,
         <small>{confirmSelection ? `选中候选后可${(inspected?.kind ?? kind) === 'audio' ? '试听' : '预览'}，点击下方按钮确认。` : '单击查看预览，双击使用资源。'}</small>
       </aside></div>
       {importError && <p role="alert" className="export-errors">{importError}</p>}
-      <footer>{allowImport && importAsset && kind !== 'spine' && (!allowedIds || importExtensions) && <button type="button" disabled={importing || disabled} title={project.resourceSettings?.importMode === 'reference' ? '按项目设置引用原文件' : '按项目设置复制进素材文件夹'} onClick={async () => {
+      <footer>{allowImport && importAsset && kind !== 'spine' && kind !== 'script' && (!allowedIds || importExtensions) && <button type="button" disabled={importing || disabled} title={project.resourceSettings?.importMode === 'reference' ? '按项目设置引用原文件' : '按项目设置复制进素材文件夹'} onClick={async () => {
         setImporting(true); setImportError('');
-        try { const extensions = importExtensions ?? ({ image: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'], audio: ['ogg', 'opus', 'wav', 'mp3', 'flac'], video: ['webm', 'mp4', 'ogv'], font: ['ttf', 'otf'], script: ['rpy'], all: undefined }[kind]); const asset = await importAsset({ single: true, extensions, category: category === 'all' ? undefined : category }); if (asset) setImportedSelection(asset.id); }
+        try { const extensions = importExtensions ?? ({ image: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'], audio: ['ogg', 'opus', 'wav', 'mp3', 'flac'], video: ['webm', 'mp4', 'ogv'], font: ['ttf', 'otf'], all: undefined }[kind]); const asset = await importAsset({ single: true, extensions, category: category === 'all' ? undefined : category }); if (asset) setImportedSelection(asset.id); }
         catch (error) { setImportError(error instanceof Error ? error.message : String(error)); }
         finally { setImporting(false); }
       }}><Folder size={15} />{importing ? '正在导入…' : '选择项目外素材'}</button>}<span className="spacer" /><button type="button" disabled={importing} onClick={close}>取消</button><button type="button" className="primary" disabled={disabled || importing || (inspectedPreset ? !onPresetChange : !!candidate && !inspected || !candidate && !allowEmpty)} onClick={() => inspectedPreset ? choosePreset() : choose(candidate)}>{inspectedPreset ? `使用${inspectedPreset.label}` : !candidate && !allowEmpty ? '请选择素材' : '使用' + (inspected ? '所选资源' : empty)}</button></footer>

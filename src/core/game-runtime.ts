@@ -6,6 +6,14 @@ import type { UiControllerSlotSource } from './ui-controller-schema';
 import { gameRuntimeComponentBindings } from './game-runtime-bindings';
 
 export { gameRuntimeBuiltinNames } from './game-runtime-schema';
+export const gameRuntimeEventNames: Readonly<Partial<Record<NonNullable<GameRuntimeComponent['behavior']>['event'], string>>> = {
+  show: '游戏启动', hide: '游戏退出', timer: '定时', message: '收到消息',
+};
+
+export function isGameRuntimeDefinition(project: Pick<Project, 'gameRuntime'>, graphId: string) {
+  return !!project.gameRuntime?.objects.some(object => object.components.some(mount => mount.behavior?.graphId === graphId));
+}
+
 export const gameRuntimeBuiltinFields: Record<GameRuntimeBuiltinType, readonly PlayerPreference[]> = {
   audioSettings: ['masterVolume', 'musicVolume', 'soundVolume', 'ambientVolume', 'voiceVolume'],
   windowSettings: ['fullscreen', 'windowSize'],
@@ -19,6 +27,10 @@ const newId = (prefix: string) => prefix + '_' + crypto.randomUUID().replaceAll(
 export function gameRuntimeVisualPage(project: Pick<Project, 'gameRuntime' | 'ui'>) {
   const id = project.gameRuntime?.pageId;
   return id ? project.ui.customPages.find(page => page.id === id) : undefined;
+}
+
+export function gameRuntimeAudioSource(project: Project, id: unknown) {
+  return gameRuntimeVisualPage(project)?.components.find(component => component.id === id && component.audioSource);
 }
 
 export function disabledGameRuntimeVisualRoots(project: Pick<Project, 'gameRuntime'>) {
@@ -42,12 +54,16 @@ export function gameRuntimeBindingValue(project: Pick<Project, 'variables'>, bin
   return binding.source === 'constant' ? binding.value : values?.[binding.parameterId] ?? project.variables.find(variable => variable.id === binding.parameterId)?.initial;
 }
 
-export function gameRuntimeComponentGraphProblem(graph: BlueprintGraph): string | undefined {
+export function runtimeComponentGraphProblem(graph: BlueprintGraph, scope: '常驻' | '在场'): string | undefined {
   const definition = graph.componentDefinition;
-  if (definition?.version !== 2 || graph.native || graph.actionModule || graph.timeline || graph.timelineComponent) return '请选择蓝图或受限脚本实现的第二版组件。';
-  if (graph.uiPageId || Object.keys(definition.routes ?? {}).length || Object.keys(definition.targets ?? {}).length || definition.capabilities?.objects?.length) return '此组件依赖页面对象，不能安装到常驻对象。';
-  if (Object.values(definition.fields ?? {}).some(field => ['object', 'component'].includes(field.type) || field.type === 'list' && ['object', 'component'].includes(field.itemType ?? ''))) return '常驻组件不能保存页面对象引用。';
-  if (definition.events?.some(event => !['show', 'hide', 'timer', 'message'].includes(event.event))) return '常驻对象支持启动、退出、定时与消息事件；点击等事件应放在页面组件。';
+  if (definition?.version !== 2 || graph.kind !== 'function' || graph.native || graph.actionModule || graph.timeline || graph.timelineComponent) return '请选择蓝图或受限脚本实现的第二版组件。';
+  if (graph.uiPageId || graph.uiInstanceId || Object.keys(definition.routes ?? {}).length || Object.keys(definition.targets ?? {}).length || definition.capabilities?.objects?.length) return `此组件依赖页面对象，不能安装到${scope}对象。`;
+  if (Object.values(definition.fields ?? {}).some(field => ['object', 'component'].includes(field.type) || field.type === 'list' && ['object', 'component'].includes(field.itemType ?? ''))) return `${scope}组件不能保存页面对象引用。`;
+  if (definition.events?.some(event => !gameRuntimeEventNames[event.event])) return scope === '常驻' ? '常驻对象支持启动、退出、定时与消息事件；点击等事件应放在页面组件。' : '在场组件支持进入、离开、定时和消息事件。点击等事件应放在页面组件。';
+}
+
+export function gameRuntimeComponentGraphProblem(graph: BlueprintGraph): string | undefined {
+  return runtimeComponentGraphProblem(graph, '常驻');
 }
 
 export function gameRuntimeProblems(project: Project): { objectId?: string; componentId?: string; message: string }[] {

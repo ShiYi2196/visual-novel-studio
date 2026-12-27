@@ -116,30 +116,19 @@ try {
   await expect(preview).toHaveCount(0, { timeout: 6000 });
   checks.push('实际编辑器 WebGL 编译原作水波参数成功，连续播放全屏渐变、左侧题字入场及从题字发出的白色粒子，再回到设计画布。');
 
-  phase = 'adaptive icon preview';
+  phase = 'Godot 发布预览';
   await page.locator('.export-button').click();
   const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
-  await settings.getByRole('button', { name: '浏览游戏图标', exact: true }).click();
-  const picker = page.getByRole('dialog', { name: '游戏图标资源浏览器', exact: true });
-  await picker.getByRole('button', { name: '预览资源 验收四角图标', exact: true }).click();
-  await picker.getByRole('button', { name: '使用所选资源', exact: true }).click();
-  await settings.getByRole('button', { name: /^Android APK/ }).click();
-  const circle = settings.getByLabel('Android 圆形图标预览', { exact: true });
-  for (const scale of [100, 50]) {
-    await settings.getByLabel('图案大小 %', { exact: true }).fill(String(scale));
-    const bytes = await circle.screenshot({ path: path.join(output, `android-circle-${scale}.png`) }), png = PNG.sync.read(bytes);
-    let left = png.width, right = -1;
-    for (let y = 0; y < png.height; y++) for (let x = 0; x < png.width; x++) { const at = (y * png.width + x) * 4; if (colors.some(color => color.every((v, c) => Math.abs(png.data[at + c] - v) <= 2))) { left = Math.min(left, x); right = Math.max(right, x); } }
-    expect((right - left + 1) / png.width).toBeGreaterThan(scale / 100 * .60);
-    expect((right - left + 1) / png.width).toBeLessThan(scale / 100 * .70);
-  }
-  await settings.screenshot({ path: path.join(output, 'icon-settings.png') });
+  await settings.getByLabel('导出文件位置', { exact: true }).fill('Fidelity');
+  await expect(settings.locator('.export-output-preview code')).toHaveText(['Fidelity', 'Fidelity.exe', 'Fidelity.pck']);
+  await settings.screenshot({ path: path.join(output, 'godot-settings.png') });
   await settings.getByRole('button', { name: '完成', exact: true }).click();
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
   const final = projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
-  expect(final.exportSettings?.iconAssetId).toBe('fidelity_icon'); expect(final.exportSettings?.android.iconScale).toBe(.5);
-  checks.push('图标通过真实资源选择器配置；圆形裁切内四角完整，100%/50%预览尺寸与生成几何一致并保存。');
+  expect(final.exportSettings?.windows.engine).toBe('godot');
+  expect(final.exportSettings?.fileName).toBe('Fidelity');
+  checks.push('Windows 发布预览和保存后的发布文件名一致。');
   expect(errors).toEqual([]);
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', installedExecutable, checks, errors }, null, 2));
   console.log('REPORT ' + path.join(output, 'report.json'));

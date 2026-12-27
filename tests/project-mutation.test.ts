@@ -5,7 +5,7 @@ import { cloneData, mutateProject, projectEditSnapshot, projectReadSnapshot } fr
 import { sameProjectValue, shareProjectBranches, singleProjectChange } from '../src/core/project-history';
 import { addParameter, gameParametersId } from '../src/core/parameter-sets';
 import { createParameterControl } from '../src/core/ui-parameter-object-authoring';
-import { addInteractionBlueprintExample } from '../src/core/blueprint-examples';
+import { addInteractionBlueprintExample } from './fixtures/blueprint-interaction';
 import { createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 
 test('small edits preserve previous snapshots and unrelated project branches', () => {

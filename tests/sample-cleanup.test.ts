@@ -4,7 +4,6 @@ import { createProject } from '../src/core/model';
 import { simplifySample } from '../src/core/sample-cleanup';
 import { ensureAssetAssignments, resourceFolderTrail } from '../src/core/asset-library';
 import { availableUiPages } from '../src/core/ui-names';
-import { createScreens } from '../src/runtime/screens';
 
 test('sample cleanup preserves story and nested blueprint image references, removes unrelated gallery art and pages', () => {
   const project = createProject();
@@ -21,12 +20,7 @@ test('sample cleanup preserves story and nested blueprint image references, remo
   assert.deepEqual(project.ui.components[0].list?.galleryGroups?.[0].assetIds, ['story']);
   assert.equal(project.ui.components.some(c=>c.action==='chapterSelect'), false);
   assert.equal(availableUiPages(project.ui).some(([id])=>id==='chapterSelect'), false);
-  const source = createScreens(project);
-  assert.doesNotMatch(source, /^screen (?:chapter_select|voice_settings|staff_roll|vn_components_chapterSelect)\(/m);
   assert.equal(availableUiPages(project.ui).some(([id]) => id === 'voiceCollection'), true);
-  assert.match(source, /^screen voice_collection\(/m);
-  assert.match(source, /^screen main_menu\(/m);
-  assert.match(source, /^screen confirm\(/m);
   assert.deepEqual(simplifySample(project).removedAssets, []);
 });
 
@@ -34,12 +28,6 @@ test('disabled pages leave no reference to a removed screen, so the game still s
   const project = createProject();
   simplifySample(project);
   assert.ok(project.ui.disabledPages?.includes('keyboard'));
-  const source = createScreens(project);
-  const defined = new Set([...source.matchAll(/^screen ([a-zA-Z0-9_]+)\(/gm)].map(match => match[1]));
-  const missing = [...source.matchAll(/^\s+use (vn_components_[a-zA-Z0-9_]+)/gm)].map(match => match[1]).filter(name => !defined.has(name));
-  assert.deepEqual([...new Set(missing)], []);
-  assert.match(source, /^screen input\(/m);
-  assert.doesNotMatch(source, /^screen vn_components_keyboard\(/m);
 });
 
 test('missing asset assignments follow current disk directories rather than old import paths', () => {

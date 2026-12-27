@@ -30,7 +30,7 @@ for (const segment of ['artifacts', version === '1.1.3' ? 'list-components-and-t
 output = await fs.mkdtemp(path.join(output, 'run-'));
 const scratch = path.join(output, 'scratch'), profile = path.join(scratch, 'profile'), projects = path.join(scratch, 'projects');
 const temporary = path.join(scratch, 'temp');
-const env = { TEMP: temporary, TMP: temporary, TMPDIR: temporary, TEMPDIR: temporary, VNS_TEST_TEMP_ROOT: temporary, VNS_TEST_ROOT: scratch, APPDATA: path.join(scratch, 'roaming'), LOCALAPPDATA: path.join(scratch, 'local'), VNS_CONTENT_ROOT: path.join(scratch, 'content'), RENPY_PATH_TO_SAVES: path.join(scratch, 'saves') };
+const env = { TEMP: temporary, TMP: temporary, TMPDIR: temporary, TEMPDIR: temporary, VNS_TEST_TEMP_ROOT: temporary, VNS_TEST_ROOT: scratch, APPDATA: path.join(scratch, 'roaming'), LOCALAPPDATA: path.join(scratch, 'local'), VNS_CONTENT_ROOT: path.join(scratch, 'content') };
 const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
 const specs = [
   { id: 'aihong', folder: 'aihong', name: '哀鸿模板', work: '哀鸿模板独立作品' },

@@ -4,6 +4,7 @@ import { componentBlueprintEventNames } from '../core/component-v2-blueprint';
 import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldVisible, componentInputDefault, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from '../core/component-v2-contract';
 import type { ComponentEvent, ComponentField, ComponentValue } from '../core/component-v2-schema';
 import { parameterSuits } from '../core/game-data';
+import { runtimeParameterField } from '../core/game-runtime-blueprint-authoring';
 import { uiControlValueType } from '../core/ui-control-events';
 import { uiPageInterface } from '../core/ui-page-interface';
 import { uiScriptEvents } from '../core/ui-script-behaviors';
@@ -20,7 +21,7 @@ type Context = ReturnType<typeof uiBehaviorPageContext>;
 type EditBehavior = (id: string, label: string, change: (target: UiScriptBehavior) => void) => void;
 type Props = { project: Project; graph: BlueprintGraph; instance: UiScriptBehavior; edit: EditBehavior } & (
   { host: UiComponent; context: Context; textTargets?: ReadonlySet<string>; runtimeObjectId?: never } |
-  { runtimeObjectId: string; host?: never; context?: never; textTargets?: never }
+  { runtimeObjectId: string; host?: never; context?: never; textTargets?: never; onCreateParameter?: (fieldId: string) => void }
 );
 type PageProps = Extract<Props, { context: Context }>;
 
@@ -135,10 +136,13 @@ function ComponentInstanceInput(props: Props & { pin: BlueprintPin; field: Compo
   const unavailable = isPayloadSource(source) && relevant(source).length < events.length;
   const references = field.type === 'variable' ? variableReferences : isRef ? [] : variables;
   const selectedParameter = stored?.source === 'variable' ? stored.variableId : stored?.source === 'parameter' ? stored.parameterId : undefined;
+  const createParameter = !stored && props.runtimeObjectId && props.onCreateParameter && runtimeParameterField(graph, pin.id) ? props.onCreateParameter : undefined;
   return <div className="ui-script-input component-v2-instance-field" data-ui-behavior-pin={pin.id} data-field-width={field.width ?? 'full'}>
-    <ParameterReferenceField project={project} label={name} allowed={references} value={selectedParameter} change={id => set(!id ? undefined : field.type === 'variable' ? { source: 'variable', variableId: id, access: field.access ?? 'read' } : { source: 'parameter', parameterId: id })}>
+    <ParameterReferenceField project={project} label={name} allowed={references} value={selectedParameter}
+      footer={createParameter && <button type="button" className="text-button" aria-label={`新建并关联「${name}」参数`} onClick={() => createParameter(pin.id)}>新建并关联参数</button>}
+      change={id => set(!id ? undefined : field.type === 'variable' ? { source: 'variable', variableId: id, access: field.access ?? 'read' } : { source: 'parameter', parameterId: id })}>
     {route && <small>页面功能：{uiControllerSourceLabel(project, route)}</small>}
-    <Field label={`${name} 来源`} hint={field.description}><select aria-label={`${name} 来源`} value={source} onChange={event => {
+    {!createParameter && <Field label={`${name} 来源`} hint={field.description}><select aria-label={`${name} 来源`} value={source} onChange={event => {
       const selected = event.currentTarget.value;
       if (selected === 'fixed') set(encodeFixed(field, initial));
       else if (selected === 'asset' && choices[0]) set({ source: 'asset', assetId: choices[0].id });
@@ -150,8 +154,8 @@ function ComponentInstanceInput(props: Props & { pin: BlueprintPin; field: Compo
       else if (selected === 'pageInput' && context && pageInputs[0]) set({ source: 'pageInput', pageId: context.pageId, parameterId: pageInputs[0].id });
       else if (isPayloadSource(selected)) set({ source: selected });
       else if (selected === 'default') set();
-    }}>{!modes.some(mode => mode.id === source) && <option value={source} disabled>原来源已不适用</option>}{modes.map(mode => <option key={mode.id} value={mode.id} disabled={'disabled' in mode && mode.disabled === true}>{mode.label}</option>)}</select></Field>
-    {(source === 'fixed' || source === 'default') && <Field label={name} hint={pin.required && value === undefined && fallback === undefined ? '必填' : undefined}><ComponentFieldValueEditor project={project} field={field} label={`${name} 值`} value={value ?? fallback} choices={choices} onChange={next => set(encodeFixed(field, next))} /></Field>}
+    }}>{!modes.some(mode => mode.id === source) && <option value={source} disabled>原来源已不适用</option>}{modes.map(mode => <option key={mode.id} value={mode.id} disabled={'disabled' in mode && mode.disabled === true}>{mode.label}</option>)}</select></Field>}
+    {(source === 'fixed' || source === 'default') && <Field label={name} hint={createParameter ? field.description ?? '选择已有参数，或为这个实例新建参数。' : pin.required && value === undefined && fallback === undefined ? '必填' : undefined}><ComponentFieldValueEditor project={project} field={field} label={`${name} 值`} value={value ?? fallback} choices={choices} onChange={next => set(encodeFixed(field, next))} /></Field>}
     {stored?.source === 'parameter' && <Field label={`${name} 变量`}><select data-parameter-reference-search aria-label={`${name} 变量`} value={stored.parameterId} onChange={event => set({ source: 'parameter', parameterId: event.currentTarget.value })}>{!variables.some(variable => variable.id === stored.parameterId) && <option value={stored.parameterId} disabled>原变量不适用</option>}{context ? variables.map(variable => <option key={variable.id} value={variable.id}>{variable.name}</option>) : <GroupedParameterOptions project={project} variables={variables} />}</select></Field>}
     {context && stored?.source === 'pageInput' && <Field label={`${name} 页面输入`}><select aria-label={`${name} 页面输入`} value={stored.parameterId} onChange={event => set({ source: 'pageInput', pageId: context.pageId, parameterId: event.currentTarget.value })}>{!pageInputs.some(input => input.id === stored.parameterId) && <option value={stored.parameterId} disabled>原页面输入不适用</option>}{pageInputs.map(input => <option key={input.id} value={input.id}>{input.name}</option>)}</select></Field>}
     {stored?.source === 'asset' && <ComponentFieldValueEditor project={project} field={field} label={`${name} 素材`} value={stored.assetId} choices={choices} onChange={next => set(encodeFixed(field, next))} />}

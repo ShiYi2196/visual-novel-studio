@@ -1,8 +1,8 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, effectiveUiComponents, effectiveUiTheme, projectSchema, type UiComponent } from '../src/core/model';
 import { editableUiPages, uiPageBackgroundOpacity, uiSkinAsset } from '../src/core/ui';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject('中文图片界面');
@@ -24,8 +24,6 @@ test('history preserves scene transparency and explicit authored page background
   assert.equal(uiPageBackgroundOpacity(theme, 'history'), 0.4);
   theme.pages.history = { layout: 'custom', background: '#15252f' };
   assert.equal(uiPageBackgroundOpacity(theme, 'history'), 1);
-  const result = compileProject({ ...fixture(), ui: { ...theme, pages: { history: { layout: 'custom' } } } });
-  assert.match(result.files['game/00-vn-ui.rpy'], /"history": \{"layout": "custom", "backgroundOpacity": 0[,}]/);
 });
 
 test('image states, font, and page overrides survive project serialization and inheritance', () => {
@@ -57,19 +55,7 @@ test('native background children paint below the complete parent button skin in 
     { id: 'background_child', kind: 'image', page: 'main', parentId: 'image_button', childLayer: 'background', text: '', assetId: 'selected', x: 0, y: 0, width: 1, height: 1 },
     { id: 'foreground_child', kind: 'image', page: 'main', parentId: 'image_button', text: '', assetId: 'pressed', x: .1, y: .1, width: .2, height: .2 },
   );
-  const result = compileProject(project);
-  assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
-  const screens = result.files['game/screens.rpy'];
-  const parentScreen = screens.slice(screens.indexOf('screen vn_components_main_component_image_button(')).split(/\n(?=screen )/)[0];
-  const backgroundAt = parentScreen.indexOf('vn_ui_layer_order(["background_child"])'); assert.ok(backgroundAt >= 0);
-  const afterBackground = parentScreen.slice(backgroundAt);
-  const ownSkinAt = afterBackground.indexOf('add VnUiStateSurface(vn_ui_skin("image_button", ');
-  const foregroundAt = afterBackground.indexOf('vn_ui_layer_order(["foreground_child"])');
-  assert.ok(ownSkinAt > 0 && foregroundAt > ownSkinAt, 'Parent surface belongs between background and foreground children');
-  const ownSkin = afterBackground.slice(ownSkinAt, foregroundAt);
-  for (const state of ['idle', 'hover', 'pressed', 'selected', 'disabled']) assert.ok(ownSkin.includes(`"${state}": "assets/${state}.png"`));
-  assert.match(ownSkin, /True, colors=vn_ui_state_colors\("image_button"\), look=vn_ui_appearance\("image_button"\)/);
-  assert.match(result.files['game/00-vn-ui.rpy'], /"disabledBackground": "#22282a"/);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });
 
 test('custom pages compile native actions, typed conditions, fonts and private image paths', () => {
@@ -80,18 +66,7 @@ test('custom pages compile native actions, typed conditions, fonts and private i
   project.ui.components[0].style = { pressedBackground: '#111111', selectedBackground: '#223344' };
   project.ui.components.push({ id: 'dialogue', kind: 'text', page: 'say', binding: 'dialogue', text: '', x: 0.1, y: 0.7, width: 0.8, height: 0.2 });
   project.ui.continueIndicatorId = 'hover'; project.ui.continueIndicatorWidth = 40;
-  const result = compileProject(project);
-  assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
-  const screens = result.files['game/screens.rpy'];
-  assert.ok(screens.includes('sensitive (vn_ui_get("image_button", "enabled") and renpy.display.behavior.is_sensitive(VnUiActions("ui:main", [Function(vn_ui_play_click, "image_button"), VnUiMenu("preferences")], component_id="image_button")))'));
-  assert.match(result.files['game/00-vn-ui.rpy'], /"enabled": lambda: \(persistent.vn_var_unlocked == True\)/);
-  assert.match(screens, /font "assets\/body.otf"/);
-  assert.match(screens, /"pressed": "assets\/pressed.png"/);
-  assert.match(screens, /selected_background vn_ui_box\([^\n]+"selected"[^\n]+vn_ui_get\("image_button", "selectedBackground"\)/);
-  assert.match(result.files['game/00-vn-ui.rpy'], /"selectedBackground": "#223344"/);
-  assert.doesNotMatch(screens.slice(screens.indexOf('screen main_menu():'), screens.indexOf('screen say(')), /vn_main_start/);
-  assert.match(result.files['game/story.rpy'], /ctc_position="nestled-close"/);
-  assert.match(result.files['game/00-vn-ui.rpy'], /register_sl_displayable\("vn_skin_button"/);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });
 
 test('missing skin images, wrong font types, and custom dialogue without text are reported', () => {
@@ -99,7 +74,7 @@ test('missing skin images, wrong font types, and custom dialogue without text ar
   project.ui.components[0].skin!.pressed = 'missing_image';
   project.ui.components[0].style = { fontAssetId: 'idle' };
   project.ui.pages = { say: { layout: 'custom' } };
-  const errors = compileProject(project).diagnostics.filter(d => d.severity === 'error');
+  const errors = validateProject(project).filter(d => d.severity === 'error');
   assert.ok(errors.some(d => d.message.includes('missing_image')));
   assert.ok(errors.some(d => d.message.includes('idle')));
   assert.ok(errors.some(d => d.message.includes('当前对白')));
@@ -109,12 +84,5 @@ test('custom collection components invoke real native data and actions', () => {
   const project = fixture();
   const kinds: [UiComponent['page'], UiComponent['kind']][] = [['save', 'saveSlots'], ['gallery', 'galleryGrid'], ['musicRoom', 'musicTrackList'], ['history', 'historyList']];
   for (const [page, kind] of kinds) project.ui.components.push({ id: `list_${page.toLowerCase()}`, page, kind, text: '', x: 0.1, y: 0.2, width: 0.8, height: 0.7, skin: { idle: 'idle' }, list: { columns: 2, rows: 3 } });
-  const result = compileProject(project);
-  assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(result.files['game/screens.rpy'], /use vn_skin_slots\(/);
-  assert.match(result.files['game/screens.rpy'], /FileAction\(slot, page=page\)/);
-  assert.match(result.files['game/screens.rpy'], /for entry in _history_list:/);
-  assert.match(result.files['game/screens.rpy'], /vn_music_room.Play\(entry_path, options.get\("audioPage"\), options.get\("audioComponent"\)\)/);
-  assert.match(result.files['game/screens.rpy'], /audioPage="ui:musicRoom", audioComponent="list_musicroom"/);
-  assert.match(result.files['game/screens.rpy'], /action Show\("vn_gallery_image", asset_paths=unlocked_paths/);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });

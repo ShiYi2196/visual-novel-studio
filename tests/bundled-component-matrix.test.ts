@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { presenterInstance, skins, templates } from '../scripts/lib/bundled-components-fixture';
 import { extensionFixtureDirectory, retiredExtensionFixturesRoot } from '../scripts/lib/retired-extension-fixtures';
 import { retiredTemplateFixtures, retiredTemplateFixturesRoot, templateFixtureDirectory } from '../scripts/lib/retired-template-fixtures';
-import { extensionCoverFile, extensionCoverPath } from '../src/core/extension-cover';
+import { extensionCoverFile } from '../src/core/extension-cover';
 import { packageContents, type PackageResource } from '../src/core/extension-package';
 import type { ExtensionPageContent } from '../src/core/extension-state';
 import type { ExtensionSource, InstalledExtension } from '../src/core/extensions';
@@ -24,7 +24,6 @@ import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, extensionManifestFile, readExtensionFolder } from '../src/desktop/extension-library';
 import { loadProject, parseProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
 import { retiredBundledTemplateIds, TemplateLibrary } from '../src/desktop/template-library';
-import { compileProject } from '../src/runtime/compiler';
 import { adopt, control, expectCandidate, install, sha256 } from './helpers/extension-packages';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), resources = path.join(root, 'resources');
@@ -134,13 +133,6 @@ function inspectUi(project: Project) {
     assert.equal(instance.ids[instance.baseline.rootId], instance.rootId, instance.id);
     for (const part of instance.baseline.components) assert.ok(page.some(live => live.id === instance.ids[part.id]), `${instance.id}/${part.id}`);
   }
-}
-
-function compiled(project: Project) {
-  const result = compileProject(project);
-  assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), [], project.name);
-  assert.ok(result.files['game/story.rpy'] && result.files['game/screens.rpy'], project.name);
-  return result;
 }
 
 function installed(project: Project, packageId: string) {
@@ -259,7 +251,6 @@ test('兼容矩阵分别覆盖随附模板、玩法库及退役模板和界面�
 for (const id of templates) test(`模板样本 ${id} 的有效页面、组件定义和新建工程可独立保存并编译`, async context => {
   const source = await templateDocument(id), dir = await scratch(context);
   inspectUi(source.project);
-  compiled(source.project);
   const library = new TemplateLibrary(path.join(dir, 'library'), path.join(resources, 'templates'));
   if (retiredBundledTemplateIds.has(id)) {
     assert.ok(!(await library.list()).some(entry => entry.id === `builtin:${id}`));
@@ -279,7 +270,6 @@ for (const id of templates) test(`模板样本 ${id} 的有效页面、组件定
   assert.equal(reopened.ui.components.find(part => part.id === display.id)?.name, display.name);
   assert.notEqual(source.project.ui.components.find(part => part.id === display.id)?.name, display.name);
   inspectUi(reopened);
-  compiled(reopened);
   assert.deepEqual(await fs.readFile(source.file), source.bytes);
 });
 
@@ -337,8 +327,10 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
     ...(part.scriptBehaviors ?? []).flatMap(behavior => Object.values(behavior.inputs).flatMap(input => input.source === 'component' ? [[item.id, input.componentId]] : [])),
   ]))[0];
   const occupied = wired ? mapped(firstRecord, `${wired[0]}/control/${wired[1]}`) : 'host_reserved';
-  const marker = control(occupied, 'custom', 'text', { text: '与包无关的作者元素' });
-  host.ui.customPages.push({ id: 'host_page', name: '接收工程自己的页面', components: [marker], modal: false });
+  const markerOwner = control('host_marker_owner', 'custom', 'panel', { objectRoot: true });
+  const marker = control(occupied, 'custom', 'text', { text: '与包无关的作者元素', objectId: markerOwner.id, x: 0, y: 0, width: 1, height: 1 });
+  host.ui.customPages.push({ id: 'host_page', name: '接收工程自己的页面', components: [markerOwner, marker], modal: false });
+  host.schemaVersion = 13;
   const hostBefore = structuredClone(host);
   let candidate = expectCandidate(install(host, source, { bindings }));
   const record = installed(candidate, packageId);
@@ -409,7 +401,6 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
     if (page && incomingPage.id === page.id) assert.equal(live.components.find(part => part.id === mapped(next, `${page.id}/control/${page.content.components[0].id}`))?.name, updateMarker);
   }
   inspectUi(reopened);
-  const output = compiled(reopened);
   for (const offered of incoming.resources) {
     if (offered.kind !== 'blueprint' || !offered.graph.componentDefinition) continue;
     const graph = projectGraphs(reopened).find(item => item.id === mapped(next, offered.id));
@@ -424,7 +415,6 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
     const graph = projectGraphs(reopened).find(item => item.id === mapped(next, 'check'));
     assert.ok(graph);
     assert.equal(graph.description, updateMarker);
-    assert.ok(output.files['game/story.rpy'].includes(`label vn_blueprint_${graph.id}(`));
     const exported = await exportExtension(reopened, path.dirname(file), dir, { pages: [], blueprints: [graph.id] },
       { id: 'matrix.attribute-check', name: '检定蓝图转交', version: '1.0.0', author: '矩阵', license: '测试' });
     const handedOff = await readExtensionFolder(exported);
@@ -432,7 +422,6 @@ for (const edition of editions) test(`${bundledEditions.some(([id]) => id === ed
     assert.deepEqual(packageContents(handedOff).problems, []);
     const receiver = expectCandidate(install(createProject('检定的下一个接收工程'), handedOff));
     const handedOffId = mapped(installed(receiver, handedOff.manifest.id), graph.id);
-    assert.ok(compiled(receiver).files['game/story.rpy'].includes(`label vn_blueprint_${handedOffId}(`));
   }
   for (const offered of incoming.resources.filter(item => item.kind === 'gamePreset')) {
     const preset = reopened.gamePresets?.find(item => item.id === mapped(next, offered.id));

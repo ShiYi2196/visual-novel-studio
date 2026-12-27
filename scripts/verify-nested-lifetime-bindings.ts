@@ -9,7 +9,7 @@ import { addTimelineComponent } from '../src/core/timeline-component';
 import { createVisualObject, visualInputFields, visualPose } from '../src/core/visual-object';
 import { rawSavedBlueprintAction } from '../src/core/blueprint-authoring';
 import { insertTimelineAction, performanceLifetimes, timelineNodeActions } from '../src/core/performance-timeline';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { showTimelineLifetimeRows } from './lib/timeline-lifetime-rows';
 
@@ -44,7 +44,7 @@ try{
  assert.equal(await fs.readFile(projectFile,'utf8'),original);await page.getByRole('button',{name:'保存工程',exact:true}).click();await expect(page.locator('.dirty-dot')).toHaveCount(0);await expect(page.getByRole('contentinfo')).toContainText('工程已保存');
  const saved=projectSchema.parse(JSON.parse(await fs.readFile(projectFile,'utf8'))),graph=saved.blueprints.find(g=>g.id===timeline.id)!,source=graph.nodes.find(n=>n.id===nodeId)!,raw=rawSavedBlueprintAction(source)!;assert.ok(raw.kind==='visual');
  const expected=structuredClone(group);expected.children[0].startAt=.75;assert.deepEqual(raw,JSON.parse(JSON.stringify(expected)));assert.equal(source.properties.object_duration,9);assert.equal(source.properties[field('children/0/duration')],1.25);assert.equal(source.properties[field('children/0/assetId')],'blue');assert.equal(source.properties[field('children/1/text')],'保留的文字参数');
- const action=timelineNodeActions(saved,graph,source).find(a=>a.kind==='visual')!;assert.equal(action.children![0].duration,2.8125);assert.equal(visualPose(action.children![0],1.40625).x,.5);assert.equal(performanceLifetimes(saved,graph).find(r=>r.instanceId==='child')!.until,4.5);assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+ const action=timelineNodeActions(saved,graph,source).find(a=>a.kind==='visual')!;assert.equal(action.children![0].duration,2.8125);assert.equal(visualPose(action.children![0],1.40625).x,.5);assert.equal(performanceLifetimes(saved,graph).find(r=>r.instanceId==='child')!.until,4.5);assert.deepEqual(validateProject(saved).filter(issue=>issue.severity==='error'),[]);
  await page.reload();await expect(page.locator('.project-title strong')).toHaveText(project.name);await open();await interval('child',1.6875,4.5);await seek(3.09375);await expect(preview.locator('image[href]')).toHaveAttribute('href',/blue.png/);
  assert.deepEqual(errors,[]);await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',renderer:'dist',projectFile,graphId:timeline.id,bluePixels:blue,checks:['参数缩放后实际拖动内部显示区间','右边缘裁短保留原动画和其他字面参数','撤销重做恢复实际区间','再次拉长外层组合保留同比缩放','预览素材、文字、位置和结束时刻一致','采样属性显示简洁小数且聚焦不改原始帧','显式保存重开、原始数据及导出校验']},null,2));
 }catch(error){await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>undefined);await fs.writeFile(path.join(output,'failure.txt'),String(error));throw error;}

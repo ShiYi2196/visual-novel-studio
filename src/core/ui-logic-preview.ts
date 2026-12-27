@@ -92,7 +92,7 @@ import { checkedUiValue } from './ui-value-source-data';
 import { isUiActionModule, resolveUiActionModuleInputs, uiActionModuleEntry, uiActionModuleProblem, uiActionModuleResult } from './ui-action-module';
 import { prepareUiActionModuleScript } from './ui-action-module-execution';
 import type { UiPageCompletion, UiPageReason } from './ui-page-session';
-import { matches } from './preview-route';
+import { matches, storyConditionReadable } from './preview-route';
 import { dialogueLayout, uiProperties, uiTooltip, type UiProperty } from './ui';
 import { uiPageTheme } from './ui-page-settings';
 import { uiControlDefinition, uiControlPrimaryProperty, uiControlRatio, uiControlAssignedValue, uiControlValueProblem, isUiControlValueProperty, uiControlWithRange, uiControlEffectiveValue, isUiControlRangeProperty, uiControlRangeFields, uiControlRangeProblem } from './ui-control-properties';
@@ -100,7 +100,7 @@ import { uiEventInActiveInstance, uiGraphOnPage, uiClickHandlers } from './ui-lo
 import { galleryEntries } from './gallery';
 import { galleryPreviewAction, galleryPreviewDetail, galleryPreviewDetailAction, type GalleryPreviewAction, type GalleryPreviewDetailAction, type GalleryPreviewState } from './gallery-preview';
 import { uiActionPages, uiScreenPages, type BuiltinUiPage } from './ui-page-catalog';
-import { uiActionAvailable, uiScreenAvailable } from './ui-availability';
+import { uiActionAvailable, uiMenuShortcut, uiScreenAvailable } from './ui-availability';
 import { readUiPropertyValueStack, uiPropertyControlDisplayValue, uiPropertyControlFor, uiPropertyControlInitial, uiPropertyControlSourceProblem } from './ui-property-control';
 import { maxBlueprintUiPropertyRows, type BlueprintUiPropertyAssignment } from './blueprint-ui-property-batch';
 import { uiScriptComponentWriteGroups, type UiPropertyWriteGroup } from './ui-script-component-writes';
@@ -200,6 +200,7 @@ interface PreviewPage {
  id: string; components: UiComponent[]; modal: boolean; mode: 'root' | 'waiting' | 'shown' | 'confirm' | 'menu' | 'persistent'; instance: number; message?: string; nativeConfirm?: boolean; saveMode?: 'save' | 'load'; pausedAt?: number;
  /** The page this one was navigated from, used by Escape/right-click to step back. */
  enteredFrom?: string;
+ interfaceCall?: boolean;
  musicPages: Record<string,number>; voice: Record<string,VoiceCollectionView>; timers: PreviewTimer[]; gallery: GalleryPreviewState; resume?: (result: PreviewUiResult) => void;
  repeatLists: Map<string, PreviewRepeatState>; repeatNotice?: string; repeatGalleryGeneration?: number;
  parent?: PreviewPage; waitingCallback?: Runner; callerAlive?: () => boolean;
@@ -458,6 +459,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const gameHost: PreviewPage | undefined = gameDispatch.entries.size ? { ...root, id: '@game_runtime', instance: 0, components: [], inputs: {}, outputs: {}, variables: {} } : undefined;
  const gameCanvas = persistentPage && persistentPage.id !== initialPageId ? makePage(persistentPage.id, 'persistent', undefined, persistentOpening) : undefined;
  const gameCanvasIds = new Set(persistentPage?.components.map(component => component.id));
+ const storyParameters = new Map(project.variables.map(variable => [variable.id, variable]));
  let gameRunning = !!gameHost || !!gameCanvas;
  if (initialPageId.startsWith('ui:')) root.systemRole = initialPageId.slice(3) as BuiltinUiPage;
  const stagePage = stageGame ? root : undefined;
@@ -777,6 +779,16 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   sourceProblems.add(key);
   incomplete((componentById.get(id)?.text || '控件') + ' · ' + (uiProperties[property as UiProperty]?.name ?? property) + '：' + reason, { componentId: id });
  };
+ const persistentGateClosed = (component: UiComponent, property: string, variables: Record<string, VariableValue>) => {
+  if (property === 'active') return disabledPersistentRoots.has(component.id);
+  if (property !== 'visible' || !component.visibleWhen || !gameCanvasIds.has(component.id)) return false;
+  if (!storyConditionReadable(component.visibleWhen, storyParameters)) {
+   sourceProblem(component.id, property, '显示条件引用无效');
+   return true;
+  }
+  return !matches(component.visibleWhen, variables);
+ };
+ const persistentSwitch = (id: string, property: string) => gameCanvasIds.has(id) && (property === 'visible' || property === 'active' || property === 'enabled');
  const readPropertySource = (id: string, property: string, pending?: Record<string, VariableValue>, preferences?: PendingPreferences): VariableValue | undefined => {
   const source = propertySource(id, property); if (!source) return;
   if (source.control.stack) {
@@ -786,6 +798,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     return readUiPropertyValueStack(project, component, source.property, source.control.stack, { ...sourceValues(page, pending, preferences, source.control.stack), design });
    } catch (error) {
     if (!(error instanceof UiValueSourceUnavailableError && page && uiRepeatRow(page.components, component))) sourceProblem(component.id, property, error instanceof Error ? error.message : String(error));
+    if (persistentSwitch(id, property)) return false;
     return design;
    }
   }
@@ -863,7 +876,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const geometryFor = (id: string): UiLayoutGeometry | undefined => layoutReadCache?.get(id) ?? layoutFor([readingPage, activeRunner?.owner, ...pageInstances().reverse()].find(page => page && pageIsOpen(page) && page.components.some(c => c.id === id))).get(id);
  const get = (id: string, property: string, rawLayout = false): VariableValue | undefined => {
   const c = componentById.get(id); if (!c || !Object.hasOwn(propertyDefaults[id] ?? {}, property)) return;
-  if (property === 'active' && disabledPersistentRoots.has(id)) return false;
+  if (persistentGateClosed(c, property, context.variables)) return false;
   if (property === 'text' || property === 'image' || property === 'imageFit' || property === 'enabled' || property === 'selected') {
    const page = readingPage ?? activeRunner?.owner ?? [...openPages, root].find(candidate => candidate.managed.parts.has(id));
    const data = managedData(page, id)?.value;
@@ -910,7 +923,8 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     const current = get(id, source.property); if (current === undefined) return;
     return property === 'normalizedValue' ? uiControlRatio(control, current) : property === 'optionIndex' ? control.options.findIndex(option => uiControlOptionMatches(option.value, current)) : current;
    }
-   const value = readPropertySource(id, property); if (value === undefined) return;
+   const value = readPropertySource(id, property);
+   if (value === undefined) return persistentSwitch(id, property) ? false : undefined;
    if (isUiControlRangeProperty(property) && !control) return;
    if (definition && source.property === uiControlPrimaryProperty(definition)) {
     if (!control) return;
@@ -953,7 +967,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    }
   }
   if (property === 'spineSkin' && String(get(id, 'spineAsset') ?? '') !== c.assetId) return '';
-  if (property === 'visible') return c.visible !== false && (!c.visibleWhen || matches(c.visibleWhen, context.variables));
+  if (property === 'visible') return c.visible !== false && (gameCanvasIds.has(id) || !c.visibleWhen || matches(c.visibleWhen, context.variables));
   if (property === 'active') return c.active !== false;
   if (property === 'enabled' && musicActionDisabled(action)) return false;
   if (property === 'enabled') return !c.disabled && (!c.enabledWhen || matches(c.enabledWhen, context.variables)) && !((action==='setPlayerPreference'&&c.preference==='windowSize'||windowSizeChoice(c))&&context.preferences?.fullscreen) && !(nativeIds.has(c.id)&&returnPageId==='ui:main'&&(action==='save'||action==='history'));
@@ -988,6 +1002,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const variables = { ...context.variables, ...pending }, targets = pendingPropertyTargets(target);
   const raw = (id: string, property: string): VariableValue | undefined => {
    const component = componentById.get(id); if (!component || !Object.hasOwn(propertyDefaults[id] ?? {}, property)) return;
+   if (persistentGateClosed(component, property, variables)) return false;
    const pageInput = !propertySource(id, property) ? readControllerPageInput(component, property) : undefined; if (pageInput !== undefined) return pageInput;
    const action = property === 'enabled' || property === 'selected' ? mainButtonAction(component) : undefined;
    if (property === 'enabled' && action && !uiActionAvailable(theme, action)) return false;
@@ -1010,7 +1025,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    }
    if (info && property === uiControlPrimaryProperty(info)) return (info.pageOutput ? controlOutput(info.pageOutput) : info.parameterId ? variables[info.parameterId] : info.preference ? preferenceCandidate(info.preference, info.characterId, preferences) : undefined) ?? info.initial;
    if (property === 'spineSkin' && raw(id, 'spineAsset') !== component.assetId) return '';
-   if (property === 'visible') return component.visible !== false && (!component.visibleWhen || matches(component.visibleWhen, variables));
+   if (property === 'visible') return component.visible !== false && (gameCanvasIds.has(id) || !component.visibleWhen || matches(component.visibleWhen, variables));
    if (property === 'active') return component.active !== false;
    if (property === 'enabled') return !musicActionDisabled(action) && !component.disabled && (!component.enabledWhen || matches(component.enabledWhen, variables))
     && !((action === 'setPlayerPreference' && component.preference === 'windowSize' || windowSizeChoice(component)) && preferenceCandidate('fullscreen', undefined, preferences))
@@ -1037,7 +1052,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   const effects = gameSettings.changes(pending);
   if (effects.length) batchPreferences = new Map([...batchPreferences ?? [], ...effects.map(effect => [preferenceKey(effect.key, effect.character), effect] as const)]);
   for (const [id, value] of Object.entries(pending)) {
-   const parameter = project.variables.find(item => item.id === id);
+   const parameter = storyParameters.get(id);
    // Game data is the game's to supply; a write to it is refused here as it is in the game.
    if (!parameter || parameter.source || typeof value !== variableValueType(parameter) || typeof value === 'number' && !Number.isFinite(value)) return false;
   }
@@ -1118,6 +1133,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const writeParameter = (parameterId: string, value: VariableValue, driver?: Animation, target?: PendingProperties): boolean => writeParameters({ [parameterId]: value }, driver, target);
  context.setParameter = (parameterId, value) => writeParameter(parameterId, value);
+ context.setParameters = changes => writeParameters(changes);
  const writableSource = (id: string, property: string): boolean => {
   const inputs = uiControllerPageInputs(componentById.get(id));
   if (inputs && Object.hasOwn(inputs, property) && !propertySource(id, property)) { sourceProblem(id, property, '此属性跟随本次打开的页面输入，不能覆盖。'); return false; }
@@ -1865,8 +1881,16 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
   close(page.id, '', action.role === 'cancel' ? 'cancelled' : 'completed', outputs, done, page, actionId);
  };
+ const storySurface = (page: PreviewPage) => host === 'story' && (page === root || page === storyBeat?.page)
+  && (hostPage(page, 'say') || hostPage(page, 'choice'));
+ const menuShortcut = theme.menuShortcutPage && uiMenuShortcut(theme);
+ const hasMenuShortcut = (page: PreviewPage) => !!menuShortcut && storySurface(page) && active() === page && !page.closing && !page.closeRequest;
+ const canGoBack = (page: PreviewPage) => hasMenuShortcut(page) || page.opening.closeOnEscape
+  && (!page.id.startsWith('ui:') || confirmHost(page) || page.mode === 'menu' || page.nativeLayout && page.nativeLayout.kind !== 'shortcut');
+ const isPanelChild = (page: PreviewPage) => page.mode === 'menu' && !!page.enteredFrom && page.enteredFrom === page.parent?.id && !page.interfaceCall;
  const cancel = (page: PreviewPage) => {
   if (confirmHost(page)) close(page.id, '取消', 'cancelled', {}, undefined, page);
+  else if (isPanelChild(page)) close(page.id, '', 'cancelled', {}, undefined, page);
   else if (hostPage(page, 'voiceSettings') && uiActionAvailable(theme, 'preferences')) navigate('ui:preferences');
   else if (page.mode === 'menu' || !page.systemRole && !page.id.startsWith('ui:')) close(page.id, page.systemRole || page.id.startsWith('ui:') ? '' : '取消', 'cancelled', {}, undefined, page);
   else if (uiPage(project, page.systemRole ? 'ui:' + page.systemRole : page.id)?.menuScreen) close(page.id, '', 'cancelled', {}, closed => { if (closed) navigate(returnPageId); }, page);
@@ -1874,7 +1898,11 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  // Escape/right-click: a settings sub-page entered from 设置 steps back there;
  // one opened directly (for example by a blueprint menu call) closes like any menu.
  const back = (page: PreviewPage) => {
-  if (hostPage(page, 'voiceSettings') && page.mode === 'menu' && page.enteredFrom !== systemPageTarget(project, 'preferences')) close(page.id, '', 'cancelled', {}, undefined, page);
+  if (menuShortcut && hasMenuShortcut(page)) {
+   if (menuShortcut === 'save' || menuShortcut === 'load') navigate('ui:save', menuShortcut);
+   else navigate('ui:' + menuShortcut);
+  }
+  else if (hostPage(page, 'voiceSettings') && page.mode === 'menu' && page.enteredFrom !== systemPageTarget(project, 'preferences')) close(page.id, '', 'cancelled', {}, undefined, page);
   else cancel(page);
  };
  const waitTrace = (runner: Runner, reason: string, seconds?: number) => { runner.traceWaiting = true; runner.observe({ kind: 'wait', reason, value: seconds, available: seconds !== undefined }); };
@@ -2108,6 +2136,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
       if (!definition || uiPageOpenProblem(project, request.pageId, request.wait, request.modal === false ? 'modeless' : 'page')) { stopRunner(runner, !definition ? '要打开的页面已不存在。' : uiPageOpenProblem(project, request.pageId, request.wait, request.modal === false ? 'modeless' : 'page')!); finished = true; break; }
       const page = makePage(definition.id, definition.template ? 'menu' : request.wait ? 'waiting' : 'shown', request.inputs, { wait: request.wait, ...(request.modal === undefined ? {} : { input: request.modal ? 'block' : 'controls' }), ...request.opening });
       if (definition.template) page.systemRole = definition.kind as BuiltinUiPage;
+      page.interfaceCall = true;
       page.saveMode = request.saveMode;
       page.parent = page.opening.lifetime === 'owner' ? runner.owner : undefined; page.modal = page.opening.input === 'block';
       if (request.wait) { page.waitingCallback = runner; page.resume = value => drive(runner, value); waitTrace(runner, '等待页面关闭或返回结果。'); }
@@ -2134,6 +2163,14 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   }
  };
  let initializingNewGame = false;
+ const clearStoryPosition = () => {
+  storyHidden = new Set();
+  storyBeat = undefined;
+  storyData = {};
+  choiceNodeId = undefined;
+  choiceSelection = undefined;
+  choiceGeneration++;
+ };
  const beginNewGame = (settings: NewGameOptions = {}, resolvedNodeId?: string, dialoguePageId?: string) => {
   if (initializingNewGame) return;
   const problem = newGameProblems(project, settings)[0];
@@ -2150,9 +2187,9 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   context.actors.clear(); context.speakerId = undefined; stageReference = undefined; storyPlaying = true; storyTransition = undefined;
   for (const request of [...audioSources.requests.values()]) audioSources.stop(request.sourceId, elapsed);
   stageEvents.push({ at: elapsed, action: { kind: 'stopMusic', fade: 0 } });
-  storyHidden = new Set(); storyBeat = undefined; choiceNodeId = undefined; choiceSelection = undefined; choiceGeneration++;
+  clearStoryPosition();
   for (const variable of project.variables) if (!variable.persistent && !variable.source) context.variables[variable.id] = carried ? carried[variable.id] : variable.initial;
-  host = 'story'; returnPageId = 'ui:say'; storyData = {}; Object.assign(context.variables, uiPreviewGameValues(project, {}));
+  host = 'story'; returnPageId = 'ui:say'; Object.assign(context.variables, uiPreviewGameValues(project, {}));
   applySettingEffects(gameSettings.initial(context.variables));
   root = makePage('ui:say', 'root'); rootOpen = false;
   gameRunning = !!gameHost || !!gameCanvas;
@@ -2213,7 +2250,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     storyHidden = prior.hidden; storyBeat = prior.beat; choiceNodeId = prior.choiceNodeId; choiceSelection = prior.choiceSelection; choiceGeneration++;
     host = prior.host; storyData = prior.data; Object.assign(context.variables, uiPreviewGameValues(project, host === 'story' ? storyData : {}));
     syncTimers(); resumes.push(() => drive(caller, true));
-   } else { if (!caller.cancelled) cancelRunner(caller); storyHidden = new Set(); storyBeat = undefined; choiceNodeId = undefined; choiceSelection = undefined; choiceGeneration++; returnToTitle(); }
+   } else { if (!caller.cancelled) cancelRunner(caller); returnToTitle(); }
   } };
   runners.add(foreground); drive(foreground);
  };
@@ -2477,11 +2514,32 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  const navigate = (target: string, mode?: 'save' | 'load') => {
   if (uiPage(project, target)?.disabled) { incomplete('要打开的页面已停用。', { pageId: target }); return; }
   if (target === 'ui:save' && mode === 'save' && host === 'title') { incomplete('标题宿主没有可保存的游戏进度；请选择读取存档。', { pageId: target }); return; }
-  const menu = [...openPages].reverse().find(p=>p.mode==='menu'), current = menu ?? root;
+  const menu = [...openPages].reverse().find(page => page.mode === 'menu' && !storyHidden.has(page));
+  const current = menu ?? storyBeat?.page ?? root;
   if((target===current.id || current.systemRole && target==='ui:'+current.systemRole)&&mode===current.saveMode&&(menu||rootOpen))return;
+  if (isPanelChild(current) && target === 'ui:preferences' && hostPage(current, 'voiceSettings')) {
+   cancel(current);
+   return;
+  }
+  const fromStory = storySurface(current);
+  const openChild = (target === 'ui:voiceSettings' || target === 'ui:staff') && (hostPage(current, 'preferences') || hostPage(current, 'main') || fromStory || hostPage(current, 'pause'))
+    || fromStory && (target === 'ui:pause' || target === 'ui:save' || target === 'ui:preferences')
+    || target === 'ui:chapterSelect' && (hostPage(current, 'main') || fromStory || hostPage(current, 'pause'))
+    || hostPage(current, 'pause') && (target === 'ui:save' || target === 'ui:preferences');
+  if (openChild && !current.interfaceCall && pageIsOpen(current)) {
+   const child = makePage(target, 'menu');
+   child.systemRole = target.slice(3) as BuiltinUiPage;
+   child.saveMode = mode;
+   child.parent = current;
+   child.enteredFrom = current.id;
+   openPages.push(child);
+   syncButtonStates(); syncTimers(); show(child);
+   return;
+  }
   const next = makePage(target,menu?'menu':'root');
   if (target.startsWith('ui:')) next.systemRole = target.slice(3) as BuiltinUiPage;
   next.saveMode=mode;next.enteredFrom=current.id;
+  next.interfaceCall = current.interfaceCall;
   // Replacing a menu is a real page exit, not a reassignment of its layout.
   // Keep the external menu call suspended, but cancel the old page's work and
   // children before displaying a fresh instance (including save -> load).
@@ -2615,6 +2673,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
  };
  const returnToTitle = () => {
   initializingNewGame = false; storyPlaying = false; storyTransition = undefined;
+  clearStoryPosition();
   host='title';returnPageId='ui:main';
   Object.assign(context.variables, uiPreviewGameValues(project, {}));
   for (const oldPage of [root, ...openPages].reverse()) finishPage(oldPage, { result: '', reason: 'navigated' });
@@ -2742,11 +2801,13 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    if (waitForButtonConfirmation(page, component, () => click(page, component, true, reservation), reservation)) return;
   }
   const steps = behaviorSteps(page, 'click', component.id);
-  for (const handler of uiClickHandlers(project, page.id, component.id, page.components)) if (handler.source !== 'action') steps.push(next => run(handler.graphId, handler.nodeId, next, undefined, page, { buttonId: handler.nodeId ? undefined : component.id }));
+  for (const handler of uiClickHandlers(project, page.id, component.id, page.components)) {
+   if (stack && handler.source === 'action') continue;
+   steps.push(next => run(handler.graphId, handler.nodeId, next, undefined, page, { buttonId: handler.nodeId ? undefined : component.id }));
+  }
   if (stack) {
    if (stack.mount.enabled !== false) steps.push(next => startClickPlan(stack.plan && stack.plan.id || '', {}, page, component, outcome => { if (outcome.status === 'completed') next(); else reservation?.release(); }));
-  } else if (component.action === 'blueprint' && component.blueprintId) steps.push(next => run(component.blueprintId!, undefined, next, undefined, page, { buttonId: component.id }));
-  else if (component.action !== 'blueprint') steps.push(next => performBuiltin(page, component, next, alive));
+  } else if (component.action !== 'blueprint') steps.push(next => performBuiltin(page, component, next, alive));
   sequence(steps, page, alive, reservation?.release);
  };
  const performBuiltin = (page: PreviewPage, component: UiComponent, next: () => void, alive?: () => boolean, rejected?: () => void, confirmed = false) => {
@@ -3034,7 +3095,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    update(); continue;
   }
   if(event.kind==='confirm'){const page=active();if(page&&confirmHost(page)&&(event.value||page.canCancel!==false)&&page.instance===event.requestId){close(page.id,event.value?'确定':'取消',event.value?'completed':'cancelled',{},undefined,page);flush();}}
-  else if (event.kind === 'cancelPage') { const page=[...interactivePages()].reverse().find(page => page.opening.closeOnEscape);if(page?.id===event.pageId){back(page);flush();} }
+  else if (event.kind === 'cancelPage') { const page = [...interactivePages()].reverse().find(canGoBack); if (page?.id === event.pageId) { back(page); flush(); } }
   else if (event.kind === 'parameter') {
    const variable = project.variables.find(v => v.id === event.id);
    if (!variable || typeof event.value !== variableValueType(variable) || typeof event.value === 'number' && !Number.isFinite(event.value)) { incomplete('测试参数已不存在，或输入值与其类型不匹配。', { variableId: event.id }); continue; }
@@ -3047,7 +3108,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
     if (shortcut) { click(page, shortcut); break; }
     const handlers = projectGraphs(project).flatMap(graph => graph.nodes.filter(n => n.type === 'eventKey' && uiGraphOnPage(project,graph,page.id) && n.properties.pageId === page.id && String(n.properties.key ?? 'K_SPACE') === event.key && uiEventInActiveInstance(project, n)).map(node => ({ graph, node })));
     if (handlers.length) { sequence(handlers.map(({graph,node})=>next=>run(graph.id,node.id,next,undefined,page)), page); break; }
-    if (event.key === 'K_ESCAPE' && page.opening.closeOnEscape && (confirmHost(page)||page.mode==='menu'||page.nativeLayout && page.nativeLayout.kind !== 'shortcut'||!page.id.startsWith('ui:'))) { back(page); flush(); break; }
+    if (event.key === 'K_ESCAPE' && canGoBack(page)) { back(page); flush(); break; }
    }
   } else {
    const found = locate(event.componentId); if (!found || !visible(found.component,found.page) || geometryFor(found.component.id)?.clippedOut || !enabled(found.component,found.page)) { trace?.record([], { kind: 'stop', componentId: event.componentId, pageId: found?.page.id, pageInstance: found?.page.instance, trigger, reason: !found ? '控件不存在或不在可交互页面。' : '控件隐藏或不可用，事件未触发。' }); continue; }
@@ -3065,7 +3126,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
    else if(event.kind==='music' && component.kind==='musicTrackList'){
     const view=musicCollectionView(project,component,page.musicPages[component.id],musicUnlocks,musicEntries);
     if(event.action==='page'){if(Number.isInteger(event.page)&&event.page>=0&&event.page<view.pages)page.musicPages[component.id]=event.page;}
-    else if(view.entries.some(a=>a.id===event.assetId&&a.unlocked)){music=musicPreviewAction(music,unlockedMusic(),'play',event.assetId);musicOwner={...mediaOwner(page,component),hold:musicOwner?.hold?.active()?musicOwner.hold:audioSources.holdBackground(elapsed)};}
+    else if(view.entries.some(a=>a.id===event.assetId&&a.unlocked)){music=musicPreviewAction(music,[...new Set([...unlockedMusic(), event.assetId])],'play',event.assetId);musicOwner={...mediaOwner(page,component),hold:musicOwner?.hold?.active()?musicOwner.hold:audioSources.holdBackground(elapsed)};}
    }
    else if(event.kind==='history'){
     const previous=voice.playback?.requestId;
@@ -3166,7 +3227,7 @@ export function previewUiLogic(project: Project, initialComponents: UiComponent[
   canCancel: page.canCancel, backdropCancel: !!page.backdrop && !page.backdrop.backdropAction,
   motionPreset: motionFor(page)?.preset, motionProgress: motionProgress(page) });
  const current = active(), visibleLayers = layers(), rendered = [...[root,...openPages].filter(p=>pageIsOpen(p)&&!visibleLayers.includes(p)),...visibleLayers].map(presented), top = current ? rendered.find(layer => layer.instance === current.instance) : undefined;
- const cancelTarget = [...interactivePages()].reverse().find(p => p.opening.closeOnEscape && (!p.id.startsWith('ui:') || confirmHost(p) || p.mode === 'menu' || p.nativeLayout && p.nativeLayout.kind !== 'shortcut'));
+ const cancelTarget = [...interactivePages()].reverse().find(canGoBack);
  const keys = detailPage() ? ['K_ESCAPE', 'K_LEFT', 'K_RIGHT'] : [...new Set([...interactivePages().flatMap(p => uiPreviewKeys(project, p.id, p.components.filter(c=>visible(c,p) && !geometryFor(c.id)?.clippedOut))), ...(cancelTarget ? ['K_ESCAPE'] : [])])];
  const openComponentIds = new Set(pageInstances().filter(pageIsOpen).flatMap(page => page.components.map(component => component.id)));
  // An unopened page's explicit source may not accept the current parameter.

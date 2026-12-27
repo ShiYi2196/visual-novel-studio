@@ -7,7 +7,7 @@ import type { UiScriptBehavior, UiScriptInput } from '../core/behavior-script-sc
 import { behaviorScriptTextWriteInputs } from '../core/behavior-script-authoring';
 import { addProjectGraphs, projectGraphs } from '../core/project-resources';
 import { componentV2ProjectFormat, requireProjectFormat } from '../core/project-format';
-import { editTarget, templatePage } from '../core/ui-component-templates';
+import { editTarget, templatePage } from '../core/ui-object-authoring';
 import { resolveUiControllerPage, uiControllerChoices, uiControllerTargetMatches } from '../core/ui-controller-routes';
 import { hasUiBehaviorRoutes } from '../core/ui-behavior-routes';
 import { uiPage } from '../core/ui-pages';

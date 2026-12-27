@@ -1,4 +1,6 @@
+.blueprint-input-source { width: 100%; min-width: 0; font-size: 12px; padding-inline: 5px; text-overflow: ellipsis; }
 .blueprint-value-input[data-invalid="true"] { flex-wrap: wrap; }
+.blueprint-playback-hint { display: block; color: var(--muted); font-size: 12px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
 .blueprint-value-error { display: block; flex-basis: 100%; color: #f0c28a; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 
 .blueprint-control-options-fields { display: grid; gap: 6px; min-width: 0; }

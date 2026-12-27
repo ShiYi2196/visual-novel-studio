@@ -14,7 +14,7 @@ import { componentBlueprintPins } from '../src/core/component-v2-blueprint';
 import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, readExtensionFolder } from '../src/desktop/extension-library';
 import { saveProject } from '../src/desktop/project-store';
-import { adopt, bundledSource, control, expectCandidate, graphOf, install, loadProjectFile, numberOutput, pageProject, restore, sha256 } from './helpers/extension-packages';
+import { adopt, bundledSource, control, expectCandidate, graphOf, install, loadProjectFile, numberOutput, objectControls, objectPageProject, restore, sha256 } from './helpers/extension-packages';
 
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jqkAAAAASUVORK5CYII=', 'base64');
 const metadata: ExtensionMetadata = { id: 'author.sample-pages', name: '我的界面', version: '1.2.0', author: '作者', license: '可自由使用', description: '示例' };
@@ -22,7 +22,7 @@ const hashes = { 'assets/界面/frame.png': sha256('frame'), 'assets/glow.png': 
 
 /** An author's work in progress: a story, a cast, parameters, and a dialogue page with a framed button. */
 function work(): Project {
-  const project = pageProject([
+  const project = objectPageProject([
     control('frame_view', 'say', 'image', { name: '边框', assetId: 'frame' }),
     control('body', 'say', 'text', { name: '对白', binding: 'dialogue', y: 0.7 }),
     control('badge', 'say', 'text', { name: '胆识徽记', text: '胆识', visibleWhen: { kind: 'compare', variableId: 'courage', operator: 'gte', value: 3 } }),
@@ -50,11 +50,14 @@ function work(): Project {
 const selection: ExtensionSelection = { pages: ['say'], blueprints: [] };
 const errors = (project: Project) => validateProject(project).filter(issue => issue.severity === 'error').map(issue => issue.message);
 /** A page as the player sees it, with the identities that differ between projects left out. */
-const shown = (controls: UiComponent[]) => controls.map(({ id: _id, parentId: _parent, assetId, blueprintId, skin, ...rest }) => ({ ...rest, image: !!assetId, calls: !!blueprintId, skinned: Object.keys(skin ?? {}) }));
+const shown = (controls: UiComponent[]) => controls.map(({ id: _id, objectId, assetId, blueprintId, skin, ...rest }) => ({
+  ...rest, owner: objectId && controls.findIndex(item => item.id === objectId && item.objectRoot),
+  image: !!assetId, calls: !!blueprintId, skinned: Object.keys(skin ?? {}),
+}));
 
 test('an author is offered the pages they laid out and the blueprints that are theirs to share', () => {
   const project = work();
-  assert.deepEqual(shareablePages(project), [{ slot: 'main', name: '标题页', controls: 1 }, { slot: 'say', name: '对话页', controls: 4 }]);
+  assert.deepEqual(shareablePages(project), [{ slot: 'main', name: '标题页', controls: 2 }, { slot: 'say', name: '对话页', controls: 8 }]);
   assert.deepEqual(shareableBlueprints(project).map(graph => graph.name), ['给出提示', '剧情专用']);
   project.ui.disabledPages = ['main'];
   assert.deepEqual(shareablePages(project).map(page => page.slot), ['say']);
@@ -105,7 +108,7 @@ test('a package made from a work holds the chosen page, what it uses, and nothin
   assert.deepEqual(projectGraphs(packaged).map(graph => graph.id), ['hint']);
   assert.deepEqual(packaged.variables, [{ id: 'courage', name: '胆识', type: 'number', initial: 2, persistent: false }]);
   assert.deepEqual(packaged.characters, []);
-  assert.deepEqual(packaged.ui.components.map(component => component.id), ['frame_view', 'body', 'badge', 'go']);
+  assert.deepEqual(packaged.ui.components.map(component => component.id), ['owner_frame_view', 'frame_view', 'owner_body', 'body', 'owner_badge', 'badge', 'owner_go', 'go']);
   assert.deepEqual([packaged.width, packaged.height], [project.width, project.height]);
   // Nothing that identifies the author's machine or the rest of their work leaves with it.
   const text = JSON.stringify([packaged, manifest]);
@@ -133,7 +136,7 @@ test('a page made into a package looks the same in the work that adopts it', () 
 });
 
 test('a page takes with it the look its own work gave it, and otherwise follows the work that adopts it', () => {
-  const plain = pageProject([control('body', 'say', 'text', { binding: 'dialogue' }), control('title', 'main', 'text', { binding: 'title' })]);
+  const plain = objectPageProject([control('body', 'say', 'text', { binding: 'dialogue' }), control('title', 'main', 'text', { binding: 'title' })]);
   const pages = (project: Project) => buildExtension(project, { pages: ['say', 'main'], blueprints: [] }, metadata, { 'assets/kai.ttf': sha256('kai'), 'assets/tick.ogg': sha256('tick') }).project!.ui.pages;
   assert.deepEqual(pages(plain), { say: { layout: 'custom' }, main: { layout: 'custom' } });
 
@@ -154,11 +157,12 @@ test('a page takes with it the look its own work gave it, and otherwise follows 
 
 test('a page is taken as the current interface scheme shows it', () => {
   const project = work();
-  project.ui.instances = [{ id: 'night', name: '夜间', hiddenComponentIds: ['badge', 'go'], components: [control('moon', 'say', 'text', { name: '月相', text: '朔' })] }];
+  project.ui.instances = [{ id: 'night', name: '夜间', hiddenComponentIds: ['owner_badge', 'owner_go'],
+    components: objectControls(control('moon', 'say', 'text', { name: '月相', text: '朔' })) }];
   project.ui.activeInstanceId = 'night';
   const built = buildExtension(project, selection, metadata, hashes);
   assert.deepEqual(built.problems, []);
-  assert.deepEqual(built.project!.ui.components.map(component => component.name), ['边框', '对白', '月相']);
+  assert.deepEqual(built.project!.ui.components.map(component => component.name), [undefined, '边框', undefined, '对白', undefined, '月相']);
   assert.equal(built.project!.ui.instances, undefined);
   assert.deepEqual(built.manifest!.provides, [{ kind: 'page', id: 'page_say', name: '对话页', slot: 'say' }]);
   assert.deepEqual(built.manifest!.bindings, [], 'the hidden badge no longer reads the parameter');

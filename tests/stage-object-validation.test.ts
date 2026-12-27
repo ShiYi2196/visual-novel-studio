@@ -123,7 +123,7 @@ test('only independent minigame runners and their existing custom pages can host
   delete game.blueprintId;
   project.assets.push({ id: 'minigame_script', name: '小游戏', kind: 'script', path: 'assets/pilot.rpy' });
   game.script = { assetId: 'minigame_script', entry: 'pilot_entry', args: {} };
-  assert.deepEqual(problems(), []);
+  assert.ok(problems().some(problem => problem.code === 'stage.object.scope' && /Godot.*Ren’Py/.test(problem.message)));
   game.script.assetId = 'hero_art';
   assert.ok(problems().some(problem => problem.code === 'stage.object.scope'));
 });

@@ -8,7 +8,6 @@ import { createUiEventGraph, ensureUiClickEvent, ensureUiVideoEvent } from '../.
 import type { UiProperty } from '../../src/core/ui-properties';
 import { uiImageFixturePng } from './ui-image-fixture';
 
-/** One authored fixture is shared by core replay, Electron and Ren'Py. */
 export function createUiVideoFixture() {
   const project = createProject('视频控件播放与实例事件'); project.id = 'ui_video_fixture'; project.width = 1280; project.height = 720;
   for (const [id, initial] of Object.entries({ video_ended: 0, video_failed: 0, video_event_asset: '', video_event_position: 0, video_event_duration: 0, video_event_known: false, video_event_error: '', video_status: '', video_position: 0, video_duration: 0, video_known: false, video_progress: 0, video_playing: false, video_paused: false, video_error: '', video_can_seek: true, video_job_done: false })) project.variables.push({ id, name: id, type: typeof initial as 'number' | 'string' | 'boolean', initial, persistent: false });

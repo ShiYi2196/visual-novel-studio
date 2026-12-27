@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, visualObjectSchema } from '../src/core/model';
 import { createVisualObject, applyVisualInputs, visualInputFields } from '../src/core/visual-object';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 
 test('text glyphs preserve text inputs through project and script roundtrips without an image', () => {
@@ -20,7 +20,13 @@ test('text glyphs preserve text inputs through project and script roundtrips wit
   passage.lines[0].actions = [changed];
   const restored = applyTextScript(projectSchema.parse(project), projectToText(project)).project;
   assert.deepEqual(restored.nodes.find(node => node.kind === 'passage')!.lines[0].actions, [visualObjectSchema.parse(changed)]);
-  assert.equal(compileProject(restored).diagnostics.filter(item => item.severity === 'error').length, 0);
+  const { book, diagnostics } = compileGodotStory(restored, {}, 'text-glyph');
+  assert.deepEqual(diagnostics, []);
+  const glyph = book.nodes[passage.id]?.lines?.[0].actions[0];
+  assert.ok(glyph && 'glyphParticles' in glyph);
+  assert.equal(glyph.glyphParticles?.source, 'text');
+  assert.equal(glyph.text, changed.text);
+  assert.equal(glyph.fontSize, 48);
   assert.equal(object.text, '');
   const image = { ...object, glyphParticles: { ...object.glyphParticles, source: undefined, assetId: 'legacy' } };
   assert.equal(visualInputFields(image).find(field => field.key === 'glyphAssetId')?.value, 'legacy');

@@ -6,7 +6,6 @@ import { blueprintTaskFinished, blueprintTaskProblems, transitionBlueprintThrott
 import { createBlueprintTaskFixture } from '../scripts/lib/blueprint-task-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { compileProject } from '../src/runtime/compiler';
 import { projectSchema } from '../src/core/model';
 import { inspectBlueprintInterfaceChange } from '../src/core/blueprint-interface';
 import { blueprintExecutionOutputs } from '../src/core/blueprint-execution-ports';
@@ -133,18 +132,9 @@ test('background module restrictions include nested calls but not unrelated even
 });
 
 test('compile emits serializable continuations and frame cleanup instead of nested task contexts', () => {
-  const f = createBlueprintTaskFixture(), before = structuredClone(f.project), compiled = compileProject(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []); assert.deepEqual(f.project, before);
-  const code = Object.values(compiled.files).join('\n');
-  assert.ok(code.includes('def vn_bp_async_step(handle, now)')); assert.ok(code.includes('vn_bp_async_steps['));
-  assert.ok(code.includes('vn_bp_close_label_frames_since(frame_ids)')); assert.ok(code.includes('vn_bp_async_needs_tick()'));
-  assert.ok(code.includes('def vn_bp_async_return_frames')); assert.ok(code.includes('vn_bp_leave_frame()'));
-  assert.ok(code.includes('sample[0] is vn_bp_temporal_clock'));
-  const taskCode = code.slice(code.indexOf('    def vn_bp_async_step'), code.indexOf('    def vn_bp_async_needs_tick'));
-  assert.ok(!taskCode.includes('call_in_new_context')); assert.ok(!taskCode.includes('renpy.pause('));
+
   for (const status of ['completed','cancelled','failed','missing'] as const) assert.equal(blueprintTaskFinished(status), true);
 });
-
 
 test('nested task calls preserve typed output slots in the parent task frame', () => {
   const { result } = sample([click('task_nested'), advance(1)]);

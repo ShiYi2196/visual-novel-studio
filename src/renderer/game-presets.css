@@ -41,21 +41,19 @@
 .game-preset-designer label:has(input[type="checkbox"]) { display: flex; align-items: center; }
 .game-preset-designer :is(input:not([type="checkbox"]), textarea, select), .game-preset-field > input { width: 100%; min-width: 0; }
 .game-preset-form-section { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 9px 12px; container-type: inline-size; }
-.game-preset-form-section > :is(h4, p, .game-preset-canvas) { grid-column: 1 / -1; }
+.game-preset-form-section > :is(h4, p, .game-preset-canvas, .workspace-load-status) { grid-column: 1 / -1; }
 .game-preset-field { grid-column: span 12; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: center; min-width: 0; padding-block: 3px; }
 .game-preset-field[data-width="half"] { grid-column: span 6; }
 .game-preset-field[data-width="third"] { grid-column: span 4; }
 .game-preset-field > small { grid-column: 1 / -1; font-size: 11px; overflow-wrap: anywhere; }
 .game-preset-field.is-wide { grid-template-columns: minmax(0, 1fr); }
-.game-preset-field-control, .game-preset-asset { min-width: 0; }
+.game-preset-field-control { min-width: 0; }
 .game-preset-field-control > :is(input, select, textarea) { width: 100%; min-width: 0; }
 .game-preset-slider { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .game-preset-slider input[type="range"] { width: 0; min-width: 28px; flex: 1; accent-color: var(--accent); }
 .game-preset-slider input[type="number"] { width: 6em; min-width: 4em; flex: 0 1 6em; }
 .game-preset-color { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .game-preset-color > input { width: 7em; min-width: 0; flex: 1; }
-.game-preset-asset { display: grid; gap: 5px; }
-.game-preset-asset > img { width: min(100%, 160px); height: 64px; object-fit: contain; border-radius: 4px; background: #101a20; }
 .game-preset-table { display: grid; gap: 9px; }
 .game-preset-table-row { border: 1px solid var(--border); border-radius: 6px; padding: 9px; display: grid; gap: 8px; }
 .game-preset-table-row .game-preset-actions strong { margin-right: auto; font-size: 12px; }

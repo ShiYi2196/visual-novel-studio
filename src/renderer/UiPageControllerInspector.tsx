@@ -8,7 +8,7 @@ import { indexUiAuthorRoutes } from '../core/ui-author-routes';
 import { projectGraphs } from '../core/project-resources';
 import { uiBehaviorInstanceDisplay } from '../core/ui-object-inventory';
 import { mergeUiControllerLogic, uiControllerSingletonSlot } from '../core/ui-controller-sharing';
-import { editTarget, templatePage } from '../core/ui-component-templates';
+import { editTarget, templatePage } from '../core/ui-object-authoring';
 import { pageAndBindingFormat, requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
 import { uiPage } from '../core/ui-pages';
 import { uiComponentTargetLabels } from '../core/ui-component-targets';

@@ -14,7 +14,7 @@ import { TemplateLibrary } from '../src/desktop/template-library';
 import { readTemplateForAudioRepair, replaceTemplateMusic, takeTemplateMusic, updateTemplateRouteDefinitions } from '../scripts/lib/template-audio-repair';
 
 async function createTestDirectory(context: TestContext, prefix: string) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), prefix));
   context.after(() => fs.rm(directory, { recursive: true, force: true }));
   return directory;
 }

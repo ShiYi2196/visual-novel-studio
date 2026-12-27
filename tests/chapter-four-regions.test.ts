@@ -7,7 +7,6 @@ import { commandPerformanceBlueprints } from '../src/core/builtin-performances';
 import { applyTextScript } from '../src/core/text-script';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { linePlaybackAudio, linePlaybackPlan, initialPreviewStage, sampleLinePlayback } from '../src/core/line-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';
 const walk = (a: StageAction): StageAction[] => [a, ...(a.kind === 'visual' ? a.children?.flatMap(walk) ?? [] : [])];
 
@@ -30,7 +29,7 @@ test('the editable chapter has four independent text/particle pairs and an optio
   assert.equal(sampleLinePlayback(before, plan, 2500).state.musicId, 'existing_bgm');
   assert.ok(linePlaybackAudio(before, plan).some(a => a.channel === 'sound' && a.id === 'hit' && !a.loop));
   assert.equal(actions.some(a => a.kind === 'music'), false);
-  assert.deepEqual(compileProject(loaded).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(loaded).filter(d => d.severity === 'error'), []);
   const blank = expandPreviewActions(p, [{ kind: 'blueprint', blueprintId: graph.id }], previewActionContext(p));
   assert.equal(blank.some(a => a.kind === 'sound'), false);
 });
@@ -41,7 +40,7 @@ test('a chapter image supplied by the caller does not require a redundant defaul
   p.assets.push({ id: 'cover', name: '任意题图', kind: 'image', path: 'cover.png' });
   const parsed = applyTextScript(p, '@章节进入演出：章节题图=任意题图\n@独立演出：图片章\n旁白：结束。');
   assert.deepEqual(parsed.issues, []);
-  assert.deepEqual(compileProject(parsed.project).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(parsed.project).filter(d => d.severity === 'error'), []);
   const missing = applyTextScript(p, '@章节进入演出\n@独立演出：漏选题图\n旁白：结束。');
   assert.ok(validateProject(missing.project).some(d => d.severity === 'error' && d.message.includes('章节题图')));
   const timeline = projectGraphs(parsed.project).find(g => g.timeline)!;

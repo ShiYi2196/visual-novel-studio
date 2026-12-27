@@ -1,0 +1,49 @@
+.play-watch .component-watch {
+  margin-top: 16px;
+  border-top: 1px solid var(--editor-border);
+  padding-top: 8px;
+  color: var(--editor-panel-text);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.play-watch .component-watch + h3 { margin-top: 10px; padding-top: 12px; }
+.component-watch button:focus-visible { outline: 2px solid var(--editor-accent); outline-offset: -2px; }
+.component-watch-toggle, .component-watch-list button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 4px;
+  border-radius: 4px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.component-watch-toggle { flex-wrap: wrap; font-size: 13px; font-weight: 600; }
+.component-watch-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+.component-watch-toggle span { margin-inline-start: auto; font-weight: 400; font-size: 12px; color: var(--editor-panel-muted); }
+.component-watch input[type=search] { min-width: 0; margin: 6px 0; padding: 6px 8px; font-size: 12px; }
+.component-watch-list { max-height: 152px; overflow: auto; padding-inline-end: 2px; }
+.component-watch-list button { justify-content: space-between; padding: 5px 7px; }
+.component-watch-list button > :first-child { min-width: 0; }
+.component-watch-list button > :last-child { flex: none; font-size: 11px; }
+.component-watch-list small { display: block; font-size: 11px; }
+.component-watch-list button[aria-pressed=false] small { color: var(--editor-panel-muted); }
+.component-watch .component-watch-toggle:hover, .component-watch-list button[aria-pressed=false]:hover {
+  color: var(--editor-raised-text);
+  background: var(--editor-raised);
+}
+.component-watch-list button[aria-pressed=true]:hover { background: var(--editor-selection); color: var(--editor-selection-text); }
+.component-watch-values { margin-top: 8px; padding: 9px; border: 1px solid var(--editor-border); border-radius: 5px; }
+.component-watch-values header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+.component-watch-values header strong { flex: 1 1 105px; min-width: 0; }
+.component-watch-values .small-button { display: inline-flex; align-items: center; gap: 3px; padding: 4px; font-size: 11px; }
+.component-watch-values h4 { margin: 7px 0 0; padding-top: 6px; border-top: 1px solid var(--editor-border); font-size: 12px; }
+.component-watch-values dl { margin: 4px 0 0; }
+.component-watch-values dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-block: 2px; }
+.component-watch-values dt { min-width: 0; color: var(--editor-panel-muted); }
+.component-watch-values dd { margin: 0; flex: none; max-width: 60%; text-align: end; white-space: pre-wrap; }
+.component-watch p { margin: 5px 0; color: var(--editor-panel-muted); }
+.component-watch :is(.component-watch-warning, p[role=alert]) { color: light-dark(#994014, #ffc198); }

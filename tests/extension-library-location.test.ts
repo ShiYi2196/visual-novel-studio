@@ -11,7 +11,7 @@ import { ExtensionLibrary } from '../src/desktop/extension-library';
 import { ExtensionLibraryLocation } from '../src/desktop/extension-library-location';
 import { assetSourcePath } from '../src/desktop/project-store';
 import { runtimeExtensionCacheKey, RuntimeExtensionLibrary } from '../src/desktop/runtime-extension-library';
-import { control, expectCandidate, pageProject, sayControls, sayPage, sha256 } from './helpers/extension-packages';
+import { control, expectCandidate, objectPageProject, sayControls, sayPage, sha256 } from './helpers/extension-packages';
 
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jqkAAAAASUVORK5CYII=', 'base64');
 const imagePath = 'assets/界面/frame.png';
@@ -42,7 +42,7 @@ async function fixture(context: TestContext, tempRoot = 'artifacts/extension-lib
 }
 
 async function writePackage(directory: string, id = 'studio.location', version = '1.0.0', picture = imageBytes) {
-  const project = pageProject([control('frame', 'say', 'image', { assetId: 'frame_image' }), ...sayControls()], item => {
+  const project = objectPageProject([control('frame', 'say', 'image', { assetId: 'frame_image' }), ...sayControls()], item => {
     item.assets = [{ id: 'frame_image', name: '对话边框', kind: 'image', path: imagePath }];
   });
   const projectBytes = Buffer.from(JSON.stringify(project, null, 2) + '\n');
@@ -73,12 +73,13 @@ async function assertNoTemporaryFiles(directory: string) {
 
 async function runtimeLocationFixture(context: TestContext) {
   const item = await fixture(context, 'artifacts/local-generalization-2026-11-26/unit-temp');
-  const trustFile = path.join(item.directory, 'profile', 'runtime-extension-trust.json');
-  return { ...item, trustFile, runtime: new RuntimeExtensionLibrary(() => item.location.library.root, trustFile) };
+  await item.location.initialize();
+  return { ...item, runtime: new RuntimeExtensionLibrary(() => item.location.library.root) };
 }
 
-async function writeRuntimePackage(directory: string, version = '1.0.0') {
+async function writeRuntimePackage(root: string, version = '1.0.0') {
   const id = 'studio.runtime-location', label = runtimeExtensionPrefix(id) + 'entry';
+  const key = runtimeExtensionCacheKey({ id, version }), directory = path.join(root, key);
   const files = [
     { path: 'main.rpy', bytes: Buffer.from(`init python:\n    raise RuntimeError("migration must not execute code")\n\nlabel ${label}():\n    return {}\n`) },
     { path: 'data/options.json', bytes: Buffer.from(JSON.stringify({ version })) },
@@ -97,7 +98,7 @@ async function writeRuntimePackage(directory: string, version = '1.0.0') {
   });
   const manifestPath = path.join(directory, runtimeExtensionManifestFile);
   await fs.writeFile(manifestPath, JSON.stringify(manifest));
-  return { manifest, manifestPath, files, key: runtimeExtensionCacheKey(manifest) };
+  return { manifest, files, key };
 }
 
 test('empty default library previews without writing, moves into a new directory, and reopens there', async context => {
@@ -524,22 +525,17 @@ test('a migration lock prevents imports until commit, and failed writes release 
   await assertNoTemporaryFiles(directory);
 });
 
-test('ordinary and all exact runtime versions migrate together, preserving raw files and keeping trust in the profile', async context => {
-  const { location, runtime, trustFile, directory, cache, target, bundled, createLocation } = await runtimeLocationFixture(context);
+test('普通扩展和全部旧代码版本一同迁移，逐字节保留登记文件并忽略旧授权记录', async context => {
+  const { location, runtime, directory, cache, target, bundled, createLocation } = await runtimeLocationFixture(context);
   const ordinary = await writePackage(path.join(directory, 'ordinary-source'));
   await location.withLibraryWrite(() => location.library.add(ordinary.manifestPath));
   const versions = [];
-  for (const version of ['1.0.0', '2.0.0']) {
-    const source = await writeRuntimePackage(path.join(directory, `runtime-source-${version}`), version);
-    await location.withLibraryWrite(() => runtime.add(source.manifestPath));
-    versions.push(source);
-  }
-  await runtime.setTrust(versions[0].manifest, true);
-  const trust = await fs.readFile(trustFile);
+  for (const version of ['1.0.0', '2.0.0']) versions.push(await writeRuntimePackage(runtime.root, version));
+  const legacyRecord = 'runtime-extension-trust.json', untouched = Buffer.from('已停用的旧授权记录');
   const captured = versions[0], rawManifest = Buffer.from(JSON.stringify(captured.manifest, null, 4) + '\n\n');
   await fs.writeFile(path.join(runtime.root, captured.key, runtimeExtensionManifestFile), rawManifest);
   await fs.writeFile(path.join(runtime.root, captured.key, 'unlisted.rpy'), 'not listed');
-  await fs.writeFile(path.join(runtime.root, path.basename(trustFile)), trust);
+  await fs.writeFile(path.join(runtime.root, legacyRecord), untouched);
   const before = await location.library.cacheSnapshot();
   const info = await location.info();
   assert.equal(info.versions, 3);
@@ -553,29 +549,26 @@ test('ordinary and all exact runtime versions migrate together, preserving raw f
   assert.equal((await new ExtensionLibrary(cache, bundled).cacheSnapshot()).fingerprint, before.fingerprint);
   assert.deepEqual(await fs.readFile(path.join(runtime.root, captured.key, runtimeExtensionManifestFile)), rawManifest);
   assert.equal(await exists(path.join(runtime.root, captured.key, 'unlisted.rpy')), false);
-  assert.equal(await exists(path.join(runtime.root, path.basename(trustFile))), false);
+  assert.equal(await exists(path.join(runtime.root, legacyRecord)), false);
   assert.equal(await fs.readFile(path.join(cache, 'runtime', captured.key, 'unlisted.rpy'), 'utf8'), 'not listed');
-  assert.deepEqual(await fs.readFile(path.join(cache, 'runtime', path.basename(trustFile))), trust);
-  assert.deepEqual(await fs.readFile(trustFile), trust);
+  assert.deepEqual(await fs.readFile(path.join(cache, 'runtime', legacyRecord)), untouched);
   const restarted = createLocation();
   await restarted.initialize();
-  const sameProfile = new RuntimeExtensionLibrary(() => restarted.library.root, trustFile);
-  const freshProfile = new RuntimeExtensionLibrary(() => restarted.library.root, path.join(directory, 'fresh-profile', path.basename(trustFile)));
-  assert.deepEqual((await sameProfile.list()).map(item => [item.manifest.version, item.trusted]), [['2.0.0', false], ['1.0.0', true]]);
-  assert.ok((await freshProfile.list()).every(item => !item.trusted));
+  const reopened = new RuntimeExtensionLibrary(() => restarted.library.root);
   for (const source of versions) {
-    const snapshot = await sameProfile.snapshot(source.manifest);
+    const snapshot = await reopened.snapshot(source.manifest);
+    const original = await fs.readFile(path.join(cache, 'runtime', source.key, runtimeExtensionManifestFile));
+    assert.deepEqual(snapshot.manifestBytes, original);
     assert.deepEqual(snapshot.files, source.files);
     assert.equal(snapshot.directory, path.join(target, 'runtime', source.key));
   }
   await assertNoTemporaryFiles(directory);
 });
 
-test('changing runtime bytes, identities, or the exact version set invalidates a preview without moving the library', async context => {
+test('旧扩展原始文件、身份或版本集合变化后，迁移预览失效并保留原库', async context => {
   for (const kind of ['raw-manifest', 'listed-file', 'missing-file', 'replaced-file', 'mismatched-key', 'added-version'] as const) await context.test(kind, async child => {
     const { location, runtime, target, settings, cache, directory } = await runtimeLocationFixture(child);
-    const source = await writeRuntimePackage(path.join(directory, 'source'));
-    await location.withLibraryWrite(() => runtime.add(source.manifestPath));
+    const source = await writeRuntimePackage(runtime.root);
     const preview = await location.preview(target);
     assert.equal(preview.canApply, true, preview.problems.join('\n'));
     const packageDirectory = path.join(runtime.root, source.key), listed = path.join(packageDirectory, 'data/options.json');
@@ -596,8 +589,7 @@ test('changing runtime bytes, identities, or the exact version set invalidates a
       assert.match(info.problems.join('\n'), pattern);
     }
     if (kind === 'added-version') {
-      const next = await writeRuntimePackage(path.join(directory, 'next-version'), '2.0.0');
-      await location.withLibraryWrite(() => runtime.add(next.manifestPath));
+      await writeRuntimePackage(runtime.root, '2.0.0');
     }
     await assert.rejects(location.apply(preview.token), pattern);
     await assert.rejects(location.apply(preview.token), /迁移预览已失效/);
@@ -614,10 +606,9 @@ test('changing runtime bytes, identities, or the exact version set invalidates a
   });
 });
 
-test('a runtime source changed during copying prevents activation and leaves the original library in place', async context => {
+test('复制期间旧扩展文件变化时中止迁移，保留原库', async context => {
   const { location, runtime, directory, target, cache, settings } = await runtimeLocationFixture(context);
-  const source = await writeRuntimePackage(path.join(directory, 'old-source'));
-  await location.withLibraryWrite(() => runtime.add(source.manifestPath));
+  const source = await writeRuntimePackage(runtime.root);
   const manifest = path.join(runtime.root, source.key, runtimeExtensionManifestFile);
   const preview = await location.preview(target);
   assert.equal(preview.canApply, true, preview.problems.join('\n'));
@@ -640,27 +631,31 @@ test('a runtime source changed during copying prevents activation and leaves the
   await assertNoTemporaryFiles(directory);
 });
 
-test('a concurrent runtime import holds the existing migration lock and is included in the next preview', async context => {
-  const { location, runtime, directory, target, trustFile, createLocation } = await runtimeLocationFixture(context);
-  const original = await writeRuntimePackage(path.join(directory, 'source'));
-  await location.withLibraryWrite(() => runtime.add(original.manifestPath));
-  const other = createLocation(), otherRuntime = new RuntimeExtensionLibrary(() => other.library.root, trustFile);
+test('并发写入持有迁移锁，下一次迁移包含新增的历史版本', async context => {
+  const { location, runtime, directory, target, createLocation } = await runtimeLocationFixture(context);
+  const original = await writeRuntimePackage(runtime.root);
+  const other = createLocation();
   await other.initialize();
-  const next = await writeRuntimePackage(path.join(directory, 'new-version'), '2.0.0');
+  const otherRuntime = new RuntimeExtensionLibrary(() => other.library.root);
   const preview = await location.preview(target);
   assert.equal(preview.versions, 1);
   let entered: () => void = () => undefined, release: () => void = () => undefined;
   const inside = new Promise<void>(resolve => { entered = resolve; });
   const barrier = new Promise<void>(resolve => { release = resolve; });
-  const writing = other.withLibraryWrite(async () => { entered(); await barrier; return otherRuntime.add(next.manifestPath); });
+  const writing = other.withLibraryWrite(async () => { entered(); await barrier; return writeRuntimePackage(otherRuntime.root, '2.0.0'); });
   await inside;
   try { await assert.rejects(location.apply(preview.token), /另一个编辑器/); }
   finally { release(); }
-  assert.equal((await writing).manifest.version, '2.0.0');
+  const next = await writing;
+  assert.equal(next.manifest.version, '2.0.0');
   assert.equal(await exists(target), false);
   const fresh = await location.preview(target);
   assert.equal(fresh.versions, 2);
   await location.apply(fresh.token);
-  assert.equal((await runtime.list()).length, 2);
+  for (const source of [original, next]) {
+    const snapshot = await runtime.snapshot(source.manifest);
+    assert.equal(snapshot.directory, path.join(target, 'runtime', source.key));
+    assert.deepEqual(snapshot.files, source.files);
+  }
   await assertNoTemporaryFiles(directory);
 });

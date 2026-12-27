@@ -2,19 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { createCustomUiPage } from '../src/core/game-flow';
-import { createProject, projectSchema, type BlueprintGraph, type UiComponent } from '../src/core/model';
+import { createProject, projectSchema, type BlueprintGraph, type Project, type UiComponent } from '../src/core/model';
 import { mutateProject } from '../src/core/project-mutation';
 import { addUiAnimationTrack, createUiAnimationClip } from '../src/core/ui-animation-clips';
 import { uiButtonClickPlan } from '../src/core/ui-click-steps';
 import { ensureUiClickPlan, uiClickLiteral, updateUiButtonClickPlan } from '../src/core/ui-click-steps-authoring';
 import { createUiEventGraph, ensureUiClickEvent, uiClickHandlers, uiPageShowGraphIds } from '../src/core/ui-logic';
+import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
 import { splitUiPageDocuments } from '../src/core/ui-page-asset-document';
 import { duplicateUiPageBlueprint } from '../src/core/ui-page-blueprint-copy';
 import { createUiPageParameter } from '../src/core/ui-page-interface';
 import { createUiPrefab, instantiateUiPrefab } from '../src/core/ui-prefab';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 
-const text = (id: string, page: UiComponent['page'] = 'custom'): UiComponent => ({ id, kind: 'text', page, name: id, text: id, x: .1, y: .2, width: .3, height: .1 });
+function addPageMember(project: Project, pageId: string, kind: 'button' | 'text', name: string) {
+  const root = insertUiObject(project, pageId, undefined, { name, x: .1, y: .2, width: .3, height: .1 });
+  return addUiObjectComponent(project, pageId, root.id, kind, { name, text: kind === 'text' ? name : '' });
+}
 
 test('复制整页保留布局与接口契约、重接自己的对象、动画轨道和事件，不复制素材、作品参数、外部调用或动画预设', () => {
   const project = createProject(), page = createCustomUiPage(project, '规则说明'), graph = project.blueprints.find(item => item.uiPageId === page.id)!;
@@ -98,11 +102,15 @@ test('系统确认页转为真正的自定义叠加页：文字来源与固定�
 });
 
 test('仅复制所选方案的有效布局和专属图，不更改正在编辑的方案；不混用不同图的局部变量', () => {
-  const project = createProject(), base = text('title_text', 'main'), hidden = text('removed', 'main'), added = text('local_title', 'main');
-  project.ui.components = [base, hidden]; project.ui.pages = { main: { layout: 'custom', background: '#101010' } };
+  const project = createProject();
+  project.ui.pages = { main: { layout: 'custom', background: '#101010' } };
+  const base = addPageMember(project, 'ui:main', 'text', '基础标题');
+  const hidden = addPageMember(project, 'ui:main', 'text', '已隐藏');
   project.ui.instances = [{ id: 'parent_skin', name: '父方案', parameters: { textColor: '#abcdef' }, components: [{ ...base, text: '继承的标题' }] },
-    { id: 'child_skin', name: '子方案', baseUiId: 'parent_skin', components: [added], hiddenComponentIds: [hidden.id], pages: { main: { background: '#123456' } } }];
+    { id: 'child_skin', name: '子方案', baseUiId: 'parent_skin', components: [], hiddenComponentIds: [hidden.objectId!], pages: { main: { background: '#123456' } } }];
   const exclusive = createUiEventGraph(project, 'ui:main', '仅基础');
+  project.ui.activeInstanceId = 'child_skin';
+  const added = addPageMember(project, 'ui:main', 'text', '本地标题');
   for (const id of ['parent_skin', 'child_skin']) {
     project.ui.activeInstanceId = id;
     const graph = createUiEventGraph(project, 'ui:main', id);
@@ -114,7 +122,11 @@ test('仅复制所选方案的有效布局和专属图，不更改正在编辑�
   const saved = structuredClone(project);
   const copy = duplicateUiPageBlueprint(project, 'ui:main', { schemeId: 'child_skin', name: '独立标题' });
   assert.equal(project.ui.activeInstanceId, undefined); assert.equal(copy.name, '独立标题');
-  assert.deepEqual(copy.components.map(item => item.text), ['继承的标题', added.text]); assert.equal(copy.background, '#123456');
+  const titles = copy.components.filter(item => item.kind === 'text');
+  assert.deepEqual(titles.map(item => item.text), ['继承的标题', added.text]);
+  assert.equal(copy.components.length, 4);
+  assert.deepEqual(titles.map(item => item.objectId), copy.components.filter(item => item.objectRoot).map(item => item.id));
+  assert.equal(copy.background, '#123456');
   assert.deepEqual(copy.appearance, { textColor: '#abcdef' });
   const graphs = project.blueprints.filter(graph => graph.uiPageId === copy.id);
   assert.equal(graphs.length, 2); assert.equal(new Set(graphs.map(graph => graph.localVariables![0].id)).size, 2);
@@ -146,15 +158,19 @@ test('按钮私有步骤、上一步结果和挂载实例独立，共享步骤�
 });
 
 test('复制预制体实例保留模板与基线，不共用实例、实物对象或部件映射', () => {
-  const project = createProject(), source = text('caption');
-  project.ui.customPages.push({ id: 'source', name: '原页', modal: true, components: [source] });
-  const prefab = createUiPrefab(project, 'source', [source.id], '文字实例');
+  const project = createProject();
+  project.ui.customPages.push({ id: 'source', name: '原页', modal: true, components: [] });
+  const source = addPageMember(project, 'source', 'text', '标题');
+  const prefab = createUiPrefab(project, 'source', [source.objectId!], '文字实例');
   const rootId = instantiateUiPrefab(project, prefab.id, 'source', {});
   const instance = project.ui.prefabInstances!.find(instance => instance.rootId === rootId)!;
   const baseline = structuredClone(instance.baseline), copy = duplicateUiPageBlueprint(project, 'source');
   const second = project.ui.prefabInstances!.find(instance => instance.pageId === copy.id)!;
   assert.equal(second.prefabId, prefab.id); assert.notEqual(second.rootId, instance.rootId); assert.notEqual(second.id, instance.id);
   assert.equal(second.ids[prefab.rootId], second.rootId); assert.ok(copy.components.some(component => component.id === second.rootId));
+  const title = prefab.components.find(item => item.kind === 'text')!;
+  assert.notEqual(second.ids[title.id], instance.ids[title.id]);
+  assert.equal(copy.components.find(item => item.id === second.ids[title.id])?.objectId, second.rootId);
   assert.deepEqual(second.baseline, baseline); assert.notEqual(second.baseline, instance.baseline); assert.equal(project.ui.prefabs!.length, 1);
 });
 
@@ -183,9 +199,11 @@ test('原生黑盒、共用监听器和固定回调均解释原因，失败不�
 });
 
 test('无 uiPageId 的单页回调、监听器、专属图与按钮步骤间接调用都随页复制，但不升级成自动显示事件', () => {
-  const project = createProject(), button: UiComponent = { ...text('press'), kind: 'button' }, label = text('caption');
-  const page = { id: 'one_page', name: '旧界面', modal: true, components: [button, label] };
+  const project = createProject();
+  const page = { id: 'one_page', name: '单页回调', modal: true, components: [] };
   project.ui.customPages.push(page);
+  const button = addPageMember(project, page.id, 'button', '点击');
+  const label = addPageMember(project, page.id, 'text', '标题');
   const owned = createUiEventGraph(project, page.id, '页面专属'), direct = createBlueprintGraph('function', '旧回调');
   const child = createBlueprintGraph('ui', '间接事件'), stepGraph = createBlueprintGraph('ui', '步骤调用'), listener = createBlueprintGraph('ui', '旧监听');
   project.blueprints.push(direct, child, stepGraph, listener);
@@ -202,7 +220,8 @@ test('无 uiPageId 的单页回调、监听器、专属图与按钮步骤间接�
   const plan = updateUiButtonClickPlan(project, page.id, button.id, plan => { plan.steps = [{ id: 'call_step', kind: 'blueprint', graphId: stepGraph.id }]; });
   synchronizeBlueprintSignatures(project);
   const before = structuredClone(project), next = mutateProject(project, draft => { duplicateUiPageBlueprint(draft, page.id); });
-  const copy = next.ui.customPages.at(-1)!, copyButton = copy.components[0], copyLabel = copy.components[1];
+  const copy = next.ui.customPages.at(-1)!;
+  const copyButton = copy.components.find(item => item.kind === 'button')!, copyLabel = copy.components.find(item => item.kind === 'text')!;
   const copyRoot = next.blueprints.find(graph => graph.uiPageId === copy.id)!, copyPlan = uiButtonClickPlan(next.ui, copyButton)!.plan!;
   const copies = next.blueprints.filter(graph => !before.blueprints.some(original => graph.id === original.id));
   const targetOf = (id: unknown) => { const found = copies.find(graph => graph.id === id); assert.ok(found); return found; };
@@ -225,14 +244,17 @@ test('无 uiPageId 的单页回调、监听器、专属图与按钮步骤间接�
 });
 
 test('跨页共用的非预设步骤仍共享；若其间接回调写入原页对象，拒绝并保留原件', () => {
-  const project = createProject(), firstButton: UiComponent = { ...text('first_button'), kind: 'button' }, secondButton: UiComponent = { ...text('second_button'), kind: 'button' };
-  const label = text('first_caption');
-  project.ui.customPages = [{ id: 'first_page', name: '甲', modal: true, components: [firstButton, label] }, { id: 'second_page', name: '乙', modal: true, components: [secondButton] }];
+  const project = createProject();
+  project.ui.customPages = [{ id: 'first_page', name: '甲', modal: true, components: [] }, { id: 'second_page', name: '乙', modal: true, components: [] }];
+  const firstButton = addPageMember(project, 'first_page', 'button', '甲按钮');
+  const secondButton = addPageMember(project, 'second_page', 'button', '乙按钮');
+  const label = addPageMember(project, 'first_page', 'text', '甲标题');
   const shared = createBlueprintGraph('ui', '两个按钮共用的回调'); project.blueprints.push(shared);
   const planId = 'shared_steps'; project.ui.clickPlans = [{ id: planId, name: '两页共用', version: 1, steps: [{ id: 'shared_call', kind: 'blueprint', graphId: shared.id }] }];
   for (const button of [firstButton, secondButton]) button.scriptBehaviors = [{ id: 'mount_' + button.id, graphId: '', event: 'click', inputs: {}, builtin: { type: 'clickSteps', version: 1, fields: { plan: planId } } }];
   const copy = duplicateUiPageBlueprint(project, 'first_page');
-  assert.equal(uiButtonClickPlan(project.ui, copy.components[0])!.planId, planId); assert.equal(project.ui.clickPlans.length, 1); assert.equal(project.blueprints.length, 1);
+  const copiedButton = copy.components.find(item => item.kind === 'button')!;
+  assert.equal(uiButtonClickPlan(project.ui, copiedButton)!.planId, planId); assert.equal(project.ui.clickPlans.length, 1); assert.equal(project.blueprints.length, 1);
   const write = blueprintNodeDefaults('setUiProperty'); write.properties = { componentId: label.id, property: 'text', value: '不能指向原件' };
   shared.nodes.push(write); assert.equal(connectBlueprintPins(shared, shared.nodes[0].id, 'exec', write.id, 'exec_in'), undefined);
   const before = structuredClone(project);

@@ -11,6 +11,21 @@ import { aiLines, defaultAiConfig } from '../src/core/ai';
 import { createProject } from '../src/core/model';
 import { applyAiWorkflow } from '../src/core/ai-workflow';
 
+test('旧 Ren’Py 附件仅保留文件信息，TypeScript 仍可作为文档读取', async context => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-retired-attachments-'));
+  context.after(async () => {
+    assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const legacy = path.join(root, '旧脚本.RPY'), script = path.join(root, '受限脚本.ts');
+  await fs.writeFile(legacy, '旧脚本正文');
+  await fs.writeFile(script, 'function run(): void {}');
+  const attachments = await readAiAttachments([legacy, script], () => {});
+  assert.deepEqual(attachments.map(item => item.kind), ['file', 'document']);
+  assert.equal(attachments[0].text, undefined);
+  assert.equal(attachments[1].text, 'function run(): void {}');
+});
+
 test('attachments stage metadata, deduplicate, refresh on send and bound reference text without reading media or directories', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-attachments-'));
   const text = path.join(root, '中文 设定.md'), image = path.join(root, '原画.png');

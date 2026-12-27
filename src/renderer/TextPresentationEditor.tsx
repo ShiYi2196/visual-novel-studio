@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { RotateCcw, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { MessageSquare, RotateCcw, Trash2 } from 'lucide-react';
 import { makeId, type Project, type TextPresentation, type TextPresentationStyle } from '../core/model';
 import { dialoguePreviewBody } from '../core/dialogue-ui-preview';
 import { uiPageTheme } from '../core/ui-page-settings';
-import { defaultLoopSpeed, defaultLoopStrength, defaultScreenPlacement, defaultTypeSoundEvery, editTextTypeSound, isBuiltinTextPreset, mergeTextStyles, resolveTextStyle, textAlignNames, textLoopNames, textPlacementNames, textPreset, textPresets, textRevealPlan, textSpeedNames, textTypeSoundMode, type TextTypeSoundMode } from '../core/text-presentation';
+import { defaultLoopSpeed, defaultLoopStrength, defaultTypeSoundEvery, editTextTypeSound, isBuiltinTextPreset, mergeTextStyles, resolveTextStyle, screenTextPlacement, textAlignNames, textLoopNames, textPlacementNames, textPreset, textPresets, textRevealPlan, textSpeedNames, textTypeSoundMode, type TextTypeSoundMode } from '../core/text-presentation';
+import { applyScreenTextShortcut, matchesScreenTextShortcut, screenTextShortcuts } from '../core/screen-text-placement';
 import type { TextMarks } from '../core/text-spans';
 import { readAudioDuration } from './audio-metadata';
 import { UiAssetSelect } from './AssetPicker';
@@ -29,6 +30,18 @@ const tabs: [Tab, string, (keyof TextPresentation)[]][] = [
   ['exit', '文字退场', ['exit', 'exitTotal', 'exitTime', 'exitAnimation']],
   ['sound', '打字音', ['typeSoundId', 'typeSoundEvery', 'typeSoundVolume']],
 ];
+
+function navigatePlacement(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  if (!(event.target instanceof HTMLButtonElement) || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
+  const index = buttons.indexOf(event.target);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : (index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+}
 
 /** Edit a text look for a dialogue line, a character's default or a preset.
  * Every field shows the value in effect; a dot marks the ones set here, and the
@@ -84,8 +97,10 @@ export function TextPresentationFields({ project, look, target, commit, inherite
     const isSet = effect ? own.textEffects?.[key as EffectKey] !== undefined : own[key as Key] !== undefined;
     return <div className={`text-look-row${isSet ? ' is-set' : ''}`}>{field}{isSet && <IconButton className="text-look-reset" title="恢复为继承值" onClick={() => effect ? setEffect(key as EffectKey, undefined) : set(key as Key, undefined)}><RotateCcw size={12} /></IconButton>}</div>;
   };
-  const number = (key: Key, label: string, value: number, change: (value: number) => void, valid: (value: number) => boolean = () => true, step = 1) =>
-    row(key, <Field label={label}><NumberInput aria-label={label} type="number" step={step} value={+value.toFixed(4)} onChange={event => { const next = event.target.valueAsNumber; if (Number.isFinite(next) && valid(next)) change(next); }} /></Field>);
+  const number = (key: Key, label: string, value: number, change: (value: number) => void, valid: (value: number) => boolean = () => true, step = 1) => {
+    const position = key === 'x' || key === 'y' || key === 'width';
+    return row(key, <Field label={label}><NumberInput aria-label={label} type="number" step={step} value={+value.toFixed(4)} undoWithProject={position} data-project-history={position || undefined} onChange={event => { const next = event.target.valueAsNumber; if (Number.isFinite(next) && valid(next)) change(next); }} /></Field>);
+  };
   const select = <T extends string>(key: Key, label: string, names: Record<T, string>, value: T, change?: (value: T) => void) =>
     row(key, <Field label={label}><select aria-label={label} value={value} onChange={event => (change ?? (next => set(key, next as never)))(event.target.value as T)}>{(Object.entries(names) as [T, string][]).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></Field>);
   const check = (key: 'bold' | 'italic', label: string) => row(key, <Field label={label}><input aria-label={label} type="checkbox" checked={!!effective[key]} onChange={event => set(key, event.target.checked)} /></Field>);
@@ -94,6 +109,7 @@ export function TextPresentationFields({ project, look, target, commit, inherite
   const plan = textRevealPlan(effective, text, playerTextSpeed(project), marks);
   const count = plan.count;
   const entrance = effective.entrance ?? 'none', loop = effective.loop ?? 'none', placement = effective.placement ?? 'dialogue';
+  const screen = screenTextPlacement(effective);
   const presets = textPresets(project);
   const custom = own.presetId && !isBuiltinTextPreset(own.presetId) ? project.textPresets?.find(preset => preset.id === own.presetId) : undefined;
   const { presetId: _presetId, ...ownStyle } = own;
@@ -203,14 +219,32 @@ export function TextPresentationFields({ project, look, target, commit, inherite
       {voiceId && <div className="text-look-presets"><button type="button" className="small-button" onClick={matchVoice}>时长与配音一致</button><span className="muted text-look-hint" role="status">{voiceStatus}</span></div>}
     </div>}
 
-    {tab === 'place' && <div className="text-look-grid" role="tabpanel">
-      {select('placement', '显示位置', textPlacementNames, placement)}
-      {placement === 'screen' && <>
-        {number('x', '横向位置 %', (effective.x ?? defaultScreenPlacement.x) * 100, value => set('x', value / 100))}
-        {number('y', '纵向位置 %', (effective.y ?? defaultScreenPlacement.y) * 100, value => set('y', value / 100))}
-        {number('width', '文字区域宽度 %', (effective.width ?? defaultScreenPlacement.width) * 100, value => set('width', value / 100), value => value > 0)}
-        <p className="text-look-hint muted">隐藏对话框和说话人名，把这句文字放在画面上，适合独白、字幕和画面大字。可以在右侧预览里直接拖动文字，两侧手柄调宽度；上面的数值是文字中心。</p>
-      </>}
+    {tab === 'place' && <div className="text-look-placement" role="tabpanel">
+      <div className="text-placement-quick" role="group" aria-label="画面字幕快捷定位" aria-description="左右键切换，回车或空格应用。" onKeyDown={navigatePlacement}>
+        {screenTextShortcuts.map(shortcut => {
+          const applied = matchesScreenTextShortcut(effective, shortcut);
+          const description = shortcut.placement === 'dialogue' ? '切回对话框内，保留画面位置和宽度'
+            : `文字中心放在画面横向 50%、纵向 ${Math.round(shortcut.y * 100)}%，保留宽度和对齐方式`;
+          return <button key={shortcut.name} type="button" className="small-button" aria-pressed={applied} title={description} aria-description={description}
+            onClick={() => {
+              if (!applied) save(`文字位置 · ${shortcut.name}`, current => applyScreenTextShortcut(current, effective, shortcut), undefined, true);
+            }}>
+            {shortcut.placement === 'dialogue' ? <MessageSquare size={15} aria-hidden="true" />
+              : <span className="text-placement-icon" aria-hidden="true"><span style={{ top: `${shortcut.y * 100}%` }} /></span>}
+            {shortcut.name}
+          </button>;
+        })}
+      </div>
+      <p className="text-look-hint muted">画面字幕会隐藏对话框和说话人名，适合独白、字幕和画面大字。切回对话框内会保留画面位置和宽度。</p>
+      <div className="text-look-grid">
+        {select('placement', '显示位置', textPlacementNames, placement, value => save('文字显示位置', current => ({ ...current, placement: value }), undefined, true))}
+        {placement === 'screen' && <>
+          {number('x', '横向位置 %', screen.x * 100, value => set('x', value / 100))}
+          {number('y', '纵向位置 %', screen.y * 100, value => set('y', value / 100))}
+          {number('width', '文字区域宽度 %', screen.width * 100, value => set('width', value / 100), value => value > 0)}
+        </>}
+      </div>
+      {placement === 'screen' && <p className="text-look-hint muted">横向、纵向位置是文字中心。可在右侧预览里直接拖动文字，两侧手柄调宽度。按住 Alt 不吸附中线，Esc 取消拖动。选中文字框后用方向键微调，按住 Shift 加大步幅。</p>}
     </div>}
 
     {tab === 'motion' && <div className="text-look-grid" role="tabpanel">

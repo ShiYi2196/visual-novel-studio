@@ -133,20 +133,26 @@ export function SpinePreview({ asset, settings = {}, width = 640, height = 360, 
           const stopped = !!(c.paused ?? (r ? r.paused || r.suspended : !(s.autoplay ?? true))) || speed === 0;
           const delta = stopped || completed || last === undefined ? 0 : Math.min(.1, Math.max(0, (now - last) / 1000)) * speed;
           last = now;
-          state.update(delta); state.apply(skeleton); skeleton.update(delta); skeleton.updateWorldTransform(Physics.update);
-          const w = Math.max(1, c.width), h = Math.max(1, c.height);
-          renderer.camera.position.set(w / 2, h / 2, 0); renderer.camera.setViewport(w, h); renderer.camera.update();
-          const p = spinePlacement(asset, s, w, h), angle = p.rotation * Math.PI / 180, cosine = Math.cos(angle), sine = Math.sin(angle);
-          gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-          renderer.begin();
-          renderer.drawSkeleton(skeleton, false, -1, -1, (vertices, length, stride) => {
-            for (let i = 0; i < length; i += stride) {
-              const x = vertices[i] * p.scaleX, y = -vertices[i + 1] * p.scaleY;
-              vertices[i] = p.x + x * cosine - y * sine;
-              vertices[i + 1] = h - (p.y + x * sine + y * cosine);
-            }
-          });
-          renderer.end();
+          const prevYDown = Skeleton.yDown;
+          Skeleton.yDown = false;
+          try {
+            state.update(delta); state.apply(skeleton); skeleton.update(delta); skeleton.updateWorldTransform(Physics.update);
+            const w = Math.max(1, c.width), h = Math.max(1, c.height);
+            renderer.camera.position.set(w / 2, h / 2, 0); renderer.camera.setViewport(w, h); renderer.camera.update();
+            const p = spinePlacement(asset, s, w, h), angle = p.rotation * Math.PI / 180, cosine = Math.cos(angle), sine = Math.sin(angle);
+            gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+            renderer.begin();
+            renderer.drawSkeleton(skeleton, false, -1, -1, (vertices, length, stride) => {
+              for (let i = 0; i < length; i += stride) {
+                const x = vertices[i] * p.scaleX, y = -vertices[i + 1] * p.scaleY;
+                vertices[i] = p.x + x * cosine - y * sine;
+                vertices[i + 1] = h - (p.y + x * sine + y * cosine);
+              }
+            });
+            renderer.end();
+          } finally {
+            Skeleton.yDown = prevYDown;
+          }
           const duration = track ? track.animationEnd - track.animationStart : 0;
           const position = track ? completed && !loop ? duration : Math.min(duration, Math.max(0, track.getAnimationTime() - track.animationStart)) : 0;
           const status = !track ? 'ready' : completed && (!stopped || r?.status === 'completed') ? 'completed' : stopped ? 'paused' : 'playing';

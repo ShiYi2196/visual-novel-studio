@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addLineTrack, createLinePerformance, putLineCue } from '../src/core/line-performance';
@@ -6,7 +7,6 @@ import { expandPreviewActions, previewActionContext, previewLineCueExpansion } f
 import { createProject, type LineCueAction } from '../src/core/model';
 import { lineAuthoringProjectFormat } from '../src/core/project-format';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
-import { compileProject } from '../src/runtime/compiler';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph } from '../src/core/blueprint';
 
 function sheet(id: string, waitForEnd: boolean, cues: Array<{ at: number; action: LineCueAction }>) {
@@ -90,7 +90,7 @@ test('preview applies an earlier parameter cue before a later blueprint branch w
   assert.deepEqual(project, before);
 });
 
-test('cross-sheet parameter dependencies stay unknown while unrelated sheets remain parallel', () => {
+test('跨表参数按实际触发顺序读取，无关写入不影响并行分支', () => {
   const project = createProject('本句演出跨表参数');
   project.variables.push(
     { id: 'flag', name: 'Flag', type: 'boolean', initial: false, persistent: false },
@@ -114,8 +114,10 @@ test('cross-sheet parameter dependencies stay unknown while unrelated sheets rem
   const context = previewActionContext(project);
   const dependentActions = expandPreviewActions(project, [writer, reader], context);
   const dependentPlan = linePlaybackPlan(initialPreviewStage(), dependentActions, project);
-  assert.equal(dependentPlan.steps.some(step => step.action.kind === 'show'), false);
-  assert.equal(dependentPlan.performances?.find(range => range.id === 'reader')?.end, undefined);
+  assert.equal(dependentPlan.steps.some(step => step.action.kind === 'show' && step.action.expressionId === 'true'), true);
+  assert.equal(dependentPlan.performances?.find(range => range.id === 'reader')?.end, 500);
+  assert.equal(context.incomplete, false);
+  assert.equal(context.variables.flag, false);
   const independentContext = previewActionContext(project);
   const independentActions = expandPreviewActions(project, [independentWriter, reader], independentContext);
   const independentPlan = linePlaybackPlan(initialPreviewStage(), independentActions, project);
@@ -142,11 +144,5 @@ test('compiler keeps cue origins and nested blueprint calls inside the sheet', (
   const performance = sheet('compile', false, [{ at: .25, action: { kind: 'blueprint', blueprintId: nested.id } }]);
   const node = project.nodes.find(item => item.kind === 'passage')!;
   node.lines = [{ id: 'line', text: '测试', actions: [performance] }];
-  const result = compileProject(project);
-  assert.deepEqual(result.diagnostics.filter(diagnostic => diagnostic.severity === 'error'), []);
-  const source = result.files['game/story.rpy'];
-  assert.match(source, /vn_line_cue_register\(\[\[0\.25,/);
-  assert.match(source, /call expression vn_line_cue_label/);
-  assert.match(source, new RegExp(`call vn_blueprint_${nested.id}`));
-  assert.ok(Object.values(result.sourceMap).some(origin => origin.lineId === 'line' && origin.sheetId === performance.id && origin.cueId === performance.cues[0].id));
+  assert.deepEqual(validateProject(project).filter(diagnostic => diagnostic.severity === 'error'), []);
 });

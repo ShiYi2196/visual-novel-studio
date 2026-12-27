@@ -1,3 +1,4 @@
+import { localChromiumOptions } from './helpers/local-chromium';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,7 @@ test('通用蓝图属性栏反复沿线定位只保留当前节点，换标签�
       createRoot(document.getElementById('fixture')).render(createElement(BlueprintGraphEditor, { project, commit: () => false }));
     ` }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', loader: { '.css': 'empty' }, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' },
   });
-  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? { executablePath: chromium.executablePath() } : process.platform === 'win32' ? { channel: 'msedge' } : {});
+  const browser = await chromium.launch(localChromiumOptions(chromium.executablePath()));
   context.after(() => browser.close());
   const page = await browser.newPage({ offline: true });
   page.setDefaultTimeout(10_000);

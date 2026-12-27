@@ -20,7 +20,8 @@ export function canLaunchTimeline(project: Project, graph: BlueprintGraph, ances
         if (links.length !== 1) return false;
         if (node.type === 'savedAction') {
           const action = savedBlueprintAction(node);
-          if (!action || !['visual', 'audioClip'].includes(action.kind) || !('wait' in action) || action.wait !== false) return false;
+          const instant = action?.kind === 'hideInterface' || action?.kind === 'showInterface';
+          if (!instant && (!action || !['visual', 'audioClip'].includes(action.kind) || !('wait' in action) || action.wait !== false)) return false;
         } else if (node.type === 'callFunction') {
           const target = graphs.get(String(node.properties.graphId));
           if (!target || node.properties.wait !== false || !visit(target, active)) return false;

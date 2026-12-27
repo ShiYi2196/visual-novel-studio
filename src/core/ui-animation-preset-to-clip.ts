@@ -6,7 +6,7 @@ import { prepareUiPageMotion } from './ui-animation-page-sampler';
 import { finiteUiGeometry, presetGeometryProblem, uiAnimationPresetProbeTimes } from './ui-animation-preset-geometry';
 import { applyUiAnimationPresetValue, customUiAnimationPresetSchema, isBuiltinUiAnimationPresetId, uiAnimationPresets, uiAnimationPresetSchema, type UiAnimationPreset, type UiAnimationPresetTrack } from './ui-animation-presets';
 import { uiOffersDisplayState } from './ui-author-state';
-import { assertUnlocked, templatePage } from './ui-component-templates';
+import { assertUnlocked, templatePage } from './ui-object-authoring';
 import { uiControllerPageInputs } from './ui-controller-page-ports';
 import { resolveUiDesignControllerPage, uiDesignPageSnapshot } from './ui-design-page-preview';
 import { uiAncestors, uiHierarchyProblems, uiSubtreeIds } from './ui-hierarchy';
@@ -93,7 +93,7 @@ export function createPageClipFromPreset(project: Project, pageId: string, compo
   if (!selected) throw new Error('所选对象不在当前页面或方案中，请重新选择。');
   assertUnlocked(page, selected);
   const target = selected.objectId ? components.find(item => item.id === selected.objectId && item.page === page.page && item.objectRoot && !item.objectId && item.kind === 'panel') : selected;
-  if (!target || isUiPageMedia(target) || !uiOffersDisplayState(before, components)(target)) throw new Error('请选择有可动画外观的对象或独立控件。');
+  if (!target || isUiPageMedia(target) || !uiOffersDisplayState(before, components)(target)) throw new Error('请选择有可动画外观的对象。');
   if (!uiComponentSchema.safeParse(selected).success || selected !== target && !uiComponentSchema.safeParse(target).success) throw new Error('所选对象或组件配置无效，请先修复再复制。');
   const root = uiAncestors(components, target.id).at(-1) ?? target;
   const familyIds = uiSubtreeIds(components, root.id), authoredFamily = components.filter(item => familyIds.has(item.id));

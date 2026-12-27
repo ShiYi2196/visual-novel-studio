@@ -4,10 +4,9 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { createProject, projectSchema } from '../src/core/model';
-import { androidIconLayout } from '../src/core/icon-layout';
 import { projectToText } from '../src/core/text-script';
-import { assetSourcePath } from '../src/desktop/project-store';
-import { fitIcon } from '../src/runtime/export-icons';
+import { assetSourcePath, loadProject } from '../src/desktop/project-store';
+import { saveWorkbenchProject } from './lib/ui-design-controls';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
 
@@ -15,10 +14,10 @@ const root = path.resolve('.'), output = path.join(root, 'artifacts/resource-ico
 const directory = path.join(output, 'project'), external = path.join(output, 'external');
 await fs.mkdir(directory, { recursive: true }); await fs.mkdir(external);
 const writeImage = async (file: string, color: number[]) => { const png = new PNG({ width: 80, height: 40 }); for (let at = 0; at < png.data.length; at += 4) png.data.set(color, at); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, PNG.sync.write(png)); };
-const copyIcon = path.join(external, '复制图标.png'), referenceIcon = path.join(external, '引用图标.png');
-await writeImage(copyIcon, [240, 40, 70, 255]); await writeImage(referenceIcon, [30, 200, 70, 255]);
+const copyImage = path.join(external, '复制图片.png'), referenceImage = path.join(external, '引用图片.png');
+await writeImage(copyImage, [240, 40, 70, 255]); await writeImage(referenceImage, [30, 200, 70, 255]);
 await fs.writeFile(path.join(external, '不支持.ogg'), 'audio');
-const project = createProject('素材与图标优化验收');
+const project = createProject('素材导入与文本补全验收');
 project.resourceSettings = { directory: 'media', importMode: 'copy', syncFolders: false };
 project.characters = [{ id: 'hero', name: '角色甲', color: '#ffffff', expressions: [{ id: 'smile', name: '微笑', assetId: 'portrait' }] }];
 project.assets = [{ id: 'portrait', name: '已有立绘', kind: 'image', path: 'portrait.png' }];
@@ -27,7 +26,7 @@ project.scriptText = { format: 'vns-text-1', content: projectToText(project) };
 const projectFile = path.join(directory, 'project.vns.json'); await fs.writeFile(projectFile, JSON.stringify(projectSchema.parse(project)));
 const app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile') }), page = await app.firstWindow(), errors: string[] = [];
 page.on('pageerror', error => errors.push(error.message));
-const saved = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+const saved = async () => (await loadProject(projectFile, undefined, null)).project;
 try {
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
   await app.evaluate(({ BrowserWindow, dialog }) => {
@@ -47,60 +46,44 @@ try {
   assert.equal(await option.locator('small').evaluate(element => getComputedStyle(element).display), 'block');
   await expect(list.locator('em')).toHaveCount(0); await page.screenshot({ path: path.join(output, 'completion.png') });
   await input.fill(original); await input.press('Escape');
-  await page.locator('.export-button').click();
-  const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
   const queue = async (file: string | null) => app.evaluate((_electron, choice) => { (globalThis as any).fileChoices.push(choice); }, file);
   const pick = async (file: string | null, name?: string) => {
-    await settings.getByRole('button', { name: '浏览游戏图标', exact: true }).click();
-    const picker = page.getByRole('dialog', { name: '游戏图标资源浏览器', exact: true });
-    await queue(file); await picker.getByRole('button', { name: '选择项目外素材', exact: true }).click();
-    if (name) { await expect(picker).toHaveCount(0); await expect(settings.getByRole('combobox', { name: '游戏图标', exact: true })).toHaveValue(name); }
-    else { await expect(picker).toBeVisible(); await expect(picker.getByRole('button', { name: '选择项目外素材', exact: true })).toBeEnabled(); await picker.getByRole('button', { name: '取消', exact: true }).click(); }
+    await input.fill(original + '\n@背景：\n旁白：测试选图。');
+    await input.press('ArrowUp'); await input.press('End'); await input.press('Control+Space');
+    await page.locator('.text-signature .ui-asset-thumbnail').click();
+    const picker = page.getByRole('dialog', { name: /资源浏览器$/ });
+    await queue(file);
+    const externalButton = picker.getByRole('button', { name: '选择项目外素材', exact: true });
+    await externalButton.click();
+    if (name) {
+      await expect(picker).toHaveCount(0);
+      await expect(input).toHaveValue(new RegExp('@背景：' + name));
+    } else {
+      await expect(picker).toBeVisible(); await expect(externalButton).toBeEnabled();
+      await picker.getByRole('button', { name: '取消', exact: true }).click();
+    }
+    await input.fill(original);
   };
-  await pick(null); await pick(path.join(external, '不支持.ogg')); await pick(copyIcon, '复制图标');
-  await pick(copyIcon, '复制图标');
-  const field = (name: string) => settings.getByLabel(name, { exact: true });
-  await field('图标缩放 %').fill('50'); await field('图标缩放 %').press('Tab');
-  await field('图标水平位置 %').fill('20'); await field('图标水平位置 %').press('Tab');
-  await field('图标垂直位置 %').fill('-10'); await field('图标垂直位置 %').press('Tab');
-  await field('图标背景').selectOption('solid'); await field('图标背景颜色').fill('#123456');
-  await settings.getByRole('button', { name: /^Android/ }).click();
-  await expect(field('图标缩放 %')).toHaveValue('100');
-  await field('图标缩放 %').fill('140'); await field('图标缩放 %').press('Tab');
-  await field('图标水平位置 %').fill('-15'); await field('图标水平位置 %').press('Tab');
-  await field('图标垂直位置 %').fill('25'); await field('图标垂直位置 %').press('Tab');
-  await field('图标背景').selectOption('transparent');
-  await settings.getByRole('button', { name: /^Windows/ }).click();
-  await expect(field('图标缩放 %')).toHaveValue('50'); await expect(field('图标水平位置 %')).toHaveValue('20');
-  await settings.getByLabel('游戏图标裁切预览').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(output, 'independent-icons.png') });
-  const source = PNG.sync.read(await fs.readFile(copyIcon)), androidLayout = androidIconLayout(1.4);
-  const windowsPreview = fitIcon(source, 256, 0, { scale: .5, x: .2, y: -.1, background: '#123456' });
-  const androidForeground = fitIcon(source, androidLayout.canvas, androidLayout.inset, { x: -.15, y: .25, offsetExtent: androidLayout.mask });
-  const androidPreview = new PNG({ width: androidLayout.mask, height: androidLayout.mask }), inset = (androidLayout.canvas - androidLayout.mask) / 2;
-  for (let row = 0; row < androidLayout.mask; row++) {
-    const start = ((row + inset) * androidLayout.canvas + inset) * 4;
-    androidForeground.data.copy(androidPreview.data, row * androidLayout.mask * 4, start, start + androidLayout.mask * 4);
-  }
-  for (const [index, name] of ['Windows图标预览', 'Android 圆角图标预览', 'Android 圆形图标预览'].entries()) {
-    const preview = settings.getByRole('img', { name, exact: true });
-    await expect(preview).toHaveAttribute('width', String(index ? 288 : 256));
-    await expect(preview).toHaveAttribute('height', String(index ? 288 : 256));
-    const expected = index ? androidPreview : windowsPreview;
-    await expect.poll(async () => {
-      const data = await preview.evaluate(element => (element as HTMLCanvasElement).toDataURL('image/png'));
-      return PNG.sync.read(Buffer.from(data.slice('data:image/png;base64,'.length), 'base64')).data.equals(expected.data);
-    }, { message: name + ' 的真实图案大小、位置和背景应与当前独立设置一致。' }).toBe(true);
-  }
-  await settings.getByRole('button', { name: '资源管理', exact: true }).click(); await field('素材导入方式').selectOption('reference');
-  await settings.getByRole('button', { name: '游戏导出', exact: true }).click(); await pick(referenceIcon, '引用图标');
-  await settings.getByRole('button', { name: '完成', exact: true }).click(); await page.getByRole('button', { name: '保存工程', exact: true }).click();
-  await expect(page.locator('.dirty-dot')).toHaveCount(0);
-  let result = await saved(); const copied = result.assets.find(a => a.name === '复制图标')!, linked = result.assets.find(a => a.name === '引用图标')!;
-  assert.equal(result.assets.length, 3); assert.equal(copied.externalPath, undefined); assert.equal(linked.externalPath, referenceIcon);
-  assert.deepEqual(await fs.readFile(assetSourcePath(directory, copied)), await fs.readFile(copyIcon));
+  await pick(null); await pick(path.join(external, '不支持.ogg'));
+  await pick(copyImage, '复制图片'); await pick(copyImage, '复制图片');
+  await page.getByRole('button', { name: '作品设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
+  await settings.getByRole('button', { name: '资源管理', exact: true }).click();
+  await settings.getByLabel('素材导入方式', { exact: true }).selectOption('reference');
+  await settings.getByRole('button', { name: '关闭作品设置', exact: true }).click();
+  await pick(referenceImage, '引用图片');
+  await saveWorkbenchProject(page, 30_000);
+  let result = await saved(); const copied = result.assets.find(asset => asset.name === '复制图片')!, linked = result.assets.find(asset => asset.name === '引用图片')!;
+  assert.equal(result.assets.length, 3); assert.equal(copied.externalPath, undefined); assert.equal(linked.externalPath, referenceImage);
+  assert.deepEqual(await fs.readFile(assetSourcePath(directory, copied)), await fs.readFile(copyImage));
   await assert.rejects(fs.access(path.join(directory, linked.path)), { code: 'ENOENT' });
   const requests = await app.evaluate(() => (globalThis as any).dialogRequests);
-  assert.ok(requests.every((request: any) => request.properties.length === 1 && request.properties[0] === 'openFile' && request.filters[0].extensions.join(',') === 'png'));
+  assert.equal(requests.length, 5);
+  for (const request of requests) {
+    assert.deepEqual(request.properties, ['openFile']);
+    assert.ok(request.filters[0].extensions.includes('png'));
+    assert.ok(!request.filters[0].extensions.includes('ogg'));
+  }
   await input.fill(original + '\n旁白：保留正在写的台词。');
   await writeImage(path.join(directory, 'media/手动放入.png'), [230, 180, 50, 255]); await writeImage(path.join(directory, 'game/images/游戏目录.png'), [180, 70, 240, 255]);
   await page.locator('[data-workspace-tab="assets"]').click();
@@ -111,11 +94,8 @@ try {
   await page.screenshot({ path: path.join(output, 'discovery.png') });
   await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
   result = await saved(); assert.equal(result.assets.length, 5); assert.ok(result.scriptText?.content.includes('保留正在写的台词'));
-  assert.equal(result.exportSettings?.windows.iconScale, .5); assert.equal(result.exportSettings?.android.iconScale, 1.4);
+  assert.equal(result.resourceSettings?.importMode, 'reference');
   await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(project.name);
-  await page.locator('.export-button').click(); await expect(field('图标缩放 %')).toHaveValue('50');
-  await settings.getByRole('button', { name: /^Android/ }).click(); await expect(field('图标缩放 %')).toHaveValue('140'); await expect(field('图标背景')).toHaveValue('transparent');
-  await settings.getByRole('button', { name: '完成', exact: true }).click();
   await openStoryMode(page, 'text');
   const background = path.join(external, '外部背景.png'); await writeImage(background, [160, 190, 230, 255]);
   const beforeBackground = await input.inputValue();
@@ -126,9 +106,9 @@ try {
   await queue(background); await backgroundPicker.getByRole('button', { name: '选择项目外素材', exact: true }).click();
   await expect(backgroundPicker).toHaveCount(0); await expect(input).toHaveValue(/@背景：外部背景/);
   await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
-  result = await saved(); assert.equal(result.assets.length, 6); assert.ok(result.assets.some(a => a.name === '外部背景' && a.externalPath === background));
+  result = await saved(); assert.equal(result.assets.length, 6); assert.ok(result.assets.some(asset => asset.name === '外部背景' && asset.externalPath === background));
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks: ['completion suffixes and layout', 'native picker cancel/type filter/copy/reference/duplicate', 'independent Windows and Android appearance', 'save/reopen', 'live directory discovery retains story draft', 'external asset inserts into text command after registry update'], errors }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks: ['文本补全后缀与排版', '选图取消、类型过滤、复制、引用与去重', '保存重开', '目录发现保留剧本草稿', '外部素材写入背景指令'], errors }, null, 2));
   console.log(output);
 } catch (error) { await page.screenshot({ path: path.join(output, 'failure.png') }); console.log(output); throw error; }
 finally { await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(window => window.destroy())).catch(() => undefined); await app.close(); }

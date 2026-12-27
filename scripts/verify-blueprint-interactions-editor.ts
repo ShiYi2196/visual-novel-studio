@@ -217,21 +217,22 @@ try {
   await assistant.screenshot({ path: path.join(output, 'assistant-theme-light.png') }); await assistant.getByRole('button', { name: '关闭 AI 助手', exact: true }).click();
   record('深色与浅色立即生效并同步 AI 独立窗口，主题不会改动游戏 UI；文本高亮层保持可见，开发窗口截图已生成。');
 
-  phase = 'ordinary blueprint game and parallel examples';
+  phase = 'ordinary parallel blueprint example';
   await openGraph(wire.id); const beforeExample = await save();
-  await (await openBlueprintOptions(page!)).getByLabel('添加蓝图示例', { exact: true }).selectOption('interaction');
-  await expect(page!.getByLabel('演出目标', { exact: true }).locator('option:checked')).toContainText('限时点亮');
-  saved = await save(); const game = saved.blueprints.find(item => item.name === '限时点亮')!;
-  expect(game.kind).toBe('function'); expect(saved.minigames).toEqual(beforeExample.minigames); expect(saved.ui.customPages.length).toBe(beforeExample.ui.customPages.length + 1);
-  expect(game.nodes.some(item => item.type === 'eventClick')).toBe(true); expect(game.nodes.some(item => item.type === 'eventKey')).toBe(true); expect(game.nodes.some(item => item.type === 'eventTimer')).toBe(true);
-  await undo(); saved = await save(); expect(saved.blueprints.length).toBe(beforeExample.blueprints.length); expect(saved.ui.customPages.length).toBe(beforeExample.ui.customPages.length);
-  await redo(); await save();
-  await (await openBlueprintOptions(page!)).getByLabel('添加蓝图示例', { exact: true }).selectOption('motion');
+  const options = await openBlueprintOptions(page!);
+  await expect(options.getByText(/限时点亮/)).toHaveCount(0);
+  await options.getByRole('button', { name: '添加示例 · 镜头与震动同播', exact: true }).click();
   await expect(page!.getByLabel('演出目标', { exact: true }).locator('option:checked')).toContainText('镜头震动同播');
   await fit(); saved = await save(); const motion = saved.blueprints.find(item => item.name === '镜头震动同播')!;
+  expect(saved.blueprints.length).toBe(beforeExample.blueprints.length + 1);
+  expect(saved.ui.customPages).toEqual(beforeExample.ui.customPages);
+  expect(saved.variables).toEqual(beforeExample.variables);
+  expect(saved.minigames).toEqual(beforeExample.minigames);
   expect(motion.nodes.find(item => item.type === 'camera')!.properties.wait).toBe(false); expect(motion.nodes.find(item => item.type === 'shake')!.properties.wait).toBe(true);
   await page!.screenshot({ path: path.join(output, 'parallel-motion-example.png') });
-  record('可从工具栏添加普通蓝图小游戏与并行演出示例，界面和变量一并加入且能整体撤销，未创建小游戏定义。');
+  await undo(); expect((await save()).blueprints).toEqual(beforeExample.blueprints);
+  await redo(); expect((await save()).blueprints).toEqual(saved.blueprints);
+  record('工具栏仅提供并行演出示例，整步撤销重做，不创建玩法、页面或变量。');
 
   phase = 'restart';
   await app!.close(); app = undefined; await launch();

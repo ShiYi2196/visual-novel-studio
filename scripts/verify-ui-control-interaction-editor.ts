@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { projectSchema, type BlueprintNode } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { createUiControlInteractionFixture } from './lib/ui-control-interaction-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
@@ -150,7 +150,7 @@ try {
   await reset();await play();await act('native');await expect(parameter('native_after')).toHaveValue('true');const native=target('native_focus_input').getByRole('textbox');await expect(native).toBeFocused();await expect(parameter('native_immediate')).toHaveValue('false');await expect(parameter('用户提交次数')).toHaveValue('0');await preview.screenshot({path:path.join(output,'template-input-focus.png')});await native.press('Enter');await target('native_focus_close').click();await stop();
   await reset();await play();await act('background');await expect(parameter('job_done')).toHaveValue('true');await expect(a).toBeFocused();await expect(slider).toHaveAttribute('min','25');await expect(slider).toHaveAttribute('max','45');await expect(parameter('用户提交次数')).toHaveValue('0');await preview.screenshot({path:path.join(output,'background-range-focus.png')});await a.press('Enter');await stop();
   checks.push('父级隐藏、禁用、只读、模态覆盖和重开取消旧请求；首次构造、内置模板、后台任务共用同一焦点操作。');
-  assert.equal(await fs.readFile(projectFile,'utf8'),beforePreview);await close();saved=await read();assert.deepEqual(compileProject(saved).diagnostics.filter(issue=>issue.severity==='error'),[]);assert.deepEqual(errors,[]);report.status='passed';
+  assert.equal(await fs.readFile(projectFile,'utf8'),beforePreview);await close();saved=await read();assert.deepEqual(validateProject(saved).filter(issue=>issue.severity==='error'),[]);assert.deepEqual(errors,[]);report.status='passed';
 } catch (error) {
   report.status = 'failed'; report.error = error instanceof Error ? error.stack : String(error);
   await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); process.exitCode = 1;

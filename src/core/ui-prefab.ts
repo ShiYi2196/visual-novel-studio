@@ -32,6 +32,7 @@ import { uiClickPlanComponentProblems, uiClickPlanProblems } from './ui-click-st
 import { findUiClickPlan, isUiClickStepsMount } from './ui-click-steps';
 import { dataDialogNodeTransferProblem, isDataDialogTransferNode } from './ui-interaction-transfer';
 import { confirmationSlot } from './ui-native-confirmation';
+import { prefabPublicFields, type UiPrefabFieldRequest } from './ui-prefab-fields';
 
 export const uiPrefabPartReference = (kind: CollectedReference['kind']) => ['component', 'galleryGroup', 'uiScriptBehavior', 'graph', 'graphNode', 'graphLink', 'graphVariable', 'timelineTrack', 'uiAnimation', 'uiAnimationTrack', 'uiAnimationKey'].includes(kind);
 
@@ -227,12 +228,11 @@ export function createUiControllerPrefab(project: Project, pageId: string, compo
   return stored;
 }
 
-export function createUiPrefab(project: Project, pageId: string, selectedIds: readonly string[], name: string): UiPrefab {
-  checkPrefabName(project, name);
+export function uiPrefabSource(project: Project, pageId: string, selectedIds: readonly string[]) {
   const captured = captureUiSelection(project, pageId, selectedIds);
   if (captured.roots.length !== 1) throw new Error('请选择一个根控件；需要组合多个对象时，先把它们放进同一个容器。');
   const graphs = captured.events.map(({ managedBinding: _managed, ...graph }) => graph);
-  const source: UiPrefab = { version: 1, id: makeId('prefab'), name: name.trim(), revision: 1, rootId: captured.roots[0], components: captured.components, graphs, animations: captured.animations, bindings: [], exposed: [] };
+  const source: UiPrefab = { version: 1, id: makeId('prefab'), name: '', revision: 1, rootId: captured.roots[0], components: captured.components, graphs, animations: captured.animations, bindings: [], exposed: [] };
   const carried = new Set(graphs.map(graph => graph.id)), context = uiPrefabContext(project);
   const available = new Map(projectGraphs(project).map(graph => [graph.id, graph]));
   for (const component of source.components) for (const behavior of component.scriptBehaviors ?? []) {
@@ -257,6 +257,14 @@ export function createUiPrefab(project: Project, pageId: string, selectedIds: re
   source.bindings = prefabBindingsFor(project, source);
   const planProblems = uiPrefabClickPlanProblems(project, collectReferences(source, uiPrefabShape, context), { context, remappedGraphs: carried });
   if (planProblems.length) throw new Error(planProblems.join('\n'));
+  return { source, origins: [...captured.components.map(component => component.id), ...captured.events.map(graph => graph.id)] };
+}
+
+export function createUiPrefab(project: Project, pageId: string, selectedIds: readonly string[], name: string, fields: readonly UiPrefabFieldRequest[] = []): UiPrefab {
+  checkPrefabName(project, name);
+  const { source, origins } = uiPrefabSource(project, pageId, selectedIds);
+  source.name = name.trim();
+  source.exposed = prefabPublicFields(source.components, fields);
   const ids = new Map(uiPrefabInternalIds(source).map(id => [id, makeId('prefab_part')]));
   const created = rewriteReferences(source, uiPrefabShape, found => uiPrefabPartReference(found.kind) ? ids.get(found.id) : undefined, uiPrefabContext(project, source));
   for (const graph of created.graphs) {
@@ -272,7 +280,7 @@ export function createUiPrefab(project: Project, pageId: string, selectedIds: re
   if (problems.length) throw new Error(problems.join('\n'));
   const stored = uiPrefabSchema.parse(created);
   (project.ui.prefabs ??= []).push(stored);
-  retainCapturedPrefabOrigins(project, stored, [...captured.components.map(component => component.id), ...captured.events.map(graph => graph.id)]);
+  retainCapturedPrefabOrigins(project, stored, origins);
   requireProjectFormat(project, pageAndBindingFormat(project));
   return stored;
 }
@@ -369,8 +377,18 @@ export function instantiateUiPrefab(project: Project, prefabId: string, pageId: 
   const interactionProblem = uiPrefabInteractionPlacementProblem(project, placed, pageId);
   if (interactionProblem) throw new Error(interactionProblem);
   const root = placed.components.find(component => component.id === instance.rootId)!;
-  root.x += .02; root.y += .02;
   const peers = uiPageComponents(project, pageId);
+  const first = { x: root.x + .02, y: root.y + .02 };
+  const occupied = peers.filter(item => !item.objectId && !item.parentId);
+  let position = first;
+  for (let offset = 0; offset < 15; offset++) {
+    const left = first.x + Math.floor(offset / 5) * .04, top = first.y + offset % 5 * (root.height + .02);
+    if (offset && (left + root.width > 1 || top + root.height > 1)) continue;
+    if (occupied.some(item => Math.abs(item.x - left) < .001 && Math.abs(item.y - top) < .001)) continue;
+    position = { x: left, y: top };
+    break;
+  }
+  Object.assign(root, position);
   const stageProblems = uiStageDisplayPlacementProblems(project, pageId, placed.components);
   if (stageProblems.length) throw new Error(stageProblems.join('\n'));
   const mediaProblems = uiPageMediaPlacementProblems(project, pageId, placed.components);

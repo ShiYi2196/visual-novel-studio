@@ -1,5 +1,5 @@
 import { uiComponentTheme } from '../core/ui-page-settings';
-import { setUiObjectSliderSlot, uiSliderSlotProblem, uiVolumeChannels, type UiVolumeChannel } from '../core/ui-component-templates';
+import { setUiObjectSliderSlot, uiSliderSlotProblem, uiVolumeChannels, type UiVolumeChannel } from '../core/ui-object-authoring';
 import { UiControlRangeFields } from './UiControlRangeFields';
 import { uiControlDefinition, uiControlEffectiveValue, uiControlPrimaryProperty, uiControlRatio } from '../core/ui-control-properties';
 import { changeUiControlBinding, uiControlBindingName, uiControlKindName } from '../core/ui-control-authoring';
@@ -69,7 +69,7 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
   const options = component.selector?.options ?? (preference && info ? playerPreferenceOptions(preference, project) : []);
   const componentOptions = component.selector?.optionsSource === 'component';
   const nativeChoice = !!control?.choice && (!component.parameterId || componentOptions);
-  const builtins = component.templatePart === 'parameterControl' || project.gameRuntime && !settingAction ? [] : component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys;
+  const builtins = project.gameRuntime && !settingAction ? [] : component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys;
   const legacyPreference = project.gameRuntime && !settingAction && !component.parameterId && preference && info;
   const runtimeSlot = openGameRuntime && bindingVisible && !controllerDriven ? gameRuntimeSlots(project).find(slot => component.parameterId
     ? slot.binding.source === 'parameter' && slot.binding.parameterId === component.parameterId

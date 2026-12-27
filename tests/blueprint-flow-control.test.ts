@@ -1,13 +1,12 @@
 import test from 'node:test';
 import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
-import { blueprintCatalog, blueprintNodeDefaults, blueprintPin, connectBlueprintPins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { blueprintCatalog, blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { blueprintFlowControlInitial, transitionBlueprintFlowControl } from '../src/core/blueprint-flow-control';
 import { createBlueprintFlowControlFixture } from '../scripts/lib/blueprint-flow-control-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { BlueprintTraceRecorder } from '../src/core/blueprint-trace';
-import { compileProject } from '../src/runtime/compiler';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { blueprintCapabilitySummary } from '../src/core/blueprint-capabilities';
 import { inspectBlueprintEncapsulation } from '../src/core/blueprint-encapsulation';
@@ -133,16 +132,6 @@ test('static call analysis honors operation entry and does not claim an unreacha
 test('moving a stateful control across a module boundary is refused with an explicit lifetime explanation', () => {
   const f = createBlueprintFlowControlFixture(), result = inspectBlueprintEncapsulation(f.project, f.local.id, [f.localOnce.id]);
   assert.equal(result.ok, false); if (!result.ok) assert.match(result.message, /状态型节点.*身份/);
-});
-
-test('compiled controls retain incoming operation, explicit scope, COW state and existing source project', () => {
-  const f = createBlueprintFlowControlFixture(), before = structuredClone(f.project), compiled = compileProject(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []); assert.deepEqual(f.project, before);
-  const script = compiled.files['game/story.rpy'];
-  assert.match(script, /vn_bp_control_step\("page",.*"gate", "open", True\)/);
-  assert.match(script, /vn_bp_control_step\("page",.*"gate", "toggle", True\)/);
-  assert.match(script, /records\[owner\] = dict\(record, task=task, page=page_id, controls=controls\)/);
-  assert.match(script, /records\[key\] = dict\(records.get\(key, \{\}\), task=task, page=page_id, values=values\)/);
 });
 
 test('an initially consumed Do Once resets open while an initially open Gate resets to open', () => {

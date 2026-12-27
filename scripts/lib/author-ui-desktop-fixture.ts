@@ -70,7 +70,8 @@ export async function saveAuthorUiFixture(output: string, label: string, prepare
 }
 
 export async function launchAuthorUiElectron(root: string, fixture: AuthorUiFixture, display: AuthorUiWindow, record: AuthorUiProcess) {
-  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !/^(?:VNS_|ELECTRON_)/i.test(entry[0])));
+  const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
+    entry[1] !== undefined && !/^(?:VNS_|ELECTRON_)/i.test(entry[0])));
   const temp = path.join(fixture.profile, 'temp');
   const dependency = path.dirname(require.resolve('electron/package.json'));
   const executable = (await fs.readFile(path.join(dependency, 'path.txt'), 'utf8')).trim();
@@ -80,7 +81,12 @@ export async function launchAuthorUiElectron(root: string, fixture: AuthorUiFixt
     cwd: root,
     artifactsDir: temp,
     args: [`--user-data-dir=${fixture.profile}`, `--force-device-scale-factor=${display.scale}`, root],
-    env: { ...env, TEMP: temp, TMP: temp, TMPDIR: temp, ...(process.env.VNS_RENPY_SDK ? { VNS_RENPY_SDK: process.env.VNS_RENPY_SDK } : {}), VNS_USER_DATA: fixture.profile, VNS_TEST_ROOT: fixture.fixtureDirectory, VNS_CONTENT_ROOT: fixture.content, VNS_PROJECT_PATH: fixture.projectFile, VNS_SKIP_PROJECT_HUB: '1', VNS_TEST_DISCARD_ON_CLOSE: '1' },
+    env: {
+      ...env, TEMP: temp, TMP: temp, TMPDIR: temp,
+      ...(process.env.VNS_GODOT_EXE ? { VNS_GODOT_EXE: process.env.VNS_GODOT_EXE } : {}),
+      VNS_USER_DATA: fixture.profile, VNS_TEST_ROOT: fixture.fixtureDirectory, VNS_CONTENT_ROOT: fixture.content,
+      VNS_PROJECT_PATH: fixture.projectFile, VNS_SKIP_PROJECT_HUB: '1', VNS_TEST_DISCARD_ON_CLOSE: '1',
+    },
     timeout: 60_000,
   });
   const child = app.process();
@@ -114,7 +120,8 @@ export async function readyAuthorUiWindow(app: ElectronApplication, page: Page, 
     window.webContents.setZoomFactor(1);
     window.webContents.setBackgroundThrottling(false);
     return { pid: process.pid, packaged: app.isPackaged, appPath: app.getAppPath(), profile: app.getPath('userData'), documents: app.getPath('documents'), scaleFlag: app.commandLine.getSwitchValue('force-device-scale-factor'), displayScale: screen.getDisplayMatching(window.getBounds()).scaleFactor, version: app.getVersion(), electronVersion: process.versions.electron };
-  }, { nativeId: mainWindowId, documents: path.join(fixture.profile, 'documents'), temp: path.join(fixture.profile, 'temp'), width: display.width, height: display.height });
+  }, { nativeId: mainWindowId, documents: path.join(fixture.profile, 'documents'), temp: path.join(fixture.profile, 'temp'),
+    width: display.width, height: display.height });
   assert.equal(native.packaged, false, '只验收开发版。');
   assert.ok(samePath(native.profile, fixture.profile) && samePath(native.appPath, root) && samePath(native.documents, path.join(fixture.profile, 'documents')), 'Electron 隔离位置异常。');
   assert.equal(Number(native.scaleFlag), display.scale);
@@ -133,10 +140,21 @@ export async function readyAuthorUiWindow(app: ElectronApplication, page: Page, 
   await verifyProject();
   await expect(page.locator('html')).toHaveAttribute('data-editor-theme', display.theme);
   await expect(page.locator('html')).toHaveAttribute('data-editor-light', String(display.theme !== 'codexDark'));
+  const contentSize = () => app.evaluate(({ BrowserWindow }, nativeId) => BrowserWindow.fromId(nativeId)?.getContentSize(), mainWindowId);
+  const tolerance = 1;
+  const matches = (size: number[] | undefined) => size && Math.abs(size[0] - display.width) <= tolerance && Math.abs(size[1] - display.height) <= tolerance;
+  if (!matches(await contentSize())) {
+    await app.evaluate(({ BrowserWindow }, { nativeId, width, height }) => {
+      const editor = BrowserWindow.fromId(nativeId)!;
+      if (editor.isMinimized()) editor.restore();
+      if (editor.isMaximized()) editor.unmaximize();
+      editor.setContentSize(width, height);
+    }, { nativeId: mainWindowId, width: display.width, height: display.height });
+  }
   await expect.poll(async () => {
-    const content = await app.evaluate(({ BrowserWindow }, nativeId) => BrowserWindow.fromId(nativeId)?.getContentBounds(), mainWindowId);
-    return Boolean(content && Math.abs(content.width - display.width) <= 1 && Math.abs(content.height - display.height) <= 1);
-  }).toBe(true);
+    const size = await contentSize();
+    return matches(size) ? '尺寸符合' : size;
+  }, { message: `隔离编辑器客户区应为 ${display.width} × ${display.height}` }).toBe('尺寸符合');
   await expect.poll(() => page.evaluate(() => window.devicePixelRatio)).toBeCloseTo(display.scale, 2);
   return native;
 }

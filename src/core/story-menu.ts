@@ -22,13 +22,17 @@ export function storyMenuEntries(project: Project, kind: 'chapterList' | 'flowch
     for (const node of project.nodes) if (node.flowchart?.visible === true) add(node.id, 'node', node);
     return project.nodes.flatMap(node => entries.has(node.id) ? [entries.get(node.id)!] : []);
   }
-  return project.chapters.map(chapter => {
-    const scenes = project.scenes.filter(scene => scene.chapterId === chapter.id);
-    const scene = scenes.find(scene => project.nodes.some(node => node.sceneId === scene.id));
-    const start = project.nodes.find(node => node.sceneId === scene?.id && node.kind === 'start');
-    const nodeId = start?.id ?? project.nodes.find(node => node.sceneId === scene?.id)?.id;
-    return { id: chapter.id, name: chapter.name, nodeId };
-  });
+  const starts = new Map<string, Project['nodes'][number]>();
+  for (const node of project.nodes) {
+    const found = starts.get(node.sceneId);
+    if (!found || node.kind === 'start' && found.kind !== 'start') starts.set(node.sceneId, node);
+  }
+  const entries = new Map<string, string>();
+  for (const scene of project.scenes) {
+    const start = starts.get(scene.id);
+    if (start && !entries.has(scene.chapterId)) entries.set(scene.chapterId, start.id);
+  }
+  return project.chapters.map(({ id, name }) => ({ id, name, nodeId: entries.get(id) }));
 }
 
 export function storyVoiceEntries(project: Project) {

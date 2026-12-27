@@ -89,7 +89,6 @@
   margin-block-end: 12px;
 }
 .export-fields.compact-parameters .field-row > .field { min-inline-size: 0; margin-block: 0; }
-.export-fields.compact-parameters .field-row > button { min-inline-size: 0; max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 .visual-clip-inspector.compact-parameters .field-simple > .field-control { display: flex; flex-flow: row wrap; align-items: center; }
 .visual-clip-inspector.compact-parameters .field-label { white-space: normal; overflow-wrap: anywhere; }

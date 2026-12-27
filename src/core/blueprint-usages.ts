@@ -5,6 +5,8 @@ import { gameFlowPhaseNames, type GameFlowPhase } from './game-flow-schema';
 import { uiPageNames } from './ui-names';
 import { collectReferences, graphShape } from './project-references';
 import type { UiClickLeafStep } from './ui-interaction-stack-schema';
+import { storyObjectKey } from './story-object-schema';
+import { storyObjectOptions } from './story-objects';
 
 type ClickStepAddress = { planId: string; stepId: string; branch?: { parentId: string; value?: string | boolean } };
 
@@ -12,17 +14,21 @@ export type BlueprintUsageLocation =
   | { kind: 'blueprint'; graphId: string; nodeId: string }
   | { kind: 'story'; nodeId: string; lineId?: string; actionIndex?: number }
   | { kind: 'scene'; sceneId: string }
+  | { kind: 'sceneTrigger'; sceneId?: string; objectId?: string; prefabId?: string }
   | { kind: 'character'; characterId: string; featureId?: string }
   | { kind: 'effect'; effectId: string }
   | { kind: 'minigame'; minigameId: string }
   | ({ kind: 'clickPlan' } & ClickStepAddress)
   | { kind: 'ui'; target: NonNullable<Diagnostic['ui']> }
   | { kind: 'gameFlow'; phase: GameFlowPhase; stepId: string }
+  | { kind: 'storyObject'; objectId: string; componentId: string }
   | { kind: 'gameRuntime'; objectId: string; componentId: string };
 export interface BlueprintUsage {
   key: string; label: string; location: BlueprintUsageLocation;
   /** Explicit arguments only: inherited defaults must not masquerade as overrides. */
   inputs?: Record<string, BlueprintValue>; linkedInputs?: string[]; outputOnly?: boolean;
+  inputBindings?: Record<string, string>;
+  outputs?: Record<string, string>;
   clickStep?: ClickStepAddress;
 }
 
@@ -31,7 +37,10 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
   const usages: BlueprintUsage[] = [], graphs = projectGraphs(project), target = graphs.find(graph => graph.id === graphId);
   const add = (id: unknown, usage: BlueprintUsage) => { if (id === graphId) usages.push(usage); };
   const action = (value: StageAction | undefined, usage: BlueprintUsage) => {
-    if (value?.kind === 'blueprint') add(value.blueprintId, { ...usage, inputs: value.inputs && { ...value.inputs } });
+    if (value && 'afterBlueprintId' in value && value.afterBlueprintId) add(value.afterBlueprintId, { ...usage, label: usage.label + ' / 对象事件', inputs: value.afterBlueprintInputs && { ...value.afterBlueprintInputs } });
+    if (value?.kind === 'blueprint') add(value.blueprintId, { ...usage, inputs: value.inputs && { ...value.inputs },
+      ...(value.inputBindings && { inputBindings: { ...value.inputBindings }, linkedInputs: Object.keys(value.inputBindings) }),
+      ...(value.outputs && { outputs: { ...value.outputs } }) });
   };
   for (const graph of graphs) if (graph.script?.version === 2 || graph.componentDefinition?.version === 2) {
     const references = collectReferences(graph, graphShape).filter(reference => reference.role === 'use' && reference.kind === 'graph' && ['script', 'componentDefinition'].includes(String(reference.path[0])));
@@ -61,8 +70,22 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
   }));
   for (const scene of project.scenes) {
     const usage: BlueprintUsage = { key: 'scene:' + scene.id, label: '场景 / ' + scene.name, location: { kind: 'scene', sceneId: scene.id } };
+    for (const object of scene.objects ?? []) {
+      for (const key of ['enterBlueprintId', 'leaveBlueprintId'] as const) add(object.overrides[key], {
+        key: usage.key + ':trigger:' + object.id + ':' + key,
+        label: usage.label + ' / ' + object.name + (key === 'enterBlueprintId' ? ' / 进入触发区' : ' / 离开触发区'),
+        location: { kind: 'sceneTrigger', sceneId: scene.id, objectId: object.id },
+      });
+    }
     add(scene.blueprintId, { ...usage, inputs: scene.parameters && { ...scene.parameters } });
     scene.entryActions?.forEach((value, index) => action(value, { ...usage, key: usage.key + ':entry:' + index, label: usage.label + ' / 进入演出 ' + (index + 1) }));
+  }
+  for (const prefab of project.scenePrefabs ?? []) {
+    for (const key of ['enterBlueprintId', 'leaveBlueprintId'] as const) add(prefab.traits[key], {
+      key: 'scenePrefab:' + prefab.id + ':' + key,
+      label: '场景预制体 / ' + prefab.name + (key === 'enterBlueprintId' ? ' / 进入触发区' : ' / 离开触发区'),
+      location: { kind: 'sceneTrigger', prefabId: prefab.id },
+    });
   }
   for (const character of project.characters) {
     const usage: BlueprintUsage = { key: 'character:' + character.id, label: '角色 / ' + character.name, location: { kind: 'character', characterId: character.id } };
@@ -150,6 +173,15 @@ export function blueprintUsages(project: Project, graphId: string, options: { in
     for (const step of steps ?? []) if (step.kind === 'blueprint') add(step.graphId, {
       key: 'flow:' + phase + ':' + step.id, label: gameFlowPhaseNames[phase] + ' / ' + (step.name || target?.name || step.id),
       location: { kind: 'gameFlow', phase, stepId: step.id }, inputs: step.inputs && { ...step.inputs },
+      ...(step.inputBindings && { inputBindings: { ...step.inputBindings }, linkedInputs: Object.keys(step.inputBindings) }),
+      ...(step.outputs && { outputs: { ...step.outputs } }),
+    });
+  }
+  if (options.includeMounts !== false && project.storyObjects?.some(object => object.components.some(mount => mount.graphId === graphId))) {
+    const labels = new Map(storyObjectOptions(project).map(option => [storyObjectKey(option.target), option.label]));
+    for (const object of project.storyObjects) for (const mount of object.components) if (mount.graphId === graphId) usages.push({
+      key: `storyObject:${object.id}:${mount.id}`, label: `在场组件 / ${labels.get(storyObjectKey(object.target))} / ${mount.name || target?.name || '组件定义'}`,
+      location: { kind: 'storyObject', objectId: object.id, componentId: mount.id },
     });
   }
   if (options.includeMounts !== false) for (const object of project.gameRuntime?.objects ?? []) for (const mount of object.components) if (mount.behavior?.graphId === graphId) usages.push({

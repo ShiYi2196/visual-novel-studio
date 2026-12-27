@@ -84,7 +84,7 @@ export function readDialogueRevision(text: string, silentIds = new Set<string>()
     }
     if (!value || /^\/\//.test(value)) continue;
     if (/^#|^[-—…\.·]{3,}$/.test(value)) { if (pending && silentIds.has(pending)) pending = undefined; continue; }
-    if (/^[@／/](?:节点标记|开始|返回|选择|返回标题界面|章节标题|跳转|调用|剧本跳转|剧本调用|剧本调用返回|设置|变量|实例|复用节点|节点实例|互动实例|小游戏实例|玩法预设|场景交互)(?:\s*[:：]|\s*$)/.test(value) && pending && silentIds.has(pending)) pending = undefined;
+    if (/^[@／/](?:节点标记|开始|返回|选择|自由探索|返回标题界面|章节标题|跳转|调用|剧本跳转|剧本调用|剧本调用返回|设置|变量|实例|复用节点|节点实例|互动实例|小游戏实例|玩法预设|场景交互)(?:\s*[:：]|\s*$)/.test(value) && pending && silentIds.has(pending)) pending = undefined;
     if (/^[@／/]/.test(value)) { ignoredCommands++; continue; }
     const dialogue = raw.match(/^([^:：]{1,80})\s*[:：]\s?(.*)$/);
     const words = dialogue ? dialogue[2] : raw;

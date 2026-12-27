@@ -1,9 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createBlueprintStateFixture } from '../scripts/lib/blueprint-state-fixture';
-import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode, type VariableValue } from '../src/core/model';
-import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { createProject, projectSchema, type BlueprintGraph } from '../src/core/model';
+import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { blueprintStateScope, blueprintStateVariable, blueprintVariableUsages, changeBlueprintVariable, createBlueprintVariable, removeBlueprintVariable, validBlueprintStateValue } from '../src/core/blueprint-state';
 import { previewActionContext, expandPreviewActions } from '../src/core/preview-actions';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
@@ -11,8 +12,6 @@ import { uiPages, uiPageOpenProblem } from '../src/core/ui-pages';
 import { uiPageComponents } from '../src/core/ui-logic';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { inspectBlueprintEncapsulation } from '../src/core/blueprint-encapsulation';
-import { blueprintResourceEditedProject } from '../src/core/blueprint-resource-edit';
-import { compileProject } from '../src/runtime/compiler';
 import { removeCustomUiPage, uiPageUsages } from '../src/core/game-flow';
 import { interleaveTimeline, timelineInterleaveDiagnostics } from '../src/core/timeline-interleave';
 import { addProjectGraphs } from '../src/core/project-resources';
@@ -168,17 +167,6 @@ test('one page catalog includes native and authored pages, while invalid host mo
   f.project.ui.disabledPages = ['preferences']; assert.match(uiPageOpenProblem(f.project, 'ui:preferences', true)!, /停用/);
 });
 
-test('compiler emits state frames and a native adapter without adding a minigame definition', () => {
-  const f = fixture(), before = JSON.stringify(f.project), result = compileProject(f.project);
-  assert.deepEqual(result.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const story = result.files['game/story.rpy'];
-  assert.ok(story.includes('vn_bp_state_set(')); assert.ok(story.includes('vn_ui_state_set(')); assert.match(story, /vn_bp_managed_menu_preferences/);
-  assert.ok(story.includes('locals={}')); assert.ok(story.includes('vn_ui_state_prune()'));
-  assert.ok(result.files['game/screens.rpy'].includes('for _vn_page_id in vn_ui_visible_page_order()'));
-  assert.equal(f.project.minigames.length, 0); assert.equal(JSON.stringify(f.project), before);
-});
-
-
 test('deleting a page removes only its state definition and retains external references for repair', () => {
   const f = fixture(), before = structuredClone(f.project), usages = uiPageUsages(f.project, f.root.id);
   assert.ok(usages.some(usage => usage.graphId === f.readPage.id && usage.label.startsWith('页面变量')));
@@ -221,7 +209,6 @@ test('delayed timeline inlining rejects a child call-local reader instead of reh
   assert.equal(interleaveTimeline(project, caller), undefined); assert.deepEqual(project, before);
   caller.nodes.find(node => node.type === 'callFunction')!.properties.wait = true;
   assert.deepEqual(timelineInterleaveDiagnostics(project), []);
-  assert.ok(compileProject(project).files['game/story.rpy'].includes('vn_bp_state_get(' + JSON.stringify(graph.id)));
 });
 
 test('inlined page-state readers preserve their declared page even when the caller owns another page', () => {
@@ -233,7 +220,6 @@ test('inlined page-state readers preserve their declared page even when the call
   const before = structuredClone(project), result = interleaveTimeline(project, caller)!;
   assert.ok(result); assert.equal(result.nodes.find(node => node.type === 'getVariable')!.properties.pageId, 'ui:preferences'); assert.deepEqual(project, before);
 });
-
 
 test('wired page state targets diagnose missing and incompatible definitions without rewriting references', () => {
   const f = fixture(), graph = f.readPage;
@@ -253,15 +239,11 @@ test('wired page state targets diagnose missing and incompatible definitions wit
 
 test('dynamic page state keeps caller-dependent targets unknown but enforces its declared type at runtime', () => {
   const f = fixture(), graph = f.readPage, read = graph.nodes.find(node => node.type === 'getVariable')!;
-  const compiled = compileProject(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
   // The page parameter default is not a proof of which target an invocation uses.
   f.project.ui.pageVariables!['ui:preferences'] = [{ id: f.counterId, name: '异类型状态', type: 'boolean', initial: false }];
   assert.deepEqual(validateBlueprints(f.project).filter(issue => issue.nodeId === read.id), []);
-  assert.ok(/vn_ui_state_get\([^\n]*"page_counter", "number"\)/.test(compiled.files['game/story.rpy']));
-  assert.ok(/vn_ui_state_set\([^\n]*"page_counter", [^\n]*, "number"\)/.test(compiled.files['game/story.rpy']));
 });
-
 
 test('preview refuses a boolean from a dynamic number-state target instead of converting it', () => {
   const f = fixture(), context = previewActionContext(f.project), before = structuredClone(context.variables);

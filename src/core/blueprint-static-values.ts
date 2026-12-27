@@ -1,5 +1,6 @@
 import { evaluateBlueprintChoice, blueprintChoiceDefinition, blueprintChoicePinId, validBlueprintChoiceValue } from './blueprint-choice';
-import { evaluateBlueprintNumeric, isBlueprintNumericType } from './blueprint-numeric';
+import { evaluateBlueprintNumeric } from './blueprint-numeric';
+import { numericNodeDefinition } from './blueprints/numeric-registry';
 import { blueprintInputValue } from './blueprint';
 import type { BlueprintGraph, BlueprintNode, Project, BlueprintValue, UiTransform } from './model';
 import { equalBlueprintValues, isUiTransform } from './ui-transform-value';
@@ -20,12 +21,12 @@ export interface StaticValueContext {
   graph: BlueprintGraph;
   inputs: ReadonlyMap<string, Value>;
   results: ReadonlyMap<string, Value>;
+  locals?: ReadonlyMap<string, Value>;
   /** Called only for a value expression that the player actually evaluates. */
   onRead(node: BlueprintNode): void;
   uiValue(node: BlueprintNode, componentId: Value, designDefault: boolean): Value;
 }
 
-/** No eval, project mutation, or use of a variable's initial value as its live value. */
 export function blueprintStaticInput(context: StaticValueContext, node: BlueprintNode, pinId: string, visited = new Set<string>()): Value {
   const { graph } = context;
   const incoming = graph.links.find(link => link.toNodeId === node.id && link.toPinId === pinId);
@@ -42,8 +43,10 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
   const next = new Set(visited).add(key);
   const read = (pin: string) => blueprintStaticInput(context, source, pin, next);
   context.onRead(source);
-  if (isBlueprintNumericType(source.type)) {
-    const result = evaluateBlueprintNumeric(source.type, read, source.properties.mode ?? 'nearest');
+  const numericDefinition = numericNodeDefinition(source.type);
+  if (numericDefinition) {
+    if (!numericDefinition.pure) return unknown;
+    const result = evaluateBlueprintNumeric(numericDefinition.storedType, read, source.properties.mode ?? numericDefinition.propertyDefaults.mode);
     return result.ok ? result.value : unknown;
   }
   switch (source.type) {
@@ -66,7 +69,9 @@ export function blueprintStaticOutput(context: StaticValueContext, source: Bluep
     }
     case 'getInput': return inputs.has(String(source.properties.inputId)) ? inputs.get(String(source.properties.inputId))! : unknown;
     case 'getPageInput': case 'getPageOutput': read('pageId'); return unknown;
-    case 'getGameData': case 'getVariable': case 'getMinigameValue': case 'getComponentState': case 'getComponentVariable': case 'getComponentEventValue': case 'eventComponentMessage': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
+    case 'getVariable': return source.properties.scope === 'call' && pinId === 'value'
+      ? context.locals?.get(String(source.properties.variableId)) ?? unknown : unknown;
+    case 'getGameData': case 'getMinigameValue': case 'getComponentState': case 'getComponentVariable': case 'getComponentEventValue': case 'eventComponentMessage': case 'eventPage': case 'eventValueChanged': case 'eventTextCommitted': case 'eventImage': case 'eventVideo': case 'eventSpine': return unknown;
     case 'focusUiComponent': case 'startTask': case 'debounce': case 'cancelTask': case 'waitTask': case 'callFunction': case 'callMacro': case 'showUiPage': case 'confirmMessage': case 'openDataDialog': case 'runClickPlan': case 'forLoop':
       // Reading an output does not execute the source node or its module.
       return results.has(key) ? results.get(key)! : unknown;

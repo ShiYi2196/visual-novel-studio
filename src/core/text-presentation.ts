@@ -1,7 +1,6 @@
-import { uiTextOutlines } from './ui-text-effects';
-import { lineMarks, renpyMarkedText, textCharacterMarks, type TextMarks } from './text-spans';
+import { textCharacterMarks, type TextCharacterMark, type TextMarks } from './text-spans';
 import { type Project, type StoryLine, type TextAnimation, type TextMotion, type TextPresentation, type TextPresentationStyle, type TextPreset } from './model';
-import { animationFrame, animationSpec, applyEasing, entranceAnimations, exitAnimations, fullAnimation, orderPosition, type FullTextAnimation } from './text-animation';
+import { animationFrame, applyEasing, entranceAnimations, exitAnimations, fullAnimation, orderPosition, type FullTextAnimation } from './text-animation';
 
 export const textEntranceNames = { none: '普通（逐字出现）', fade: '逐字淡入', zoom: '逐字放大', slam: '逐字砸入', flip: '逐字翻转', drop: '逐字落下', rise: '逐字升起' } as const;
 export const textExitNames = { none: '无退场', fade: '逐字淡出', zoom: '逐字缩小', slam: '逐字放大消失', flip: '逐字翻转', drop: '逐字落下', rise: '逐字飘起' } as const;
@@ -15,9 +14,15 @@ export const defaultEntranceTime: Record<Exclude<TextPresentationStyle['entrance
 /** Shake and wave use pixels at game resolution; pulse uses percent of opacity. */
 export const defaultLoopStrength: Record<Exclude<TextPresentationStyle['loop'], undefined>, number> = { none: 0, shake: 3, wave: 5, pulse: 40 };
 export const defaultLoopSpeed: Record<Exclude<TextPresentationStyle['loop'], undefined>, number> = { none: 1, shake: 1, wave: 2, pulse: 1 };
+export function textLoopSettings(style?: Pick<TextPresentationStyle, 'loop' | 'loopStrength' | 'loopSpeed'>) {
+  if (!style?.loop || style.loop === 'none') return;
+  return { kind: style.loop, strength: style.loopStrength ?? defaultLoopStrength[style.loop], speed: style.loopSpeed ?? defaultLoopSpeed[style.loop] };
+}
 export const defaultScreenPlacement = { x: .5, y: .5, width: .8 };
+export function screenTextPlacement(style: Pick<TextPresentationStyle, 'x' | 'y' | 'width'>) {
+  return { x: style.x ?? defaultScreenPlacement.x, y: style.y ?? defaultScreenPlacement.y, width: style.width ?? defaultScreenPlacement.width };
+}
 export const defaultTypeSoundEvery = 2;
-/** Ren'Py's wave shader lays one wave across this many characters. */
 export const waveLength = 20;
 export const defaultExitTotal = .4;
 export const defaultExitTime = .25;
@@ -116,20 +121,11 @@ export function effectiveTextStyle(project: Project, line: Pick<StoryLine, 'spea
 
 export const hasTextStyle = (style?: TextPresentationStyle) => !!style && styleKeys.some(key => style[key] !== undefined && !(key === 'textEffects' && !Object.values(style.textEffects ?? {}).some(value => value !== undefined)));
 
-/** Ren'Py lays out every glyph except line breaks. */
 export function visibleCharacterCount(text: string) { return Array.from(text).filter(character => character !== '\n').length; }
 
 /** Pauses fit inside the target unless they already consume it. In that case
  * the original target remains available for the words, after those pauses. */
 function textDurationBudget(duration: number, waits: number) { return waits >= duration ? duration : duration - waits; }
-
-/** Keep the established half-budget entrance cap, including when pauses
- * require the whole line to extend beyond its requested duration. */
-function entranceTimeCap(style: TextPresentationStyle | undefined, text: string, marks: TextMarks) {
-  if (style?.speed !== 'duration' || !style.duration) return Infinity;
-  const { characters, trailing } = textCharacterMarks(text, marks);
-  return textDurationBudget(style.duration, characters.reduce((sum, character) => sum + character.pause, trailing)) / 2;
-}
 
 export interface TextRevealPlan {
   /** Characters per second before part-line speed changes; zero shows the whole line at once. */
@@ -154,9 +150,15 @@ export interface TextRevealPlan {
   extended: boolean;
 }
 
-/** Ren'Py gives each glyph 1 / cps seconds, a part-line speed multiplies that cps, and a
- * pause is a blank glyph lasting its seconds. "按时长" solves the base cps so the whole
- * line, pauses and the latest actual entrance included, ends on time. */
+export function textRevealPositions(characters: TextCharacterMark[]) {
+  let pause = 0, weight = 0;
+  return characters.map(character => {
+    pause += character.pause;
+    weight += 1 / (character.style?.speed ?? 1);
+    return { pause, weight };
+  });
+}
+
 export function textRevealPlan(style: TextPresentationStyle | undefined, text: string, playerCps: number, marks: TextMarks = {}): TextRevealPlan {
   const count = visibleCharacterCount(text);
   const lineEntrance = style?.entrance && style.entrance !== 'none' ? style.entrance : undefined;
@@ -164,11 +166,8 @@ export function textRevealPlan(style: TextPresentationStyle | undefined, text: s
   const speed = style?.speed === 'duration' && !style.duration || style?.speed === 'cps' && !style.cps ? 'player' : style?.speed ?? 'player';
   if (speed === 'instant' || speed === 'player' && !(playerCps > 0)) return { cps: 0, followsPlayer: speed === 'player', count, entranceTime: 0, seconds: 0, times: new Array(count).fill(0), starts: new Array(count).fill(0), animations: new Array(count).fill(undefined), entranceTimes: new Array(count).fill(0), pauseSeconds: 0, extended: false };
   const { characters, trailing } = textCharacterMarks(text, marks);
-  const weight = characters.reduce((sum, character) => sum + 1 / (character.style?.speed ?? 1), 0);
   const waits = characters.reduce((sum, character) => sum + character.pause, trailing);
   if (!count) {
-    // Empty paragraphs have no words to allocate a duration to, but an explicit
-    // pause still waits. A positive base cps keeps that native pause active.
     const cps = waits > 0 ? speed === 'cps' ? style!.cps! : speed === 'player' ? playerCps : 1 : 0;
     return { cps, followsPlayer: speed === 'player', count, entranceTime: 0, seconds: waits, times: [], starts: [], animations: [], entranceTimes: [], pauseSeconds: waits, extended: speed === 'duration' && waits > style!.duration! };
   }
@@ -186,11 +185,8 @@ export function textRevealPlan(style: TextPresentationStyle | undefined, text: s
   // Each raw glyph time is pause + weight / cps. Every order is piecewise
   // linear in 1/cps, so constrain that unit once per character; no iterative
   // search is needed while the author types or scrubs the preview.
-  let pause = 0, weighted = 0;
-  const positions = characters.map(character => {
-    pause += character.pause; weighted += 1 / (character.style?.speed ?? 1);
-    return { pause, weight: weighted };
-  });
+  const positions = textRevealPositions(characters);
+  const weight = positions.at(-1)!.weight;
   const revealWaits = waits - trailing;
   let cps: number;
   if (budget !== undefined) {
@@ -231,39 +227,6 @@ export function textRevealPlan(style: TextPresentationStyle | undefined, text: s
   return { cps, followsPlayer: speed === 'player', count, entranceTime, seconds, times, starts, animations, entranceTimes, pauseSeconds: waits, extended: budget !== undefined && waits >= style!.duration! };
 }
 
-/** Compiled settings read by the game's dialogue text. Undefined leaves the line unchanged. */
-export function textRuntimeLook(project: Project, style: TextPresentationStyle, text: string, marks: TextMarks = {}): Record<string, unknown> | undefined {
-  const partEntrance = marks.spans?.some(span => span.style.entrance && span.style.entrance !== 'none');
-  if (!hasTextStyle(style) && !partEntrance) return undefined;
-  const look: Record<string, unknown> = {};
-  const font = project.assets.find(asset => asset.id === style.fontAssetId && asset.kind === 'font');
-  if (font) look.font = font.path.replaceAll('\\', '/');
-  if (style.sizeScale !== undefined) look.scale = style.sizeScale;
-  if (style.color) look.color = style.color;
-  if (style.bold !== undefined) look.bold = style.bold;
-  if (style.italic !== undefined) look.italic = style.italic;
-  const align = style.align ?? (style.placement === 'screen' ? 'center' : undefined);
-  if (align) look.align = { left: 0, center: .5, right: 1 }[align];
-  if (style.textEffects && Object.values(style.textEffects).some(value => value !== undefined)) look.outlines = uiTextOutlines({ style: style.textEffects });
-  const plan = textRevealPlan(style, text, 0, marks);
-  if (style.speed && style.speed !== 'player' && !plan.followsPlayer) look.cps = plan.cps;
-  if (style.entrance && style.entrance !== 'none') look.anim = animationSpec(fullAnimation(entranceAnimations, style.entrance, style.entranceAnimation), plan.followsPlayer ? style.entranceTime ?? defaultEntranceTime[style.entrance] : plan.entranceTime);
-  if (look.anim || partEntrance) look.reveal = revealWeights(text, marks);
-  const leaving = textExitPlan(style, text);
-  if (leaving) look.exit = { anim: animationSpec(leaving.animation, leaving.time), total: leaving.total, count: leaving.count };
-  if (style.loop && style.loop !== 'none') { look.loop = style.loop; look.loopStrength = style.loopStrength ?? defaultLoopStrength[style.loop]; look.loopSpeed = style.loopSpeed ?? defaultLoopSpeed[style.loop]; }
-  const sound = project.assets.find(asset => asset.id === style.typeSoundId && asset.kind === 'audio');
-  if (sound && style.typeSoundVolume !== 0 && style.speed !== 'instant') look.typeSound = { path: sound.path.replaceAll('\\', '/'), volume: style.typeSoundVolume ?? 1, marks: typeSoundMarks(text, marks, style.typeSoundEvery ?? defaultTypeSoundEvery) };
-  if (style.placement === 'screen') look.place = { x: style.x ?? defaultScreenPlacement.x, y: style.y ?? defaultScreenPlacement.y, width: style.width ?? defaultScreenPlacement.width };
-  return look;
-}
-
-/** The last character's start as [seconds of pauses, seconds per unit of cps]; the game divides by its actual cps. */
-function revealWeights(text: string, marks: TextMarks) {
-  const { characters } = textCharacterMarks(text, marks);
-  return [+characters.reduce((sum, character) => sum + character.pause, 0).toFixed(4), +characters.reduce((sum, character) => sum + 1 / (character.style?.speed ?? 1), 0).toFixed(4)];
-}
-
 export interface TextExitPlan { animation: FullTextAnimation; time: number; total: number; spread: number; count: number; glyphIndexes: number[] }
 
 /** How a line's or clip's words leave: every character takes `time`, their starts spread over the rest of `total`. */
@@ -287,25 +250,33 @@ export function typeSoundIndexes(text: string, every: number) {
   return indexes;
 }
 
-/** When each sound plays, as [seconds of pauses, seconds per unit of cps]; the game divides by its actual cps. */
-function typeSoundMarks(text: string, marks: TextMarks, every: number) {
-  const { characters } = textCharacterMarks(text, marks), wanted = new Set(typeSoundIndexes(text, every));
-  let waited = 0, weight = 0;
-  return characters.flatMap((character, index) => {
-    waited += character.pause; weight += 1 / (character.style?.speed ?? 1);
-    return wanted.has(index) ? [[+waited.toFixed(4), +weight.toFixed(4)]] : [];
+export function textTypeSoundCues(style: TextPresentationStyle, text: string) {
+  if (!style.typeSoundId || style.typeSoundVolume === 0) return;
+  const indexes = typeSoundIndexes(text, style.typeSoundEvery ?? defaultTypeSoundEvery);
+  if (indexes.length) return { assetId: style.typeSoundId, volume: style.typeSoundVolume ?? 1, indexes };
+}
+
+export function textRuntimeLook(project: Project, style: TextPresentationStyle, text: string, marks: TextMarks = {}) {
+  if (!hasTextStyle(style)) return;
+  const place = style.placement === 'screen' ? screenTextPlacement(style) : undefined;
+  const cues = style.speed === 'instant' ? undefined : textTypeSoundCues(style, text);
+  const sound = cues && project.assets.find(asset => asset.id === cues.assetId && asset.kind === 'audio');
+  if (!cues || !sound) return { place, typeSound: undefined };
+  const positions = textRevealPositions(textCharacterMarks(text, marks).characters);
+  const beats = cues.indexes.map(index => {
+    const { pause, weight } = positions[index];
+    return [pause, weight];
   });
+  return { place, typeSound: { path: sound.path.replaceAll('\\', '/'), volume: cues.volume, marks: beats } };
 }
 
 /** Seconds into the reveal when the preview plays its typing sound. */
 export function typeSoundTimes(style: TextPresentationStyle, text: string, plan: TextRevealPlan) {
-  if (!style.typeSoundId || style.typeSoundVolume === 0 || !plan.cps) return [];
-  return typeSoundIndexes(text, style.typeSoundEvery ?? defaultTypeSoundEvery).map(index => plan.times[index]);
+  return plan.cps ? textTypeSoundCues(style, text)?.indexes.map(index => plan.times[index]) ?? [] : [];
 }
 
 export interface TextCharacterFrame { opacity: number; transform?: string }
 
-/** One character's entrance at `elapsed` seconds into the reveal, matching the game's text shaders. */
 export function textCharacterFrame(style: TextPresentationStyle | undefined, plan: TextRevealPlan, index: number, elapsed: number | undefined, scale: number): TextCharacterFrame {
   if (elapsed === undefined || !plan.cps) return { opacity: 1 };
   const time = plan.times[index] ?? (index + 1) / plan.cps, animation = plan.animations[index], seconds = plan.entranceTimes[index] ?? 0;
@@ -317,9 +288,13 @@ export function textCharacterFrame(style: TextPresentationStyle | undefined, pla
   return animationFrame(animation, applyEasing(animation.easing, done), scale);
 }
 
+export function textExitStart(leaving: TextExitPlan, index: number) {
+  return orderPosition(leaving.animation.order, (index + 1) / leaving.count, leaving.glyphIndexes[index] ?? index) * leaving.spread;
+}
+
 /** One character `elapsed` seconds into the exit: it holds until its start, then moves to the exit state and disappears. */
 export function textExitFrame(leaving: TextExitPlan, index: number, elapsed: number, scale: number): TextCharacterFrame {
-  const start = orderPosition(leaving.animation.order, (index + 1) / leaving.count, leaving.glyphIndexes[index] ?? index) * leaving.spread;
+  const start = textExitStart(leaving, index);
   if (elapsed < start) return { opacity: 1 };
   const done = leaving.time > 0 ? (elapsed - start) / leaving.time : 1;
   if (done >= 1) return { opacity: 0 };
@@ -348,14 +323,4 @@ export function textPresentationProblems(project: Project, look?: TextPresentati
   if (style.fontAssetId && !project.assets.some(asset => asset.id === style.fontAssetId && asset.kind === 'font')) problems.push('文字演出字体已不存在，将使用默认字体。');
   if (style.typeSoundId && !project.assets.some(asset => asset.id === style.typeSoundId && asset.kind === 'audio')) problems.push('文字演出的打字音已不存在，这句不会发声。');
   return problems;
-}
-
-/** A line's words for the game: part-line effects become Ren'Py tags around escaped text. */
-export function compiledDialogueText(project: Project, line: Pick<StoryLine, 'speakerId' | 'textPresentation' | 'text' | 'textSpans' | 'textPauses'>) {
-  const marks = lineMarks(line);
-  const style = effectiveTextStyle(project, line);
-  // Instant lines show at once in the game, so their waits and speed changes are left out.
-  const instant = style.speed === 'instant';
-  const defaults = { strength: defaultLoopStrength, speed: defaultLoopSpeed, entrance: defaultEntranceTime, entranceCap: entranceTimeCap(style, line.text, marks), lineStyle: style };
-  return renpyMarkedText(project, line.text, instant ? { spans: marks.spans?.map(span => ({ ...span, style: { ...span.style, speed: undefined, entrance: undefined, entranceTime: undefined } })) } : marks, defaults);
 }

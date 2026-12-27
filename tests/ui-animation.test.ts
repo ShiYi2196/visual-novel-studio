@@ -1,11 +1,11 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, projectSchema, type BlueprintNode, type Project } from '../src/core/model';
+import { createProject, projectSchema, type BlueprintNode } from '../src/core/model';
 import { blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
 import { uiAnimationValue } from '../src/core/ui-animation';
 
 function fixture() {
@@ -76,7 +76,7 @@ test('invalid animated properties and values are rejected before state changes',
   for(const patch of [{property:'visible'},{property:'opacity',value:2},{duration:-1},{duration:Infinity},{easing:'unknown'},{value:'0.5'},{property:'value'}]){
     const f=fixture(),animation=f.animate();Object.assign(animation.properties,patch);f.chain(f.event('play'),animation,f.node('setUiProperty',{componentId:'target',property:'text',value:'不得执行'}));
     const result=f.preview([click(),advance(2)]);assert.equal(result.incomplete,true);assert.equal(result.components.find(c=>c.component.id==='target')!.component.text,'目标');
-    assert.ok(compileProject(f.p).diagnostics.some(d=>d.severity==='error'),JSON.stringify(patch));
+    assert.ok(validateProject(f.p).some(d=>d.severity==='error'),JSON.stringify(patch));
   }
   assert.equal(uiAnimationValue(0,1,.5,'linear'),.5);assert.ok(uiAnimationValue(0,1,.5,'easein')<.5);assert.ok(uiAnimationValue(0,1,.5,'easeout')>.5);
 });
@@ -87,5 +87,5 @@ test('animation data pins survive serialization and static stage preview stops a
   const animation=loaded.blueprints[0].nodes.find(n=>n.type==='animateUiProperty')!;assert.equal(animation.pins.find(p=>p.id==='value')!.dataType,'number');
   const context=previewActionContext(loaded);let written=false;context.ui={get:()=>.1,set:()=>{written=true;return true;},reset:()=>true};
   expandPreviewActions(loaded,[{kind:'blueprint',blueprintId:f.graph.id}],context);assert.equal(context.incomplete,true);assert.equal(written,false);
-  assert.deepEqual(compileProject(loaded).diagnostics.filter(d=>d.severity==='error'),[]);
+  assert.deepEqual(validateProject(loaded).filter(d=>d.severity==='error'),[]);
 });

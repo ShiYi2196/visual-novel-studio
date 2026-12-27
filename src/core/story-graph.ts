@@ -37,6 +37,7 @@ export interface StoryGraphWire {
 
 export function storyPortLabel(node: StoryNode, port: string): string {
   if (node.kind === 'choice') return node.choices.find(choice => choice.id === port)?.text || '未命名选项';
+  if (node.kind === 'exploration') return node.exits.find(exit => exit.id === port)?.name || '探索出口';
   if (node.kind === 'interaction') {
     const hotspot = node.hotspots.find(item => item.id === port); if (hotspot) return hotspot.name || '互动区域';
   }

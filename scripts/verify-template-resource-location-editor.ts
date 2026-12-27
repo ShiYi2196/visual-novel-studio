@@ -52,7 +52,7 @@ await runDesktopAcceptance({ artifactFolder: 'template-resource-location-2026-12
         await expect(position().locator('code')).toHaveText([expected]);
         await expect(position()).toContainText('由旧工程已保存内容展开');
         await expect(position()).not.toContainText('未保存副本');
-        assert.equal(JSON.parse(await fs.readFile(expected, 'utf8')).custom.components[0].text, '磁盘中的确认文字');
+        assert.equal(JSON.parse(await fs.readFile(expected, 'utf8')).custom.components.find((item: { id: string }) => item.id === 'confirm_label').text, '磁盘中的确认文字');
         assert.deepEqual(await fs.readFile(file), raw);
         await context.capture('01-template-page-location');
       });

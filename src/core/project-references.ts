@@ -9,7 +9,7 @@
  * shape fails the suite.
  */
 import { by, collectReferences, define, json, lazy, list, maybe, none, object, ownedIdentity, pageAddress, record, rewriteReferences, storyTargetAddress, use, visitReferences, visitShape, withReferenceContext, writes, type CollectedReference, type ReferenceContext, type ReferenceOwner, type ReferencePath, type ReferenceShape } from './reference-shapes';
-import { blueprintNodeShape, pageInputValueShape, pinShape } from './blueprint-node-references';
+import { blueprintNodeShape, graphInputValueShape, pageInputValueShape, pinShape } from './blueprint-node-references';
 import { themeSettingShape } from './extension-theme';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
 import { projectAssetRootId } from './asset-library';
@@ -24,8 +24,9 @@ export { uiClickPlanShape, uiClickPlanBaselineShape, uiValueStackShape } from '.
 
 export const referenceKindNames = {
   project: '作品', asset: '素材', character: '角色', expression: '表情', characterFeature: '角色功能', displayPreset: '站位预设', framingPreset: '立绘构图', actorMotion: '角色动画',
-  variable: '参数', parameterSet: '参数集', effect: '演出效果', textPreset: '文字预设', minigame: '小游戏', gamePreset: '玩法预设', editorPage: '编辑页', gameRuntime: '游戏运行时常驻对象', gameObject: '常驻对象', folder: '资源文件夹',
+  variable: '参数', parameterSet: '参数集', effect: '演出效果', textPreset: '文字预设', minigame: '小游戏', gamePreset: '玩法预设', editorPage: '编辑页', gameRuntime: '游戏运行时常驻对象', gameObject: '常驻对象', storyObject: '在场对象', folder: '资源文件夹',
   chapter: '章节', scene: '小章节', node: '剧情节点', line: '台词', port: '剧情出口', storyGroup: '剧情组', flowGroup: '剧情图分组',
+  sceneObject: '场景对象', scenePrefab: '场景预制体',
   graph: '蓝图', graphNode: '蓝图节点', graphLink: '蓝图连线', graphInput: '蓝图输入', graphOutput: '蓝图输出', graphVariable: '蓝图变量', timelineTrack: '时间轴轨道',
   component: '界面控件', uiScheme: '界面方案', uiPrefab: '预制体', uiPrefabInstance: '预制体实例', uiScriptBehavior: '组件挂载实例', customPage: '自定义页面', builtinPage: '系统页面', pageInput: '页面输入', pageOutput: '页面输出', pageVariable: '页面变量',
   flowStyle: '节点外观预设', uiAnimation: '界面动画', uiAnimationPreset: '界面动画预设', builtinUiAnimationPreset: '官方界面动画预设', uiAnimationTrack: '动画轨道', uiAnimationKey: '动画关键帧', galleryGroup: '图鉴分组',
@@ -45,13 +46,14 @@ export type ReferenceScope = 'project' | 'owner' | 'contract' | 'engine';
 export const referenceScopes: Record<ReferenceKind, ReferenceScope> = {
   project: 'project', asset: 'project', character: 'project', variable: 'project', parameterSet: 'project', effect: 'project', textPreset: 'project',
   minigame: 'project', gamePreset: 'project', editorPage: 'project', folder: 'project', chapter: 'project', scene: 'project', node: 'project', storyGroup: 'project', graph: 'project',
+  sceneObject: 'project', scenePrefab: 'project',
   component: 'project', uiScheme: 'project', uiPrefab: 'project', uiPrefabInstance: 'project', customPage: 'project', flowStyle: 'project', uiAnimation: 'project', uiAnimationPreset: 'project',
   expression: 'owner', characterFeature: 'owner', displayPreset: 'owner', framingPreset: 'owner', actorMotion: 'owner', line: 'owner', port: 'owner', flowGroup: 'owner', graphNode: 'owner', graphLink: 'owner',
   graphVariable: 'owner', timelineTrack: 'owner', pageVariable: 'owner', uiAnimationTrack: 'owner', uiAnimationKey: 'owner', galleryGroup: 'owner', uiScriptBehavior: 'owner',
   gameFlowStep: 'owner', visualInstance: 'owner', visualParameter: 'owner', audioInstance: 'owner',
   linePerformance: 'owner', lineTrack: 'owner', lineCue: 'owner',
   graphInput: 'contract', graphOutput: 'contract', pageInput: 'contract', pageOutput: 'contract',
-  builtinPage: 'engine', builtinUiAnimationPreset: 'engine', gameRuntime: 'engine', gameObject: 'project',
+  builtinPage: 'engine', builtinUiAnimationPreset: 'engine', gameRuntime: 'engine', gameObject: 'project', storyObject: 'project',
   uiClickPlan: 'project', uiClickStep: 'owner', uiClickPlanInput: 'contract', uiClickPlanOutput: 'contract', uiDialogAction: 'contract', componentEvent: 'contract',
 };
 
@@ -64,14 +66,15 @@ const asset = use('asset'), variable = use('variable'), graph = use('graph'), ch
 const storyNode = use('node'), scene = use('scene');
 const componentLiteral = none('组件契约中的文字或有限值，不是工程标识');
 const graphInput = ownedIdentity('graphInput', graphOwners);
-const inTargetGraph = (shape: ReferenceShape, key: 'graphId' | 'blueprintId') => withReferenceContext(shape, (value, _path, context) => {
+const inTargetGraph = (shape: ReferenceShape, key: 'graphId' | 'blueprintId' | 'afterBlueprintId') => withReferenceContext(shape, (value, _path, context) => {
   const id = value && typeof value === 'object' && (value as Record<string, unknown>)[key];
   return { ...context, interactionScope: { ...context.interactionScope, graphId: typeof id === 'string' ? id : undefined } };
 });
 const graphPassedValue: ReferenceShape = { t: 'custom', shape: passedValue, manual: true, visit(value, path, walk, replace) {
   const graphId = walk.context.interactionScope?.graphId;
   const type = graphId && walk.context.graphInputType?.(graphId, String(path.at(-1)));
-  visitShape(type === 'story' ? storyTargetAddress : passedValue, value, path, walk, replace);
+  const reference = type === undefined ? passedValue : graphInputValueShape(type) ?? none('蓝图调用中的普通参数值');
+  visitShape(reference, value, path, walk, replace);
 } };
 const pagePassedValue: ReferenceShape = { t: 'custom', shape: passedValue, manual: true, visit(value, path, walk, replace) {
   const pageId = walk.context.interactionScope?.pages?.[0];
@@ -203,27 +206,30 @@ export const componentShape = object({
 });
 
 const actorMotionCall = object({ id: use('actorMotion') });
+const eventActionShape = (fields: Record<string, ReferenceShape>) => inTargetGraph(object({
+  ...fields, afterBlueprintId: graph, afterBlueprintInputs: record(graphInput, graphPassedValue),
+}), 'afterBlueprintId');
 export const actionShape: ReferenceShape = lazy(() => by('kind', {
   storyCue: object({ command: by('operation', { route: object({ targetId: storyNode }), set: withParameterValue(object({ variableId: writes('variable') })) }) }),
   linePerformance: object({ id: define('linePerformance'), tracks: list(object({ id: define('lineTrack'), characterId: character, instanceId: none('角色实例位，在角色内保持不变') })), cues: list(object({ id: define('lineCue'), trackId: use('lineTrack'), action: actionShape })) }),
-  playActorMotion: object({ characterId: character, instanceId: none('角色实例位，在角色内保持不变'), motion: by('source', { preset: actorMotionCall }) }),
-  visual: object({
+  playActorMotion: eventActionShape({ characterId: character, instanceId: none('角色实例位，在角色内保持不变'), motion: by('source', { preset: actorMotionCall }) }),
+  visual: eventActionShape({
     instanceId: define('visualInstance'), assetId: asset, characterId: character, expressionId: use('expression'), compositionId: graph,
     parameters: list(by('dataType', { asset: object({ defaultValue: asset }) }, object({ id: define('visualParameter'), targets: list(object({ instanceId: use('visualInstance') })) }))),
     parameterValues: record(use('visualParameter'), passedValue),
     variableModes: record(none('数值属性路径，不是工程标识')),
     children: list(actionShape), fontAssetId: asset, maskAssetId: asset, glyphParticles: object({ assetId: asset }),
   }),
-  hideVisual: object({ instanceId: use('visualInstance') }),
+  hideVisual: eventActionShape({ instanceId: use('visualInstance') }),
   background: object({ assetId: asset }),
   // Older lines may name an expression instead of storing its identity.
-  show: object({ characterId: character, expressionId: maybe('expression'), presetId: use('displayPreset'), framingId: maybe('framingPreset'), actorMotion: actorMotionCall, actorExitMotion: actorMotionCall }),
-  hide: object({ characterId: character, actorMotion: actorMotionCall }),
+  show: eventActionShape({ characterId: character, expressionId: maybe('expression'), presetId: use('displayPreset'), framingId: maybe('framingPreset'), actorMotion: actorMotionCall, actorExitMotion: actorMotionCall }),
+  hide: eventActionShape({ characterId: character, actorMotion: actorMotionCall }),
   music: object({ assetId: asset }), sound: object({ assetId: asset }), unlock: object({ assetId: asset }),
   audioClip: object({ instanceId: define('audioInstance'), assetId: asset }),
-  animate: object({ characterId: character }),
+  animate: eventActionShape({ characterId: character }),
   effect: object({ effectId: use('effect') }),
-  blueprint: inTargetGraph(object({ blueprintId: graph, inputs: record(graphInput, graphPassedValue) }), 'blueprintId'),
+  blueprint: inTargetGraph(object({ blueprintId: graph, inputs: record(graphInput, graphPassedValue), inputBindings: record(graphInput, variable), outputs: record(ownedIdentity('graphOutput', graphOwners), writes('variable')) }), 'blueprintId'),
   chapter: object({ backgroundId: asset, titleImageId: asset, soundId: asset }),
   characterFeature: object({ characterId: character, featureId: use('characterFeature') }),
 }));
@@ -340,17 +346,25 @@ function withGamePresetInputs(shape: ReferenceShape, key: 'inputs' | 'presetInpu
     }
   } };
 }
+const stageObjectTargetShape = by('kind', {
+  actor: object({ characterId: character, instanceId: none('角色实例位，在角色内保持不变') }),
+  visual: object({ instanceId: use('visualInstance') }),
+}, object({ kind: none('舞台对象类型') }));
+export const storyObjectsShape = list(object({ id: define('storyObject'),
+  target: by('kind', { scene: object({ sceneId: scene, entityId: use('sceneObject') }) }, stageObjectTargetShape), components: list(uiScriptBehaviorShape),
+}));
 const storyNodeShape = withGamePresetInputs(withParameterValue(object({
   id: define('node'), sceneId: scene, flowchart, headingParameters: none('目录自定义参数是普通值，不是资源引用'), transitions: record(use('port')), next: storyNode, lines: list(lineShape),
   storyOwnerId: storyNode,
   callScope: by('kind', { passage: object({ id: storyNode }), scene: object({ id: scene }), chapter: object({ id: use('chapter') }) }),
   textBlock: object({ endId: storyNode, branches: list(object({ entryId: storyNode, tailId: storyNode, conditionId: storyNode })) }),
   choices: list(object({ id: define('port'), target: storyNode, condition: conditionShape })),
+  exits: list(object({ id: define('port'), objectId: use('sceneObject'), target: storyNode })),
   // A "set" node changes the variable it names; a condition only reads one.
   condition: conditionShape, yes: storyNode, no: storyNode, variableId: writes('variable'), when: conditionShape, target: storyNode,
   sceneTransition: object({ fromSceneId: scene, toSceneId: scene }),
   backgroundId: asset, titleImageId: asset, soundId: asset,
-  hotspots: list(object({ id: define('port'), characterId: character, condition: conditionShape, target: storyNode })),
+  hotspots: list(object({ id: define('port'), objectTarget: stageObjectTargetShape, characterId: character, condition: conditionShape, target: storyNode })),
   timeout: storyNode, cancel: storyNode, minigameId: use('minigame'), success: storyNode, failure: storyNode,
   presetId: use('gamePreset'), presetInputs: record(use('pageInput')), presetOutputs: record(use('pageOutput'), writes('variable')),
 })), 'presetInputs');
@@ -369,7 +383,7 @@ const characterShape = object({
 });
 const gameFlowStep = by('kind', {
   page: inPageScope(object({ pageId: pageAddress, inputs: record(ownedIdentity('pageInput', pageOwners), pagePassedValue) }), stored => String(stored.pageId || '')),
-  blueprint: inTargetGraph(object({ graphId: graph, inputs: record(graphInput, graphPassedValue) }), 'graphId'),
+  blueprint: inTargetGraph(object({ graphId: graph, inputs: record(graphInput, graphPassedValue), inputBindings: record(graphInput, variable), outputs: record(ownedIdentity('graphOutput', graphOwners), writes('variable')) }), 'graphId'),
   video: object({ assetId: asset }),
 }, object({ id: define('gameFlowStep') }));
 const flowKey = maybe('gameFlowStep');
@@ -519,6 +533,12 @@ const extensionStateShape = object({
     pages: list(object({ schemeId: maybe('uiScheme'), slot: none('页面槽位') })), themes: list(none('基础主题项')) })),
 });
 
+const sceneTraitsShape = object({ assetId: asset, triggerVariableId: writes('variable'), enterBlueprintId: graph, leaveBlueprintId: graph });
+export const scenePrefabsShape = list(object({ id: define('scenePrefab'), traits: sceneTraitsShape }));
+export const sceneObjectsShape = list(object({
+  id: define('sceneObject'), parentId: use('sceneObject'), prefabId: use('scenePrefab'), overrides: sceneTraitsShape,
+}));
+
 export const projectShape = object({
   id: define('project'), entryId: storyNode,
   runtimeExtensions: list(object({ entries: list(object({ id: none('高级代码包的公开入口标识'),
@@ -533,11 +553,13 @@ export const projectShape = object({
   effects: list(object({ id: define('effect'), actions: list(actionShape) })),
   blueprints: list(graphShape), timelinePresets: list(graphShape), textPresets: list(textPresetShape),
   minigames: list(object({ id: define('minigame'), blueprintId: graph, uiPageId: use('customPage'),
-    stageObjects: list(object({ target: by('kind', { actor: object({ characterId: character }), visual: object({ instanceId: use('visualInstance') }) }), components: list(uiScriptBehaviorShape) })),
+    stageObjects: list(object({ target: stageObjectTargetShape, components: list(uiScriptBehaviorShape) })),
     script: object({ assetId: asset, entry: none('外接脚本里的入口名称'), args: record(none('外接脚本的参数名称')) }) })),
   gamePresets: list(gamePresetShape),
   editorPages: list(editorPageShape),
   gameRuntime: gameRuntimeShape,
+  storyObjects: storyObjectsShape,
+  scenePrefabs: scenePrefabsShape,
   contentBrowser: object({ folders: list(object({ id: define('folder'), parentId: use('folder') })), assignments: record(contentKey, {
     t: 'custom', shape: use('folder'), manual: true, visit(value, path, walk, replace) {
       if (value !== projectAssetRootId) visitShape(use('folder'), value, path, walk, replace);
@@ -545,6 +567,7 @@ export const projectShape = object({
   }), favorites: list(contentKey) }),
   chapters: list(object({ id: define('chapter'), flowchart, headingParameters: none('目录自定义参数是普通值，不是资源引用') })),
   scenes: list(object({ id: define('scene'), chapterId: use('chapter'), flowchart, headingParameters: none('目录自定义参数是普通值，不是资源引用'), baseSceneId: scene, blueprintId: graph, entryActions: list(actionShape),
+    objects: sceneObjectsShape,
     // Values a scene passes to its blueprint.
     parameters: record(undefined, passedValue) })),
   nodes: list(storyNodeShape), ui: themeShape,
@@ -573,7 +596,7 @@ export function referenceContext(identities: ReadonlyMap<ReferenceKind, Readonly
   const assetParameters = new Set(variables?.filter(variable => variable.type === 'asset').map(variable => variable.id));
   const presets = new Map(project?.gamePresets?.map(preset => [preset.id, preset.pageId]));
   const graphPorts = new Map([...(project?.blueprints ?? []), ...(project?.timelinePresets ?? [])].flatMap(graph => {
-    const ports = new Map((graph.exposedInputs ?? []).filter(pin => pin.dataType === 'story').map(pin => [pin.id, pin.dataType]));
+    const ports = new Map((graph.exposedInputs ?? []).map(pin => [pin.id, pin.dataType]));
     return ports.size ? [[graph.id, ports] as const] : [];
   }));
   const presetFields = new Map<string, Map<string, { widget?: string; columns?: readonly { key: string; type: string }[] }>>();
@@ -637,6 +660,11 @@ export function rewriteScopedProjectIdentity<T extends ReferenceProject>(project
   if (['pageInput', 'pageOutput', 'pageVariable', 'graphInput', 'graphOutput', 'componentEvent', 'uiDialogAction', 'uiClickPlanInput', 'uiClickPlanOutput', 'uiClickStep'].includes(target.kind) && !target.owner) throw new Error('请先指定该标识所属的页面、蓝图或按钮步骤。');
   const references = projectReferences(project), existing = references.filter(found => referenceNamesTarget(found, target));
   if (!existing.some(found => found.role === 'define') || references.some(found => found.role === 'define' && referenceNamesTarget(found, { ...target, id: nextId }))) throw new Error('原标识已不存在，或新标识已被同一作用域使用。');
+  const isSceneIdentity = (kind: ReferenceKind) => kind === 'sceneObject' || kind === 'scenePrefab';
+  if (referenceScopes[target.kind] === 'project' && references.some(found => found.role === 'define' && found.id === nextId
+    && referenceScopes[found.kind] === 'project' && (isSceneIdentity(target.kind) || isSceneIdentity(found.kind)))) {
+    throw new Error('场景对象和场景预制体必须使用独立的作品标识。');
+  }
   if (existing.some(found => found.possibleOwners?.length)) throw new Error('这份按钮步骤由多个页面共享，不能只重写其中一页的结果。请先分离所用步骤。');
   const context = referenceContext(projectIdentities(project), project.variables, project);
   return rewriteReferences(project, projectShape, found => referenceNamesTarget(found, target) ? nextId : undefined, context);

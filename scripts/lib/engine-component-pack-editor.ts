@@ -13,6 +13,7 @@ import { addProjectGraphs } from '../../src/core/project-resources';
 import { exportExtension } from '../../src/desktop/extension-export';
 import { extensionManifestFile, readExtensionFolder } from '../../src/desktop/extension-library';
 import { saveProject } from '../../src/desktop/project-store';
+import { openEngineComponentMenu } from './engine-component-menu-editor';
 
 export const engineComponentPackMetadata: ExtensionMetadata = {
   id: 'verification.engine-component-pack', name: '组件扩展独立分类验收', version: '1.0.0',
@@ -111,10 +112,11 @@ export function selectEngineComponentPackManifest(app: ElectronApplication, mani
 export function assertEngineComponentPackInstalled(project: Project, fixture: EngineComponentPackEditorFixture) {
   const installed = project.extensions?.installed.find(record => record.id === fixture.source.manifest.id);
   assert.ok(installed, '通过扩展窗口安装的组件包必须进入当前作品。');
-  const managed = installed.resources.find(resource => resource.kind === 'blueprint' && resource.baseline.componentDefinition?.version === 2);
-  assert.ok(managed?.kind === 'blueprint', '安装清单必须仍以原图资源承载组件定义。');
-  const component = project.blueprints.find(graph => graph.componentDefinition?.version === 2 && graph.name === fixture.componentName);
+  const managed = installed.resources.find(resource => resource.kind === 'blueprint' && resource.id === fixture.componentId);
+  assert.ok(managed?.kind === 'blueprint' && managed.baseline.componentDefinition?.version === 2, '安装清单必须仍以原图资源承载组件定义。');
+  const component = project.blueprints.find(graph => graph.id === managed.projectId);
   assert.ok(component, '安装后可调用的组件图必须进入作品蓝图集合。');
+  assert.equal(component.name, fixture.componentName);
   const definition = component.componentDefinition;
   if (definition?.version !== 2) throw new Error('安装后的组件必须保留第二版定义。');
   const key = `blueprint:${component.id}`;
@@ -177,6 +179,11 @@ export async function checkEngineComponentPack(page: Page, { app, fixture, objec
   await expect(button(review, '确认添加')).toBeEnabled();
   await expect(review.locator('.extension-impact-list')).toContainText(`组件“${fixture.componentName}”声明的能力：调用蓝图“${fixture.helperName}”`);
   await expect(review.locator('.extension-impact-list')).toContainText('不会自动将组件挂载');
+  const sourceDetails = review.locator(`[data-extension-component-preview="${fixture.componentId}"]`);
+  await expect(sourceDetails).toBeVisible();
+  await expect(sourceDetails).toContainText(`声明能力：调用蓝图“${fixture.helperName}”`);
+  await expect(sourceDetails).not.toContainText(engineComponentPackIds.helper);
+  await sourceDetails.scrollIntoViewIfNeeded();
   await capture('component-pack-capability', extension);
   await button(review, '确认添加').click();
   await expect(review).toBeHidden();
@@ -194,10 +201,20 @@ export async function checkEngineComponentPack(page: Page, { app, fixture, objec
   await card.click();
   await expect(detail.locator(`[data-extension-resource="${fixture.componentId}"] .extension-resource-info > span`).first()).toHaveText('组件');
   await expect(detail.locator('[data-extension-component-preview]')).toContainText('蓝图实现');
+  const helper = installed.resources.find(resource => resource.kind === 'blueprint' && resource.id === engineComponentPackIds.helper);
+  assert.ok(helper?.kind === 'blueprint');
+  assert.notEqual(helper.projectId, engineComponentPackIds.helper);
+  const installedDetails = detail.locator(`[data-extension-component-preview="${component.id}"]`);
+  await expect(installedDetails).toBeVisible();
+  await expect(installedDetails).toContainText(`声明能力：调用蓝图“${fixture.helperName}”`);
+  await expect(installedDetails).not.toContainText(engineComponentPackIds.helper);
+  await expect(installedDetails).not.toContainText(helper.projectId);
+  await installedDetails.scrollIntoViewIfNeeded();
+  await capture('component-pack-installed-capability', extension);
   await button(manager, '制作扩展…').click();
   const author = extension.getByRole('dialog', { name: '制作扩展', exact: true });
-  const components = author.getByRole('group', { name: '要分享的组件', exact: true });
-  const blueprints = author.getByRole('group', { name: '要分享的蓝图', exact: true });
+  const components = author.locator('[role="group"][aria-label="要分享的组件"]');
+  const blueprints = author.locator('[role="group"][aria-label="要分享的蓝图"]');
   await expect(components.getByRole('checkbox', { name: new RegExp(fixture.componentName) })).toBeVisible();
   await expect(blueprints.getByRole('checkbox', { name: fixture.componentName, exact: true })).toHaveCount(0);
   await expect(blueprints.getByRole('checkbox', { name: fixture.helperName, exact: true })).toBeVisible();
@@ -241,21 +258,28 @@ export async function checkEngineComponentPack(page: Page, { app, fixture, objec
   await expect(tile).toHaveCount(0);
   await types.getByRole('checkbox', { name: '筛选蓝图', exact: true }).uncheck();
   await typeToggle.click();
-  await browser.getByLabel('搜索资源和蓝图', { exact: true }).clear();
+  await expect(tile).toBeVisible();
   await tile.dblclick();
   await expect(page.getByLabel('蓝图资源', { exact: true })).toHaveValue(`graph:${component.id}`);
   await capture('component-pack-opened-from-resources', page);
 
   await design();
   await select(objectId);
-  const inspector = page.locator('.ui-inspector:visible');
-  await button(inspector, '为当前对象添加组件').click();
-  const menu = inspector.locator('.ui-component-add-menu:popover-open [data-ui-add-group="extension"]');
-  const mount = button(menu, `添加自定义组件：${fixture.componentName}`);
+  const { cards, menu, search } = await openEngineComponentMenu(page, objectId);
+  await search.fill(fixture.componentName);
+  const mount = button(menu.locator('[data-ui-add-group="extension"]'), `添加自定义组件：${fixture.componentName}`);
+  await expect(mount).toHaveAttribute('data-ui-add-option', `definition:${component.id}`);
   await expect(mount).toContainText(manifest.name);
   await mount.click();
+  await expect(menu).toBeHidden();
   const afterMount = await save();
-  assert.ok(afterMount.ui.components.find(control => control.id === objectId)?.scriptBehaviors?.some(behavior => behavior.definition && behavior.graphId === component.id));
+  const owner = afterMount.ui.components.find(item => item.id === objectId);
+  assert.ok(owner?.objectRoot);
+  const attached = owner.scriptBehaviors?.find(behavior => behavior.graphId === component.id);
+  assert.ok(attached?.definition && attached.version === 2);
+  const instance = cards.locator(`[data-ui-behavior-instance="${attached.id}"]`);
+  await expect(instance).toBeVisible();
+  await instance.scrollIntoViewIfNeeded();
   await capture('component-pack-mounted', page);
   const definition = component.componentDefinition;
   return { id: installed.id, version: installed.version, componentId: component.id, declaredFunctions: definition?.version === 2 ? definition.capabilities?.functions : undefined, repackId };

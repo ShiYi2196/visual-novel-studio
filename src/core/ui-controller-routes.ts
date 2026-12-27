@@ -272,7 +272,7 @@ function targetProblem(project: Project, route: RouteLike, component: UiComponen
       break;
     case 'preference':
       if (!Object.hasOwn(playerPreferences, route.preference)) return '玩家设置已不存在，请重新选择。';
-      if (!inputKinds.has(component.kind) || component.objectRoot || component.templatePart === 'parameterControl') return '请选择设置滑条或设置下拉菜单，不能选择专用变量输入部件。';
+      if (!inputKinds.has(component.kind) || component.objectRoot) return '请选择设置滑条或设置下拉菜单。';
       if (component.kind === 'preference' && playerPreferences[route.preference].type !== 'number') return '滑条只适用于数值型玩家设置，请改用设置下拉菜单。';
       if (route.characterId && (route.preference !== 'characterVolume' || !project.characters.some(character => character.id === route.characterId))) return '请选择有效的角色音量目标。';
       break;
@@ -325,7 +325,7 @@ function directBindingProblem(variables: ReadonlyMap<string, Variable>, route: U
       if (target.propertyControls?.[displayRuntimeProperty(target, route.property)] || route.property === 'text' && target.binding || route.property === 'visible' && target.visibleWhen || route.property === 'asset' && target.assetParameterId) return `目标的${displayNames[route.property]}已有直接绑定或条件；请先解除它。`;
       break;
     case 'pageOutput':
-      if (target.parameterId || target.preference || target.templatePart === 'slider' || Object.keys(target.propertyControls ?? {}).some(property => inputValueProperties.has(property))) return '目标已有其他值来源或属于设置模板；请改用独立输入组件。';
+      if (target.parameterId || target.preference || Object.keys(target.propertyControls ?? {}).some(property => inputValueProperties.has(property))) return '目标已有其他值来源，请改用独立输入组件。';
       break;
     case 'text':
       if (target.propertyControls?.text || target.binding && target.binding !== route.binding) return '目标的文字已有直接绑定；请先解除该绑定。';

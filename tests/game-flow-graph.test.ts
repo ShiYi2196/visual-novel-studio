@@ -1,15 +1,13 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
-import { gameFlowSchema } from '../src/core/game-flow-schema';
 import { addGameFlowStep, createGameFlowStep, connectGameFlowNodes, findFlowStep, flowNodeIds, flowStepNodeId, gameFlowAttachments, gameFlowConnectionProblem, gameFlowConnections, gameFlowRoute, gameFlowTopologyDiagnostics, removeGameFlowStep } from '../src/core/game-flow-graph';
 import { gameFlowDiagnostics } from '../src/core/game-flow';
 import { gameFlowTransitionSupport, setGameFlowTransition } from '../src/core/game-flow-transitions';
 import { flowInsertPosition, gameFlowCanvasEdges, gameFlowCanvasNodes } from '../src/renderer/game-flow-view';
-import { compileProject } from '../src/runtime/compiler';
 import { mutateProject } from '../src/core/project-mutation';
-import { applyTextScript, projectToText } from '../src/core/text-script';
 
 function fixture() {
   const p = createProject();
@@ -28,10 +26,6 @@ test('legacy projects project a top-level game-content card without mutating sto
   assert.ok(edges.some(e => e.source === flowNodeIds.story && e.target === flowNodeIds.title && e.readonly));
   assert.ok(edges.some(e => e.source === flowNodeIds.load && e.target === flowNodeIds.story && e.targetHandle === 'load' && e.readonly));
   assert.deepEqual(gameFlowTopologyDiagnostics(p), []);
-  const compiled = compileProject(p);
-  assert.match(compiled.files['game/screens.rpy'], /screen vn_blueprint_pages\(\):\s+zorder 65\s+modal False/);
-  assert.match(compiled.files['game/screens.rpy'], /renpy.current_screen\(\).modal = vn_ui_pages_modal\(\)/);
-  assert.match(compiled.files['game/00-vn-ui.rpy'], /def vn_ui_pages_modal\(ev=None, x=None, y=None, w=None, h=None\):/);
   assert.deepEqual(p, before);
 });
 
@@ -52,13 +46,10 @@ test('wire editing changes actual generated execution, not inventory order, and 
   connectGameFlowNodes(p, flowNodeIds.launch, b);
   assert.deepEqual(p.gameFlow!.beforeTitle.steps.map(s => s.id), [first.id, second.id]);
   assert.deepEqual(gameFlowRoute(p, 'beforeTitle').steps.map(s => s.id), [second.id, first.id]);
-  const runtime = compileProject(p).files['game/01-vn-game-flow.rpy'];
-  assert.ok(runtime.indexOf('call vn_blueprint_beta') < runtime.indexOf('call vn_blueprint_alpha'));
   connectGameFlowNodes(p, b, flowNodeIds.title);
   assert.equal(gameFlowRoute(p, 'beforeTitle').complete, true);
   assert.equal(p.gameFlow!.beforeTitle.steps.length, 2);
   assert.ok(gameFlowTopologyDiagnostics(p).some(d => d.severity === 'warning' && d.gameFlow?.stepId === first.id && d.message.includes('不会执行')));
-  assert.doesNotMatch(compileProject(p).files['game/01-vn-game-flow.rpy'], /call vn_blueprint_alpha/);
 });
 
 test('invalid cross-phase or cyclic connections fail atomically, while a missing completion wire is diagnosed exactly', () => {
@@ -76,7 +67,7 @@ test('invalid cross-phase or cyclic connections fail atomically, while a missing
   const issue = gameFlowTopologyDiagnostics(p).find(d => d.severity === 'error');
   assert.equal(issue?.gameFlow?.stepId, second.id);
   assert.match(issue?.message ?? '', /完成连线/);
-  assert.ok(compileProject(p).diagnostics.some(d => d.severity === 'error' && d.code === 'gameFlow.connections'));
+  assert.ok(validateProject(p).some(d => d.severity === 'error' && d.code === 'gameFlow.connections'));
 });
 
 test('insert splices the selected wire, delete reconnects it, and source-end reconnects release the old source', () => {

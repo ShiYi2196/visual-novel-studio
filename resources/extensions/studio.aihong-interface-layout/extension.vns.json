@@ -1,0 +1,115 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.aihong-interface-layout",
+  "name": "哀鸿·界面（结构版）",
+  "version": "1.0.0",
+  "author": "叙事工坊",
+  "license": "随附的编辑器布局、接线和文字／色块占位可在自己的作品中使用和修改。不附带或授予任何原作素材许可；复现或分发原作外观须另行取得相应授权。",
+  "description": "复用十二张页面的布局、对象组件与页面接线。只有简化的文字和色块外观；不含原作图片、字体、音乐、骨骼动画、剧情或角色。需要原外观时，用有权使用的本机源工程制作并导入「哀鸿·界面」；详情见扩展使用说明。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "page",
+      "id": "page_main",
+      "name": "标题页",
+      "slot": "main"
+    },
+    {
+      "kind": "page",
+      "id": "page_say",
+      "name": "对话页",
+      "slot": "say"
+    },
+    {
+      "kind": "page",
+      "id": "page_choice",
+      "name": "选项页",
+      "slot": "choice"
+    },
+    {
+      "kind": "page",
+      "id": "page_save",
+      "name": "存读档页",
+      "slot": "save"
+    },
+    {
+      "kind": "page",
+      "id": "page_preferences",
+      "name": "设置页",
+      "slot": "preferences"
+    },
+    {
+      "kind": "page",
+      "id": "page_history",
+      "name": "对话历史页",
+      "slot": "history"
+    },
+    {
+      "kind": "page",
+      "id": "page_messagebox",
+      "name": "确认对话框页",
+      "slot": "messageBox"
+    },
+    {
+      "kind": "page",
+      "id": "page_gallery",
+      "name": "画廊页",
+      "slot": "gallery"
+    },
+    {
+      "kind": "page",
+      "id": "page_musicroom",
+      "name": "音乐室页",
+      "slot": "musicRoom"
+    },
+    {
+      "kind": "page",
+      "id": "page_voicecollection",
+      "name": "语音收藏页",
+      "slot": "voiceCollection"
+    },
+    {
+      "kind": "page",
+      "id": "page_flowchart",
+      "name": "剧情流程图页",
+      "slot": "flowchart"
+    },
+    {
+      "kind": "page",
+      "id": "page_pause",
+      "name": "暂停菜单页",
+      "slot": "pause"
+    },
+    {
+      "kind": "theme",
+      "id": "theme_dialogue_height",
+      "name": "对白框高度",
+      "slot": "dialogueHeight"
+    },
+    {
+      "kind": "theme",
+      "id": "theme_dialogue_opacity",
+      "name": "对白框不透明度",
+      "slot": "dialogueOpacity"
+    },
+    {
+      "kind": "flowStyle",
+      "id": "ai_flow_main",
+      "name": "主线框"
+    },
+    {
+      "kind": "flowStyle",
+      "id": "ai_flow_memory",
+      "name": "回忆框"
+    },
+    {
+      "kind": "flowStyle",
+      "id": "ai_flow_ending",
+      "name": "结局框"
+    }
+  ],
+  "project": "1c1d3c92e2a6f886d659d63f228cd053faaee9b0442aec2d79ca88e44a11577c",
+  "files": []
+}

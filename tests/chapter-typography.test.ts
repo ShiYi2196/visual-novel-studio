@@ -1,13 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type VisualObject } from '../src/core/model';
 import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
 import { chapterCompositionBlueprint } from '../src/core/chapter-composition-blueprint';
-import { rawSavedBlueprintAction, updateSavedBlueprintAction } from '../src/core/blueprint-authoring';
-import { visualInputFields } from '../src/core/visual-object';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { parseProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject();
@@ -27,7 +24,7 @@ test('editable chapter era text and its particles share italic glyphs through sa
     assert.ok(object.keyframes.every(frame => frame.rotation === 0));
   }
   assert.ok(objects.filter(object => !era.includes(object)).every(object => !object.textItalic));
-  assert.deepEqual(compileProject(project).diagnostics.filter(item => item.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
 });
 
 test('shared chapter typography parameters can turn italics on and off for both text and emission', () => {

@@ -1,4 +1,4 @@
-import { isBlueprintNumericType } from './blueprint-numeric';
+import { numericNodeDefinition } from './blueprints/numeric-registry';
 import { blueprintUiPropertyDefinition } from './blueprint-ui-property-batch';
 import { blueprintAssetNodeKind } from './blueprint-asset-node';
 import type { BlueprintNode, BlueprintPin } from './model';
@@ -28,12 +28,17 @@ export interface BlueprintNodeLayout {
 // Only these explicit presentation choices may hide an unchanged data input.
 // Optional inputs on all other nodes, including dynamic interfaces, stay visible.
 const advancedInputIds: Partial<Record<BlueprintNode['type'], readonly string[]>> = {
-  showCharacter: ['instanceId', 'useDefaultFraming', 'x', 'y', 'scale', 'layer'],
+  showCharacter: ['instanceId', 'hideOthers', 'useDefaultFraming', 'x', 'y', 'scale', 'layer'],
   showChapter: ['backgroundId', 'titleImageId', 'soundId', 'effect'],
   camera: ['rotation'],
   playUiAnimationPreset: ['duration', 'speed'],
 };
 const referenceTypes = new Set<BlueprintPin['dataType']>(['asset', 'scene', 'character', 'ui', 'component']);
+
+export function blueprintAnimationFieldRows(type: BlueprintNode['type']) {
+  if (type === 'playUiAnimation') return 2;
+  return type === 'stopUiAnimationPlayback' || type === 'playUiAnimationPreset' ? 1 : 0;
+}
 
 /** Keep the property lookup identical to blueprintInputValue without importing
  * the graph mutation module (and its runtime dependency graph) into layout. */
@@ -66,7 +71,7 @@ function compactValueNode(node: BlueprintNode): boolean {
   return !node.type.startsWith('event') && node.type !== 'comment'
     && !['callFunction', 'callMacro', 'startTask', 'debounce', 'waitTask'].includes(node.type)
     && node.pins.every(pin => pin.dataType !== 'exec')
-    && (isBlueprintNumericType(node.type) || ['not', 'and', 'or', 'xor', 'math', 'compare', 'select', 'selectByKey', 'literal'].includes(node.type));
+    && (numericNodeDefinition(node.type)?.compact === true || ['not', 'and', 'or', 'xor', 'math', 'compare', 'select', 'selectByKey', 'literal'].includes(node.type));
 }
 
 function estimatedSize(node: BlueprintNode, options: BlueprintNodeLayoutOptions, executionRows: BlueprintNodeLayoutRow[], dataRows: BlueprintNodeLayoutRow[], advancedInputs: BlueprintPin[]): BlueprintNodeSize {
@@ -98,7 +103,10 @@ function estimatedSize(node: BlueprintNode, options: BlueprintNodeLayoutOptions,
       && (pin.name.length > 16 || typeof value === 'string' && value.length > 24);
   });
   const width = hasBothSides && longReference ? 280 : compact ? 232 : smallAction ? 224 : 264;
-  const shortFields = options.parametersCollapsed ? 0 : ['math', 'round', 'openDataDialog', 'runClickPlan'].includes(node.type) ? 28 : ['compare', 'literal', 'finishDataDialog'].includes(node.type) ? 56 : 0;
+  const numeric = numericNodeDefinition(node.type);
+  const fieldRows = numeric?.selectFields.length ?? (['math', 'openDataDialog', 'runClickPlan'].includes(node.type) ? 1
+    : ['compare', 'literal', 'finishDataDialog'].includes(node.type) ? 2 : blueprintAnimationFieldRows(node.type));
+  const shortFields = options.parametersCollapsed ? 0 : fieldRows * 28;
   // Resource selectors and multiline values can exceed the standard data row.
   const complexRows = options.parametersCollapsed ? 0 : dataRows.filter(row => {
     const pin = row.input;

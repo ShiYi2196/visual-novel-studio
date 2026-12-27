@@ -1,0 +1,172 @@
+/* Canvas debug colors follow semantic design tokens; light mode uses ink colors.
+   Debug is additive: selection/focus outlines, node dimensions and hit targets stay intact. */
+.generic-blueprint-workspace {
+  --blueprint-debug-breakpoint: var(--error, #f87171);
+  --blueprint-debug-paused: var(--warning, #fbbf24);
+  --blueprint-debug-paused-text: var(--text-warning, #fbbf24);
+  --blueprint-debug-paused-surface: var(--warning-surface, #3a3220);
+  --blueprint-debug-call-stack: var(--info, #60a5fa);
+  --blueprint-debug-executed: var(--success, #6ee7b7);
+}
+[data-editor-light="true"] .generic-blueprint-workspace {
+  --blueprint-debug-breakpoint: var(--danger, #b23939);
+  --blueprint-debug-paused: var(--amber, #8b5b0b);
+  --blueprint-debug-paused-text: #6b460c;
+  --blueprint-debug-paused-surface: #fff2d4;
+  --blueprint-debug-call-stack: #1d5f9c;
+  --blueprint-debug-executed: #1c6946;
+}
+
+/* Renderer markup supplies role="img" and aria-label="已设置断点".
+   One fixed 10px dot is all the title row needs, including on 224px cards. */
+.generic-blueprint-workspace .blueprint-graph-node .graph-node-title > .blueprint-breakpoint-badge {
+  display: inline-block;
+  flex: 0 0 10px;
+  width: 10px;
+  min-width: 10px;
+  height: 10px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--editor-nodeTitle, var(--surface-raised));
+  border-radius: var(--radius-full, 999px);
+  background: var(--blueprint-debug-breakpoint);
+  color: var(--blueprint-debug-breakpoint);
+  pointer-events: none;
+}
+.generic-blueprint-workspace .blueprint-graph-node[data-debug-state] { position: relative; }
+.generic-blueprint-workspace .blueprint-graph-node[data-debug-state="paused"] {
+  border-color: var(--blueprint-debug-paused);
+  box-shadow: 0 0 0 2px var(--blueprint-debug-paused), 0 0 0 5px color-mix(in srgb, var(--blueprint-debug-paused) 20%, transparent), var(--shadow-sm, 0 2px 4px #0004);
+}
+.generic-blueprint-workspace .blueprint-graph-node[data-debug-state="callStack"] {
+  border-color: var(--blueprint-debug-call-stack);
+  box-shadow: 0 0 0 1px var(--blueprint-debug-call-stack), 0 0 0 3px color-mix(in srgb, var(--blueprint-debug-call-stack) 22%, transparent), var(--shadow-sm, 0 2px 4px #0004);
+}
+.generic-blueprint-workspace .blueprint-graph-node[data-debug-state="executed"]:not(.selected) {
+  border-color: var(--blueprint-debug-executed);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blueprint-debug-executed) 18%, transparent), var(--shadow-xs, 0 1px 2px #0003);
+}
+/* Keep the pause label out of the title's flex row: no title loss on narrow nodes. */
+.generic-blueprint-workspace .blueprint-graph-node .blueprint-debug-paused-pill {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: -25px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 12px);
+  min-height: 20px;
+  padding: 1px 6px;
+  border: 1px solid var(--blueprint-debug-paused);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--blueprint-debug-paused-surface);
+  color: var(--blueprint-debug-paused-text);
+  font-size: 11px;
+  font-weight: var(--font-semibold, 600);
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.generic-blueprint-workspace .blueprint-debug-stale-banner {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-sticky, 20);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  border: 1px solid var(--blueprint-debug-paused);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--blueprint-debug-paused-surface);
+  color: var(--blueprint-debug-paused-text);
+  box-shadow: var(--shadow-xs, 0 1px 2px #0003);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+/* Existing edges carry inline type colors: override only this debug stroke,
+   never the wider invisible edge hit area or unrelated global path rules. */
+.generic-blueprint-workspace .react-flow__edge.blueprint-debug-executed-edge .react-flow__edge-path {
+  stroke: var(--blueprint-debug-executed) !important;
+  stroke-width: 3px !important;
+  stroke-linecap: round;
+  opacity: 1;
+}
+
+/* Compact alignment popover shares the toolbar's native top layer, not global buttons. */
+#root .blueprint-align-trigger.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 30px;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 5px;
+  color: var(--editor-toolbar-text, var(--text-primary));
+}
+#root .blueprint-align-trigger.icon-button:disabled { opacity: 1; color: var(--editor-toolbar-muted, var(--text-secondary)); }
+#root .blueprint-toolbar-menu.blueprint-align-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 248px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 1px solid var(--editor-border, var(--border-default));
+  border-radius: var(--radius-md, 8px);
+  background: var(--editor-panel, var(--surface-base));
+  color: var(--editor-panel-text, var(--text-primary));
+  box-shadow: var(--shadow-lg, 0 12px 32px #0005);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#root .blueprint-align-menu .blueprint-align-menu-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 6px;
+  margin: 0;
+}
+#root .blueprint-align-menu-heading > span { color: var(--editor-panel-muted, var(--text-secondary)); font-size: 11px; white-space: nowrap; }
+#root .blueprint-align-menu-group + .blueprint-align-menu-group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--editor-border, var(--border-default)); }
+#root .blueprint-align-menu .blueprint-align-item {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--editor-panel-text, var(--text-primary));
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+#root .blueprint-align-item > span { min-width: 0; overflow-wrap: anywhere; }
+/* Shortcut badges stay readable in both themes, including disabled commands. */
+#root .blueprint-align-item > kbd { background: #2a2a2a; color: #ededed; border-color: #3d3d3d; font: 11px var(--font-mono, monospace); }
+[data-editor-light="true"] #root .blueprint-align-item > kbd { background: #f5f5f5; color: #242424; border-color: #d1d1d1; }
+#root .blueprint-align-menu .blueprint-align-item:disabled { color: var(--editor-panel-muted, var(--text-secondary)); opacity: 1; cursor: not-allowed; }
+#root .blueprint-align-menu .blueprint-align-item:is(:hover, :focus-visible):not(:disabled) { background: var(--editor-raised, var(--surface-raised)); color: var(--editor-raised-text, var(--text-primary)); }
+#root :is(.blueprint-align-trigger, .blueprint-align-menu, .blueprint-align-item):focus-visible { outline: 2px solid var(--editor-accent, var(--border-focus)); outline-offset: 1px; }
+
+@media (forced-colors: active) {
+  .generic-blueprint-workspace .blueprint-graph-node:is([data-debug-state="paused"], [data-debug-state="callStack"], [data-debug-state="executed"]) { border-color: Highlight; }
+  .generic-blueprint-workspace .blueprint-graph-node .graph-node-title > .blueprint-breakpoint-badge { forced-color-adjust: none; background: Mark; color: Mark; border-color: CanvasText; }
+  .generic-blueprint-workspace :is(.blueprint-debug-paused-pill, .blueprint-debug-stale-banner) { background: Canvas; color: CanvasText; border-color: Highlight; }
+  .generic-blueprint-workspace .react-flow__edge.blueprint-debug-executed-edge .react-flow__edge-path { stroke: Highlight !important; }
+}

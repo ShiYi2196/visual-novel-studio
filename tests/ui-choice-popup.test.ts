@@ -3,7 +3,6 @@ import test from 'node:test';
 import { uiChoicePopupRect } from '../src/core/ui-choice-popup';
 import { createProject, projectSchema } from '../src/core/model';
 import { withAuthorWorkflowFormat } from '../src/core/project-format';
-import { createScreens } from '../src/runtime/screens';
 
 test('下拉列表使用控件宽度，保持画布缩放后的行高和留白', () => {
   assert.deepEqual(uiChoicePopupRect({ left: 240, top: 180, width: 179, height: 36 }, 40, 4, { width: 1920, height: 1080 }), { left: 240, top: 216, width: 179, height: 168 });
@@ -31,8 +30,4 @@ test('下拉选项可独立使用浅色文字和字号，旧控件沿用原值�
   assert.equal(reopened.ui.components[0].style?.textColor, '#202020');
   assert.equal(reopened.ui.components[0].selector?.itemTextColor, '#ffffff');
   assert.equal(projectSchema.safeParse({ ...saved, schemaVersion: 31 }).success, false);
-  const runtime = createScreens(saved);
-  assert.match(runtime, /"itemTextColor": "#ffffff"/);
-  assert.match(runtime, /"itemFontSize": 18/);
-  assert.match(runtime, /options\.get\("itemTextColor", text_color\)/);
 });

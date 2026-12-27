@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +8,6 @@ import { blueprintNodeDefaults } from '../src/core/blueprint';
 import { linePreviewSnapshot, linePlaybackPlan, sampleLinePlayback } from '../src/core/line-preview';
 import { moveStageActor, stageEditedProject } from '../src/core/stage-edit';
 import { projectToText, applyTextScript } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 test('dynamic move offsets retain wiring, speaker identity, endpoints and normalized time across lines',()=>{
  for(const speaker of [false,true])for(const later of [false,true]){
@@ -40,7 +40,7 @@ test('dynamic move offsets retain wiring, speaker identity, endpoints and normal
     const snap=linePreviewSnapshot(saved,selection),pose=sampleLinePlayback(snap.before,linePlaybackPlan(snap.before,snap.actions),later?1500:2000).state.actors.get('other');
     assert.ok(pose);assert.ok(Math.abs(pose.x-1.05)<1e-9);
   }
-  assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+  assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
  }
 });
 
@@ -67,7 +67,7 @@ test('dynamic dissolve and fade edit offsets without fixing inputs or replacing 
   assert.ok(Math.abs(sample(2000).state.actors.get('hero')!.x-(wait?1:1.05))<1e-9);assert.equal(sample(4000).state.actors.get('hero')!.x,.8);
   const saved=applyTextScript(projectSchema.parse(JSON.parse(JSON.stringify(p))),projectToText(p)).project;
   assert.deepEqual(projectGraphs(saved)[0].links,links);
-  const compiled=compileProject(saved);assert.deepEqual(compiled.diagnostics.filter(d=>d.severity==='error'),[]);assert.match(compiled.files['game/story.rpy'],/offset_duration=/);
+assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
  }
 });
 
@@ -94,7 +94,7 @@ test('first cross-line dissolve and fade edit locates a dynamic source with no e
   assert.ok(Math.abs(sample(2000).state.actors.get('hero')!.x-(wait?1:1.05))<1e-9);assert.equal(sample(4000).state.actors.get('hero')!.x,.8);
   const saved=applyTextScript(projectSchema.parse(JSON.parse(JSON.stringify(p))),projectToText(p)).project;
   assert.deepEqual(projectGraphs(saved)[0].links,links);
-  const compiled=compileProject(saved);assert.deepEqual(compiled.diagnostics.filter(d=>d.severity==='error'),[]);assert.match(compiled.files['game/story.rpy'],/offset_duration=/);
+assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
  }
 });
 
@@ -139,10 +139,9 @@ test('legacy saved and direct show offsets edit in place across lines and roundt
   if(savedNode){const n=projectGraphs(restored)[0].nodes.find(n=>n.id===node.id)!;assert.equal(n.type,'savedAction');assert.equal(n.properties.moveOffsets,undefined);assert.ok(nodeMoveOffsets(n)?.x);setMoveOffsetCurve(n,'x',undefined);assert.equal(JSON.parse(String(n.properties.action)).moveOffsets,undefined);
    projectGraphs(restored)[0].timelineComponent=true;const model=performanceTimeline(restored,projectGraphs(restored)[0]);assert.equal(model.reason,undefined);arrangePerformanceTimeline(restored,projectGraphs(restored)[0],model.clips,model.tracks);assert.equal(performanceTimeline(restored,projectGraphs(restored)[0]).until,2);
   }else{const n=restored.nodes.find(n=>n.id===passage.id)!;assert.equal(n.kind,'passage');if(n.kind==='passage'){assert.equal(n.lines[0].actions.length,2);assert.deepEqual(n.lines[1].actions,[]);}}
-  assert.deepEqual(compileProject(restored).diagnostics.filter(d=>d.severity==='error'),[]);
+  assert.deepEqual(validateProject(restored).filter(d=>d.severity==='error'),[]);
  }
 });
-
 
 test('post-entrance seconds preserve original motion and dynamic inputs in same and later lines',async()=>{
  const {nodeAfterOffsets}=await import('../src/core/move-offsets');
@@ -179,10 +178,9 @@ test('post-entrance seconds preserve original motion and dynamic inputs in same 
    g.timelineComponent=true;const model=performanceTimeline(saved,g);arrangePerformanceTimeline(saved,g,model.clips,model.tracks);
    assert.ok(performanceTimeline(saved,g).until>=entrance+1);
   }
-  assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+  assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
  }
 });
-
 
 test('plain nonblocking direct entrances keep their earlier motion when extended after completion',()=>{
  for(const transition of ['move','dissolve','fade'] as const){

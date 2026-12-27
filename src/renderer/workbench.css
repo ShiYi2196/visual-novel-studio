@@ -77,6 +77,7 @@ kbd { border: 1px solid #4c5867; border-radius: 3px; background: #1c232c; paddin
 .node-picker { position: fixed; width: min(330px, calc(100vw - 16px)); height: min(450px, calc(100vh - 16px)); z-index: 100; display: flex; flex-direction: column; padding: 8px; border-radius: 8px; border: 1px solid #536576; background: #222b36fa; color: #d8e4ee; box-shadow: 0 12px 50px #0009; }
 .node-picker-heading { display: flex; align-items: center; justify-content: space-between; padding: 4px 5px 10px; }
 .node-picker-heading button { border: 0; background: transparent; color: #b7c7d8; cursor: pointer; }
+.node-picker-description { flex: none; margin: 0; padding: 0 5px 8px; color: var(--editor-muted, #b7c7d8); font-size: 12px; line-height: 1.5; }
 .node-picker .search { flex: none; margin-bottom: 6px; padding: 4px 8px; }
 .node-picker .search input { height: 27px; }
 .node-picker-results { flex: 1; min-height: 0; overflow: auto; }

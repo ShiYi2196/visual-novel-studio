@@ -66,7 +66,7 @@ export function createFloatingText(text = '新的文字'): VisualObject {
 
 /** Complex timeline objects retain their complete serialized performance binding. */
 export function isSimpleMediaVisual(object: VisualObject): boolean {
-  const keys = new Set('kind content instanceId name assetId text fontSize color width height layer duration persistent wait lifetime imageFit keyframes loop volume visualTransitions transitionWait'.split(' '));
+  const keys = new Set('kind content instanceId name assetId text fontSize color width height layer duration persistent wait lifetime imageFit keyframes loop volume visualTransitions transitionWait afterBlueprintId afterBlueprintInputs'.split(' '));
   if (object.content === 'text') for (const key of ['fontAssetId', 'textMotion', 'textEffects', 'textItalic', 'textAlign']) keys.add(key);
   const frame = object.keyframes[0];
   return ['image', 'video', 'text'].includes(object.content) && Object.entries(object).every(([key, value]) => value === undefined || keys.has(key))

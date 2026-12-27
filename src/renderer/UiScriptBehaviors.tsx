@@ -7,7 +7,7 @@ import { projectGraphs } from '../core/project-resources';
 import { uiBehaviorDefinitions, uiBehaviorIsRouteOnly } from '../core/ui-behavior-definition';
 import { uiBehaviorInstanceDisplay } from '../core/ui-object-inventory';
 import { behaviorScriptTextWriteInputs } from '../core/behavior-script-authoring';
-import { editTarget, templatePage } from '../core/ui-component-templates';
+import { editTarget, templatePage } from '../core/ui-object-authoring';
 import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
 import { uiBuiltinDescription, uiBuiltinFieldProblem } from '../core/ui-builtin-components';
 import { removeManagedUiList } from '../core/ui-managed-list-authoring';

@@ -26,6 +26,14 @@ export function uiInspectorSearchMatches(query: string, labels: readonly string[
   return normalize(query).split(/\s+/).filter(Boolean).every(term => text.includes(term));
 }
 
+export function uiInspectorChildQuery(query: string, groupNames: readonly string[]) {
+  const terms = normalize(query).split(/\s+/);
+  if (terms.length < 2) return query;
+  const names = groupNames.map(normalize);
+  const remaining = terms.filter(term => !names.some(name => name.includes(term)));
+  return remaining.length && remaining.length < terms.length ? remaining.join(' ') : query;
+}
+
 /** Searching temporarily reveals a group without changing its saved preference. */
 export function uiInspectorGroupVisibility(query: string, labels: readonly string[], preferredOpen: boolean, parentMatched = false) {
   const searching = !!query.trim();

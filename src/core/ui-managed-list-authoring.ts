@@ -1,5 +1,5 @@
 import { makeId, uiComponentLimit, uiComponentSchema, uiCustomComponentSchema, uiPrefabInternalIds, type Project, type UiComponent, type UiPrefab, type UiPrefabInstance } from './model';
-import { assertUnlocked, editTarget, templatePage, type TemplatePage } from './ui-component-templates';
+import { assertUnlocked, editTarget, templatePage, type TemplatePage } from './ui-object-authoring';
 import { managedUiListFormat, pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { cloneData } from './project-mutation';
 import { sameProjectValue } from './project-history';

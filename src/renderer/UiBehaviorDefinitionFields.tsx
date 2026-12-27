@@ -3,6 +3,7 @@ import { Trash2 } from 'lucide-react';
 import type { BlueprintGraph, Project } from '../core/model';
 import { setUiBehaviorDefinition, uiBehaviorDefinitionProblem, uiBehaviorTargetKinds } from '../core/ui-behavior-definition';
 import { projectGraphs } from '../core/project-resources';
+import { storyObjectLabel } from '../core/story-objects';
 import { requireProjectFormat, uiPolishProjectFormat } from '../core/project-format';
 import { needsUiBehaviorRouteProjection, syncUiBehaviorGraphFromRoutes } from '../core/ui-behavior-graph';
 import { uiControllerRouteKey } from '../core/ui-controller-routes';
@@ -22,9 +23,16 @@ export function UiBehaviorDefinitionFields({ project, graph, commit }: { project
   const pageId = chosenPage || (initialPage && 'pageId' in initialPage ? initialPage.pageId : 'ui:say');
   const pages = useMemo(() => definition ? uiPages(project) : [], [project, definition]);
   const choices = useMemo(() => definition && graph.exposedInputs.some(pin => pin.dataType === 'component') ? uiBehaviorRouteChoices(project, pageId) : [], [project, pageId, graph.exposedInputs, definition]);
+  const storyOwners = useMemo(() => {
+    if (!definition) return [];
+    return project.storyObjects?.filter(object => object.components.some(component => component.graphId === graph.id)) ?? [];
+  }, [project.storyObjects, graph.id, definition]);
+  const firstStoryOwner = useMemo(() => storyOwners.length ? storyObjectLabel(project, storyOwners[0].target) : undefined, [project, storyOwners]);
   if (graph.kind !== 'function' || graph.native || graph.uiPageId || graph.uiInstanceId || graph.timeline || graph.timelineComponent || graph.performanceKind || graph.visualComposition || graph.compositionContainer) return null;
   if (graph.actionModule) return <UiActionModuleFields project={project} graph={graph} commit={commit} />;
   const enabled = !!definition, pins = graph.exposedInputs.filter(pin => pin.dataType === 'component');
+  const owners = definition && project.gameRuntime?.objects.filter(object => object.components.some(mount => mount.behavior?.graphId === graph.id));
+  const ownerType = firstStoryOwner ? owners?.length ? '常驻与在场组件' : '在场组件' : owners?.length ? '常驻组件' : undefined;
   const issue = uiBehaviorDefinitionProblem(graph), oldFields = [...new Set([...Object.keys(definition?.targets ?? {}), ...Object.keys(definition?.routes ?? {})])].filter(id => !pins.some(pin => pin.id === id));
   const changeDefinition = (label: string, edit: (draft: Project, current: BlueprintGraph) => void) => {
     try {
@@ -45,12 +53,17 @@ export function UiBehaviorDefinitionFields({ project, graph, commit }: { project
     syncUiBehaviorGraphFromRoutes(current);
     if (current.nodes.some(node => node.type === 'uiComponentRoute')) requireProjectFormat(draft, uiPolishProjectFormat);
   };
-  return <section className="ui-component-definition" aria-label="界面组件定义" data-ui-behavior-definition={graph.id}>
-    <Field label="作为界面组件"><input type="checkbox" aria-label="作为界面组件" checked={enabled} onChange={event => {
+  return <section className="ui-component-definition" aria-label={`${ownerType ?? '界面组件'}定义`} data-ui-behavior-definition={graph.id}>
+    {ownerType ? <div className="field-hint" title={owners?.map(object => object.name).join('、')}>
+      <strong>{ownerType}</strong> · 已挂载到
+      {!!owners?.length && <>「{owners[0].name}」{owners.length > 1 && `等 ${owners.length} 个常驻对象`}</>}
+      {!!owners?.length && firstStoryOwner && '和'}
+      {firstStoryOwner && <>「{firstStoryOwner}」{storyOwners.length > 1 && `等 ${storyOwners.length} 个在场对象`}</>}。修改蓝图会影响所有使用它的实例。
+    </div> : <Field label="作为界面组件"><input type="checkbox" aria-label="作为界面组件" checked={enabled} onChange={event => {
       const next = event.currentTarget.checked;
       changeDefinition(next ? '发布界面组件定义' : '取消界面组件定义', draft => { setUiBehaviorDefinition(draft, graph.id, next); });
-    }} /></Field>
-    {enabled && <><p className="field-hint">{behaviorImplementation(graph)} · {graph.exposedInputs.length} 个实例字段</p>
+    }} /></Field>}
+    {enabled && <>{!ownerType && <p className="field-hint">{behaviorImplementation(graph)} · {graph.exposedInputs.length} 个实例字段</p>}
       {definition?.version === 2 && <ComponentDefinitionEditor project={project} graph={graph} commit={commit} />}
       {needsUiBehaviorRouteProjection(graph) && <><p className="field-hint">画布正在预览已有的页面功能；仅查看不会更改工程格式。</p><button type="button" className="small-button" onClick={() => changeDefinition('同步生成画布节点', syncCanvas)}>同步生成画布节点</button></>}
       {graph.script && graph.exposedInputs.length > 0 && <details><summary>实例字段名称</summary>{graph.exposedInputs.map(pin => <Field key={pin.id} label={pin.id}><BlueprintMemberName value={pin.name} label={`${pin.id}的显示名称`} problem={value => blueprintMemberNameProblem(value, graph.exposedInputs, pin.id)} onCommit={value => changeDefinition('修改脚本字段显示名称', (_draft, current) => {

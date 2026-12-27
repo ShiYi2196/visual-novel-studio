@@ -57,27 +57,12 @@ build-05 默认矩阵 **11／11 组桌面、16／16 个原生用例、131／131 
 
 build-05 两个验收脚本均退出码 0，分别清理 `.vns-compat-nTVofX`（历史）和 `.vns-compat-JaB9Eq`（默认）；复核两目录均不存在、验收进程为 0，无新增清理例外。历史生产者的旧编辑器进程记录退出码 `3221225477`，其窗口首帧未确认，不能将脚本通过表述为旧桌面正常运行通过；独立原生生产者与消费者用例正常完成。当前矩阵的 22 次编辑器进程均正常退出、退出码 0。[924 项最终指纹](../artifacts/editor-plugins-scale-2026-11-26/validation/build-05-final-check.json)由主会话统一核对；本次验收未改产品、重建或打包。
 
-## 命令与依赖
+## 历史验收范围与依赖
 
-统一检查完成且构建／GUI 锁释放后，在 `editor` 目录执行：
+本次兼容性矩阵、旧发行工程迁移与运行时迁移脚本均已退役。记录仅说明当时的 Ren’Py 测试，不代表当前版本支持旧版迁移或跨引擎读档。
 
-```powershell
-corepack pnpm exec tsx scripts/verify-editor-compatibility.ts
-```
+默认覆盖换皮、松风玩法和本机适配三组，计划 16 条原生用例、11 组桌面保存／退出／重开。原生期望值、实际执行与通过数分别记录。任何本机适配源缺失都标记 `unavailable`，不生成替代工程。历史补充组使用两份已核对 SHA 的 ZIP 原二进制，不同运行的同一场景不累加。
 
-默认运行当前换皮、松风玩法和本机适配三组，完整计划 16 条原生用例、11 组桌面保存／退出／重开；前一组失败时后续组要用 `--suite` 单独运行。原生期望值、实际执行与通过数分别记录。任何本机适配源缺失都标记 `unavailable`，不生成替代工程。
+当时使用 Node、tsx、Playwright、Electron 和 Ren’Py 8.5.3。证据保存在 `artifacts/editor-plugins-scale-2026-11-26/compatibility/run-*`，包括生产者项目、原生旧档、固定二进制信息、编译源码摘要、游戏日志、实际引擎计数、截图和清理结果。临时编译使用独立的 `.vns-compat-*` 短目录，未覆盖或删除原 ZIP 与工程。
 
-主会话优先复用已有完整 0.8.0 迁移验收，不重复开发旧版生产者：
-
-```powershell
-corepack pnpm exec tsx scripts/verify-released-project-migration.ts
-corepack pnpm exec tsx scripts/verify-released-runtime-migration.ts
-```
-
-这两份现有脚本会在各自证据根创建新的时间戳运行，不读取或清理旧运行。新脚本的 `--suite historical` 使用上述两个真实 ZIP 的原二进制，也可用 `--historical-scenario 0.8.1/authored-derived` 精确复跑；不同运行的同一场景不累加。`--suite current`、`--suite martial`、`--suite adaptations` 可独立运行，`--suite all` 将新旧场景合在同一次运行中。
-
-依赖现有 Node／tsx／Playwright／Electron、`resources/runtime` 的 Ren’Py 8.5.3；默认新增三组不需要解包旧发行。历史补充组另需两份 SHA 固定 ZIP。可用 `VNS_RENPY_SDK` 指定已存在的 SDK；不安装依赖或联网下载。`VNS_INSTALLED_EXE` 应保持未设置，防止误验日常安装版。
-
-所有新证据写入 `artifacts/editor-plugins-scale-2026-11-26/compatibility/run-*`。生产者项目、原生旧档、固定二进制信息、编译源码摘要、游戏日志、实际引擎计数、截图和清理结果单独保留。为避免旧 Windows 发行遇到长路径，临时编译在仓库根下本次独有的 `.vns-compat-*` 短目录内执行；脚本核对该目录的名称、真实绝对路径和非链接属性后只删除该目录。ZIP 与原工程不复制回源、不删除，失败时先保存可用诊断。
-
-本轮验收入口为 `scripts/verify-editor-compatibility.ts`、`scripts/lib/editor-compatibility-fixture.ts`。夹具及旧节点迁移专项 `tests/editor-compatibility.test.ts`、`tests/ui-page-pin-migration.test.ts` 共 17 项通过；静态的节点／台词 ID 保留检查不等同于原生跨版本读档语句定位通过。
+当时的夹具及旧节点迁移专项共 17 项通过；静态的节点／台词 ID 保留检查不等同于原生跨版本读档语句定位通过。

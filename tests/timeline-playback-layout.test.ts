@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { projectGraphs, addProjectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,6 @@ import { linePreviewSnapshot } from '../src/core/line-preview';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
 import { blueprintNodeDefaults, callablePins, connectBlueprintPins } from '../src/core/blueprint';
 import { createVisualObject } from '../src/core/visual-object';
-import { compileProject } from '../src/runtime/compiler';
 import { createProject } from '../src/core/model';
 
 test('legacy overlaps use displayed tracks for raw preview and export without changing timing or source', () => {
@@ -24,9 +24,7 @@ test('legacy overlaps use displayed tracks for raw preview and export without ch
   const actions = expandPreviewActions(project, [{ kind: 'blueprint', blueprintId: graph.id }], context).filter(a => a.kind === 'visual');
   assert.equal(context.incomplete, false);
   assert.ok(actions[0].layer > actions[1].layer);
-  const compiled = compileProject(project), normalized = compileProject(layout);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.deepEqual(compiled.files, normalized.files);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
   assert.deepEqual(project, before);
   // Callers may edit in place; layout must never reuse a stale identity cache.
   graph.nodes.find(n => n.id === first)!.properties.object_duration = 2;
@@ -47,7 +45,6 @@ test('legacy child lanes reserve their full range below a foreground parent trac
   assert.equal(context.incomplete, false);
   const foreground = actions.find(a => a.name === 'foreground')!, nested = actions.filter(a => a.name !== 'foreground');
   assert.ok(foreground.layer > nested[0].layer && nested[0].layer > nested[1].layer);
-  assert.deepEqual(compileProject(project).files, compileProject(timelinePlaybackLayout(project)).files);
   assert.deepEqual(project, before);
 });
 
@@ -61,9 +58,7 @@ test('chapter screens share image track depth in preview and native compilation'
   const actions = () => expandPreviewActions(project, [{ kind: 'blueprint', blueprintId: graph.id }], previewActionContext(project));
   const image = actions().find(action => action.kind === 'visual')!, chapter = actions().find(action => action.kind === 'chapter')!;
   assert.ok(image.kind === 'visual' && chapter.kind === 'chapter' && image.layer > chapter.layer!);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /renpy\.show_screen\("vn_chapter_title",[^\n]+_layer="master", _zorder=vn_bp_layer_base_/);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
   arrangePerformanceTimeline(project, graph, model.clips, [...model.tracks].reverse());
   const reversed = actions(), front = reversed.find(action => action.kind === 'visual')!, back = reversed.find(action => action.kind === 'chapter')!;
   assert.ok(front.kind === 'visual' && back.kind === 'chapter' && front.layer < back.layer!);

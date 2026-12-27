@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { adaptBlueprintNodeToPin, blueprintInputValue, blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
@@ -12,8 +13,6 @@ import { createProject, customUiPageSchema, type BlueprintGraph, type BlueprintN
 import { previewActionContext, previewActionRunner } from '../src/core/preview-actions';
 import { uiConfirmationProjectFormat } from '../src/core/project-format';
 import { changeUiPageParameter, uiPageNodePageId } from '../src/core/ui-page-interface';
-import { blueprintInvocationDefaults } from '../src/runtime/blueprint-invocation-runtime';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject('确认框蓝图'), graph = createBlueprintGraph('function', '订单确认');
@@ -92,14 +91,8 @@ test('foreground scripts pass raw text and sparse transforms, capture outputs in
   yes.properties.outputId = 'flag'; Object.assign(no.properties, { outputId: 'flag', value: true });
   graph.nodes.push(yes, no); synchronizeBlueprintSignatures(project);
   wire(graph, confirm, 'out_muted', yes, 'value'); wire(graph, confirm, 'yes', yes, 'exec_in'); wire(graph, confirm, 'no', no, 'exec_in');
-  const defaults = () => blueprintInvocationDefaults(graph, new Map());
-  const first = defaults(), second = defaults(); first.vn_bp_page_out_muted_confirm_purchase = true;
-  assert.equal(second.vn_bp_page_out_muted_confirm_purchase, false);
-  const built = compileProject(project); assert.deepEqual(built.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const story = built.files['game/story.rpy'];
-  assert.match(story, /call vn_confirm_prompt\("购买\[药剂\]\{吗\}？", "purchase", \{"price": 0, "placement": vn_bp_make_ui_transform\(\{"x": 0, "opacity": 0\.75\}\)\}\) from vn_bp_confirm_confirm_purchase/);
-  assert.match(story, /vn_bp_confirmation_result\(_return\)[\s\S]*?\["outputs"\]\.get\("muted", False\)[\s\S]*?if vn_bp_local\("vn_bp_confirmation_confirm_purchase"\)\["confirmed"\]:/);
-  assert.match(story, /vn_bp_local\("vn_bp_page_out_muted_confirm_purchase"\)[\s\S]*?else:[\s\S]*?= True/);
+
+ assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('background module stores confirmation arguments and resumes only its own ticket and frame', () => {
@@ -108,13 +101,7 @@ test('background module stores confirmation arguments and resumes only its own t
   start.properties.graphId = graph.id; launcher.nodes.push(start); project.blueprints.push(launcher);
   synchronizeBlueprintSignatures(project); wire(launcher, launcher.nodes[0], 'exec', start, 'exec_in');
   assert.deepEqual(blueprintTaskProblems(project, graph.id), []);
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = Object.values(compiled.files).join('\n');
-  assert.match(source, /return \("confirm", "购买\[药剂\]\{吗\}？", "purchase", \{"price": 0, "placement": vn_bp_make_ui_transform/);
-  assert.match(source, /kind="confirm", ticket=[^\n]+inputs=command\[3\]/);
-  assert.match(source, /renpy\.call_in_new_context\("vn_bp_async_confirmation",[^\n]+_clear_layers=False\)/);
-  assert.match(source, /get\("ticket"\) == wait\["ticket"\] and vn_bp_async_owner_alive\(current\)/);
-  assert.match(source, /entry == "__confirm":[\s\S]*?vn_bp_capture_local\("vn_bp_page_out_"[\s\S]*?\["yes" if result\["confirmed"\] else "no"\]/);
+ assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('two pending preview calls keep their confirmation arguments, return values and branches independent', () => {

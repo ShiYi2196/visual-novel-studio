@@ -1,13 +1,13 @@
-import type { Asset, Project, UiComponent } from './model';
+import { effectiveUiComponents, type Asset, type Project, type UiComponent } from './model';
 import { componentFieldValueProblem, componentReferenceValueProblem } from './component-v2-contract';
 import type { ComponentField, ComponentValue, BuiltinComponent } from './component-v2-schema';
-import { uiComponentCatalog, type UiComponentEventDefinition } from './ui-component-catalog';
+import { uiComponentCatalog, uiComponentKinds, type UiComponentEventDefinition } from './ui-component-catalog';
 import { uiProperties, uiPropertyApplies, type UiProperty } from './ui-properties';
 import type { ProjectFormatVersion } from './project-format';
 import { uiMountedBuiltinDescriptions, uiBuiltinAllowedPages, uiBuiltinCornerBadge, type UiBuiltinComponentDescription, type UiBuiltinFieldDescription, type UiBuiltinRenderRoute } from './ui-builtin-description';
 import { uiScrollbarTargetSupports, uiScrollbarType } from './ui-scrollbar';
 import { uiRepeatRow } from './ui-repeat';
-import { isUiSystemPageRole, isUiSystemPresenterHost, uiSystemPresenterMountProblem } from './ui-system-presenters';
+import { isUiSystemPageRole, isUiSystemPresenterHost, uiSystemPresenterMountProblem, uiSystemPresenterType } from './ui-system-presenters';
 import { isManagedListType } from './ui-managed-list-schema';
 import { managedUiListProblems } from './ui-managed-list';
 import { builtinUiPages } from './ui-page-catalog';
@@ -18,21 +18,6 @@ export type { UiBuiltinComponentDescription, UiBuiltinFieldDescription, UiBuilti
 type UiBuiltinAdapterDescription = UiBuiltinComponentDescription & {
   editor: { route: UiBuiltinRenderRoute };
   player: { route: UiBuiltinRenderRoute };
-};
-
-const descriptions: Record<UiComponent['kind'], string> = {
-  text: '在页面上显示文字或通过页面接口更新内容。', button: '接收玩家点击、悬停和键盘输入。', image: '显示图片、纯色或交互状态皮肤。',
-  video: '播放本地视频素材，并报告播放器状态。', spine: '播放已导入的骨骼动画素材。', panel: '组织对象层级、布局和纯逻辑挂载。', progress: '显示可由蓝图更新的数值进度。',
-  choiceList: '显示当前剧情节点提供的选项。', saveSlots: '显示可保存或读取的游戏存档。', preference: '调整指定玩家设置或作品变量。',
-  preferenceChoice: '通过下拉选项调整玩家设置或作品变量。', pauseMenu: '显示游戏暂停菜单区域。', historyList: '显示游戏内对白历史。', galleryGrid: '显示可解锁图鉴内容。',
-  musicTrackList: '显示可播放的音乐条目。', voiceCollection: '显示已解锁的语音条目。', chapterList: '显示可进入的章节。', chapterTitle: '显示剧情章节标题。',
-  messageBox: '显示系统或作者定义的确认内容。', staffRoll: '显示制作人员名单。', keyboard: '为文字输入提供虚拟键盘。', flowchart: '显示玩家剧情进度图。', gameOver: '显示游戏结束后的操作。',
-};
-const renderRoutes: Record<UiComponent['kind'], UiBuiltinRenderRoute> = {
-  text: 'text', button: 'button', image: 'image', video: 'video', spine: 'spine', panel: 'container', progress: 'progress',
-  choiceList: 'collection', saveSlots: 'collection', preference: 'input', preferenceChoice: 'input', pauseMenu: 'collection', historyList: 'collection',
-  galleryGrid: 'collection', musicTrackList: 'collection', voiceCollection: 'collection', chapterList: 'collection', chapterTitle: 'context',
-  messageBox: 'context', staffRoll: 'collection', keyboard: 'context', flowchart: 'collection', gameOver: 'context',
 };
 
 function componentAssetKind(resource: Asset['kind'] | undefined): ComponentField['assetKind'] {
@@ -65,42 +50,19 @@ function describeUiBuiltinAdapter(kind: UiComponent['kind']): UiBuiltinAdapterDe
   const entry = uiComponentCatalog[kind];
   let fields: Readonly<Record<string, UiBuiltinFieldDescription>> | undefined;
   return {
-    type: `ui.${kind}`, version: 1, name: entry.name, description: descriptions[kind],
+    type: `ui.${kind}`, version: entry.version, name: entry.name, description: entry.description,
     get fields() {
       fields ??= Object.fromEntries((Object.keys(uiProperties) as UiProperty[]).filter(property => uiPropertyApplies({ id: 'builtin', page: entry.requiredPage ?? 'custom', kind, text: '', x: 0, y: 0, width: 1, height: 1 }, property)).map(property => [property, uiBuiltinPropertyField(property)]));
       return fields;
     },
     events: entry.events, allowedPages: uiBuiltinAllowedPages,
     minimumProjectFormat: entry.minimumProjectFormat,
-    editor: { route: renderRoutes[kind] }, player: { route: renderRoutes[kind] },
+    editor: { route: entry.route }, player: { route: entry.route },
   };
 }
 
-export const uiBuiltinAdapters = {
-  text: describeUiBuiltinAdapter('text'),
-  button: describeUiBuiltinAdapter('button'),
-  image: describeUiBuiltinAdapter('image'),
-  panel: describeUiBuiltinAdapter('panel'),
-  progress: describeUiBuiltinAdapter('progress'),
-  spine: describeUiBuiltinAdapter('spine'),
-  video: describeUiBuiltinAdapter('video'),
-  choiceList: describeUiBuiltinAdapter('choiceList'),
-  saveSlots: describeUiBuiltinAdapter('saveSlots'),
-  preference: describeUiBuiltinAdapter('preference'),
-  preferenceChoice: describeUiBuiltinAdapter('preferenceChoice'),
-  pauseMenu: describeUiBuiltinAdapter('pauseMenu'),
-  historyList: describeUiBuiltinAdapter('historyList'),
-  galleryGrid: describeUiBuiltinAdapter('galleryGrid'),
-  musicTrackList: describeUiBuiltinAdapter('musicTrackList'),
-  voiceCollection: describeUiBuiltinAdapter('voiceCollection'),
-  chapterList: describeUiBuiltinAdapter('chapterList'),
-  chapterTitle: describeUiBuiltinAdapter('chapterTitle'),
-  messageBox: describeUiBuiltinAdapter('messageBox'),
-  staffRoll: describeUiBuiltinAdapter('staffRoll'),
-  keyboard: describeUiBuiltinAdapter('keyboard'),
-  flowchart: describeUiBuiltinAdapter('flowchart'),
-  gameOver: describeUiBuiltinAdapter('gameOver'),
-} satisfies Readonly<Record<UiComponent['kind'], UiBuiltinAdapterDescription>>;
+export const uiBuiltinAdapters = Object.fromEntries(uiComponentKinds.map(kind => [kind, describeUiBuiltinAdapter(kind)])) as
+  Readonly<Record<UiComponent['kind'], UiBuiltinAdapterDescription>>;
 
 export const uiBuiltinComponentDescriptions: ReadonlyMap<string, UiBuiltinComponentDescription> = new Map([
   ...Object.values(uiBuiltinAdapters).map(description => [description.type, description] as const),
@@ -129,43 +91,77 @@ export function createUiBuiltinMount(description: UiBuiltinComponentDescription,
 export function uiBuiltinAcceptsHost(description: UiBuiltinComponentDescription, owner: UiComponent): boolean {
   return description.attachable === true && description.allowedPages.includes(owner.page)
     && (!description.allowedHostKinds || description.allowedHostKinds.includes(owner.kind))
-    && (isManagedListType(description.type) || description.type === uiScrollbarType ? !!owner.objectRoot && !owner.objectId : description.type === 'systemPresenter' ? isUiSystemPresenterHost(owner) : !owner.objectRoot)
-    && (description.type !== 'systemPresenter' || owner.page === 'custom')
+    && (isManagedListType(description.type) || description.type === uiScrollbarType ? !!owner.objectRoot && !owner.objectId : description.type === uiSystemPresenterType ? isUiSystemPresenterHost(owner) : !owner.objectRoot)
+    && (description.type !== uiSystemPresenterType || owner.page === 'custom')
     && !owner.stageDisplay && !owner.audioSource && !owner.dialogueIndicator;
 }
 
-export function uiBuiltinFieldProblem(project: Project, owner: UiComponent, mount: BuiltinComponent, pageComponents: readonly UiComponent[] = []): string | undefined {
+export function uiBuiltinUniqueness(mount: BuiltinComponent) {
+  const role = mount.type === uiSystemPresenterType && isUiSystemPageRole(mount.fields.role) ? mount.fields.role : undefined;
+  return { key: role ? `${mount.type}:${role}` : mount.type, role };
+}
+
+function projectHostComponents(project: Project, owner: UiComponent): readonly UiComponent[] {
+  if (owner.page === 'custom') {
+    const pages = project.ui.customPages;
+    const page = pages.find(item => item.components.includes(owner)) ?? pages.find(item => item.components.some(component => component.id === owner.id));
+    return page?.components ?? [];
+  }
+  const active = effectiveUiComponents(project.ui);
+  if (active.includes(owner)) return active.filter(component => component.page === owner.page);
+  const scheme = project.ui.instances?.find(instance => instance.components.includes(owner));
+  const components = scheme ? effectiveUiComponents({ ...project.ui, activeInstanceId: scheme.id }) : project.ui.components.includes(owner) ? project.ui.components : active;
+  return components.filter(component => component.page === owner.page);
+}
+
+function builtinHostComponents(project: Project, owner: UiComponent, pageComponents?: readonly UiComponent[]): readonly UiComponent[] {
+  const peers = pageComponents ?? projectHostComponents(project, owner);
+  if (peers.includes(owner)) return peers;
+  return peers.some(component => component.id === owner.id)
+    ? peers.map(component => component.id === owner.id ? owner : component)
+    : [...peers, owner];
+}
+
+export function uiBuiltinFieldProblem(project: Project, owner: UiComponent, mount: BuiltinComponent, pageComponents?: readonly UiComponent[]): string | undefined {
   const description = uiBuiltinDescription(mount.type);
   if (!description) return `找不到内置组件描述“${mount.type}”。`;
   if (mount.version !== description.version) return `内置组件“${description.name}”需要版本 ${description.version}。`;
   if (!description.allowedPages.includes(owner.page)) return `内置组件“${description.name}”不支持此页面。`;
   if (!uiBuiltinAcceptsHost(description, owner)) return `内置组件“${description.name}”不支持此挂载对象。`;
-  if (isManagedListType(mount.type)) return !mount.list ? '缺少列表配置。' : managedUiListProblems(project, owner, mount.list, pageComponents)[0];
-  const sameType = owner.scriptBehaviors?.filter(behavior => behavior.builtin?.type === mount.type) ?? [];
-  if (mount.type !== 'systemPresenter' && sameType.length > 1) return `同一个挂载对象只能添加一个“${description.name}”。`;
-  if (mount.type === 'systemPresenter' && sameType.filter(behavior => behavior.builtin?.fields.role === mount.fields.role).length > 1) return '同一个对象不能重复添加相同的系统呈现用途。';
-  for (const key of Object.keys(mount.fields)) if (!Object.hasOwn(description.fields, key)) return `字段“${key}”不在内置组件“${description.name}”的描述中。`;
-  if (mount.type === 'systemPresenter' && (!isUiSystemPresenterHost(owner) || owner.page !== 'custom' || !isUiSystemPageRole(mount.fields.role))) return '系统呈现只能添加到自定义页面的独立对象，并且必须选择有效的呈现用途。';
+  const { key, role } = uiBuiltinUniqueness(mount);
+  if (mount.type === uiSystemPresenterType && !role) return '系统呈现只能添加到自定义页面的独立对象，并且必须选择有效的呈现用途。';
+  const matches = owner.scriptBehaviors?.filter(behavior => behavior.builtin && uiBuiltinUniqueness(behavior.builtin).key === key) ?? [];
+  if (matches.length > 1) return role ? '同一个对象不能重复添加相同的系统呈现用途。' : `同一个挂载对象只能添加一个“${description.name}”。`;
+  if (isManagedListType(mount.type)) return !mount.list ? '缺少列表配置。' : managedUiListProblems(project, owner, mount.list, builtinHostComponents(project, owner, pageComponents))[0];
+  for (const fieldId of Object.keys(mount.fields)) if (!Object.hasOwn(description.fields, fieldId)) return `字段“${fieldId}”不在内置组件“${description.name}”的描述中。`;
   if (description.editor.route === 'buttonSteps' && (typeof mount.fields.plan !== 'string' || !mount.fields.plan.trim())) return '点击步骤需要指定步骤方案。';
-  if (mount.type === uiScrollbarType && pageComponents.length > 1) {
-    if (uiRepeatRow(pageComponents, owner)) return '滚动条不能挂在重复行里。';
-    const target = pageComponents.find(component => component.id === mount.fields.target);
-    const repeat = target && uiRepeatRow(pageComponents, target);
-    if (mount.fields.target !== undefined && (!target || target.page !== owner.page || !uiScrollbarTargetSupports(target, mount.fields.orientation !== 'horizontal') || repeat && repeat !== target)) return '请选择同页支持该方向的滚动目标。';
+  const usesPage = role || Object.values(description.fields).some(field => {
+    const type = field.type === 'list' ? field.itemType : field.type;
+    return type === 'object' || type === 'component';
+  });
+  const peers = usesPage ? builtinHostComponents(project, owner, pageComponents) : pageComponents ?? [];
+  if (mount.type === uiScrollbarType) {
+    if (uiRepeatRow(peers, owner)) return '滚动条不能挂在重复行里。';
+    if (mount.fields.target !== undefined) {
+      const targets = peers.filter(component => component.id === mount.fields.target && component.page === owner.page);
+      const target = targets.length === 1 ? targets[0] : undefined;
+      const repeat = target && uiRepeatRow(peers, target);
+      if (!target || !uiScrollbarTargetSupports(target, mount.fields.orientation !== 'horizontal') || repeat && repeat !== target) return '请选择同页支持该方向的滚动目标。';
+    }
   }
-  if (mount.type === 'systemPresenter' && pageComponents.length > 1) {
-    const problem = uiSystemPresenterMountProblem(owner, pageComponents, false);
+  if (role) {
+    const problem = uiSystemPresenterMountProblem(owner, peers, false);
     if (problem) return problem;
   }
   for (const [id, field] of Object.entries(description.fields)) {
     const value = mount.fields[id] ?? field.defaultValue;
     if (value === undefined) continue;
-    if (mount.type === 'systemPresenter' && id === 'role' && isUiSystemPageRole(value) && builtinUiPages[value].authoringRetired) continue;
+    if (role && id === 'role' && builtinUiPages[role].authoringRetired) continue;
     if (field.type === 'asset' && value === '') continue;
     const typeProblem = componentFieldValueProblem(field, value);
     if (typeProblem) return `字段“${field.name}”：${typeProblem}`;
     if (typeof value === 'string' && field.maxLength !== undefined && value.length > field.maxLength) return `字段“${field.name}”最多填写 ${field.maxLength} 个字符。`;
-    const referenceProblem = mount.type === uiScrollbarType && id === 'target' ? undefined : componentReferenceValueProblem(project, pageComponents, field, value, owner);
+    const referenceProblem = mount.type === uiScrollbarType && id === 'target' ? undefined : componentReferenceValueProblem(project, peers, field, value, owner);
     if (referenceProblem) return `字段“${field.name}”：${referenceProblem}`;
   }
 }

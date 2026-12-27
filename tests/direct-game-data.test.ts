@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema } from '../src/core/model';
-import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { addGameDataParameter, gameDataGroups, gameDataStack } from '../src/core/game-data';
-import { projectGameDataInUse } from '../src/core/game-data-usage';
 import { evaluateUiValueStack, uiValueSourceDesignContext, uiValueStackProblem } from '../src/core/ui-value-source';
 import { uiValueStackSchema } from '../src/core/ui-value-stack-schema';
 import { withAuthorWorkflowFormat } from '../src/core/project-format';
-import { compileProject } from '../src/runtime/compiler';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { blueprintParameterGroups } from '../src/renderer/blueprint-parameter-groups';
 import { validateProject } from '../src/core/validate';
@@ -49,16 +47,6 @@ test('direct usage opts into format49 while unchanged projects keep their versio
   assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
-test('native compile tracks true dialogue for direct property and blueprint reads without special variables', () => {
-  const project = directGameDataFixture(), built = compileProject(project);
-  assert.deepEqual(built.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.deepEqual([...projectGameDataInUse(project)].sort(), ['dialogue', 'hasSpeaker', 'speaker']);
-  assert.match(built.files['game/story.rpy'], /vn_game_data\("dialogue"\)/);
-  assert.match(built.files['game/story.rpy'], /vn_game_line = \["qa_speaker", "直接读取第一句。"\]/);
-  assert.match(built.files['game/00-vn-game-data.rpy'], /def vn_game_data/);
-  assert.equal(project.variables.some(variable => variable.source), false);
-});
-
 test('blueprint data reads are typed and reevaluated at invocation time', () => {
   const project = directGameDataFixture();
   const context = previewActionContext(project);
@@ -80,17 +68,6 @@ test('existing readonly references remain intact but do not appear as author par
   const original = structuredClone(project);
   assert.ok(!blueprintParameterGroups(project, project.variables, '').some(group => group.variables.some(variable => variable.id === id)));
   assert.deepEqual(project, original);
-});
-
-test('blueprint-only direct data emits the runtime and rejects invented fields', () => {
-  const project = createProject(), graph = createBlueprintGraph('function', '直接读取');
-  const read = blueprintNodeDefaults('getGameData');
-  graph.nodes.push(read); project.blueprints.push(graph);
-  const prepared = withAuthorWorkflowFormat(project), built = compileProject(prepared);
-  assert.deepEqual(built.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.ok(built.files['game/00-vn-game-data.rpy']);
-  read.properties.field = 'not_a_real_field';
-  assert.ok(validateProject(prepared).some(issue => issue.message.includes('游戏数据字段')));
 });
 
 test('story preview reads the last displayed line and clears silent performances', () => {

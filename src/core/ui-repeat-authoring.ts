@@ -1,18 +1,17 @@
 import { gameDataStack, gameDataEntry, gameListData, gameListEntry } from './game-data';
 import type { GameDataKey, GameListKey, Project, UiComponent } from './model';
-import { templatePage } from './ui-component-templates';
+import { templatePage } from './ui-object-authoring';
 import { insertUiAuthoringObject } from './ui-object-recipes';
 import { uiRepeatProblem, uiRepeatSiblings } from './ui-repeat';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 
 type ActionFields = { title: GameDataKey; enabled?: GameDataKey };
-type StatusFields = { source: GameDataKey } | { text: string; name: string; visible: GameDataKey };
-type RowRecipe = { layout: 'textColumns' } | ({ layout: 'action' } & ActionFields) | ({ layout: 'thumbnailAction'; status: StatusFields } & ActionFields);
+type RowRecipe = { layout: 'textColumns' } | ({ layout: 'action' } & ActionFields) | ({ layout: 'thumbnailAction'; status?: GameDataKey } & ActionFields);
 const rowRecipes: Record<GameListKey, RowRecipe> = {
   history: { layout: 'textColumns' },
   choices: { layout: 'action', title: 'choiceText', enabled: 'choiceEnabled' },
-  saveSlots: { layout: 'thumbnailAction', title: 'saveSlotLabel', status: { source: 'saveSlotTime' } },
-  galleryEntries: { layout: 'thumbnailAction', title: 'galleryTitle', status: { name: '锁定提示', text: '未解锁', visible: 'galleryLocked' } },
+  saveSlots: { layout: 'thumbnailAction', title: 'saveSlotLabel', status: 'saveSlotTime' },
+  galleryEntries: { layout: 'thumbnailAction', title: 'galleryTitle' },
 };
 
 export function addUiRepeatContent(project: Project, rowId: string): string[] {
@@ -47,14 +46,12 @@ export function addUiRepeatContent(project: Project, rowId: string): string[] {
     } else {
       if (!list.action) throw new Error(`「${list.name}」没有提供本行操作。`);
       if (recipe.layout === 'thumbnailAction') add('image', { name: '本行缩略图', recordImage: 'thumbnail', assetId: undefined, text: '', x: .02, y: .05, width: .3, height: .9 });
-      const rect = recipe.layout === 'thumbnailAction' ? { x: .35, y: .03, width: .62, height: .5 } : { x: 0, y: 0, width: 1, height: 1 };
+      const rect = recipe.layout === 'thumbnailAction' ? { x: .35, y: recipe.status ? .03 : .25, width: .62, height: .5 } : { x: 0, y: 0, width: 1, height: 1 };
       add('button', { name: list.action.name, text: String(gameDataEntry(recipe.title).sample), ...rect, action: undefined, recordAction: list.action.id,
         propertyControls: { text: follow(recipe.title), ...(recipe.enabled ? { enabled: follow(recipe.enabled) } : {}) } });
-      if (recipe.layout === 'thumbnailAction') {
-        const status = recipe.status;
-        const content: Partial<UiComponent> = 'source' in status ? { name: gameDataEntry(status.source).name, text: gameDataEntry(status.source).name, propertyControls: { text: follow(status.source) } }
-          : { name: status.name, text: status.text, propertyControls: { visible: follow(status.visible) } };
-        add('text', { ...content, x: .35, y: .58, width: .62, height: .38 });
+      if (recipe.layout === 'thumbnailAction' && recipe.status) {
+        const name = gameDataEntry(recipe.status).name;
+        add('text', { name, text: name, propertyControls: { text: follow(recipe.status) }, x: .35, y: .58, width: .62, height: .38 });
       }
     }
     requireProjectFormat(project, pageAndBindingFormat(project));

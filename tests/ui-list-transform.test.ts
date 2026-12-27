@@ -4,13 +4,14 @@ import { createProject, editableUiComponent, effectiveUiComponents, projectSchem
 import { reorderUiList, resolveUiHierarchy, uiListOrder, uiPaintOrder, type UiListChange } from '../src/core/ui-hierarchy';
 import { transformUiRect } from '../src/core/ui-transform';
 
-const box = (id: string, extra: Partial<UiComponent> = {}): UiComponent => ({ id, kind: 'panel', page: 'main', text: '', x: .1, y: .2, width: .4, height: .3, ...extra });
+const box = (id: string, extra: Partial<UiComponent> = {}): UiComponent => ({ id, kind: 'panel', objectRoot: true, page: 'main', text: '', x: .1, y: .2, width: .4, height: .3, ...extra });
 const ids = (components: UiComponent[]) => components.map(c => c.id);
 const apply = (components: UiComponent[], changes: UiListChange[]) => changes.forEach(({ id, change }) => Object.assign(components.find(c => c.id === id)!, change));
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
 test('list moves retain paint order, source array, layers and geometry across saving', () => {
   const p = createProject('独立列表排序');
+  p.schemaVersion = 13;
   p.ui.components = [box('a', { layer: 80 }), box('b', { editor: { hidden: true } }), box('c', { layer: -5 })];
   const before = structuredClone(p.ui.components), paint = ids(uiPaintOrder(before));
   assert.deepEqual(ids(uiListOrder(before)), ['c', 'b', 'a']);
@@ -50,7 +51,10 @@ test('inserting across parents moves the full subtree and preserves its world re
 });
 
 test('reordering an inherited object only overrides that object and retains base propagation', () => {
-  const p = createProject('继承排序'); p.ui.components = [box('a'), box('b'), box('c')];
+  const p = createProject('继承排序');
+  p.schemaVersion = 13;
+  const label: UiComponent = { id: 'b_text', objectId: 'b', kind: 'text', page: 'main', text: '原文字', x: 0, y: 0, width: 1, height: 1 };
+  p.ui.components = [box('a'), box('b'), label, box('c')];
   p.ui.instances = [{ id: 'variant', name: '变体', components: [] }]; p.ui.activeInstanceId = 'variant';
   const original = structuredClone(p.ui.components), paint = ids(uiPaintOrder(effectiveUiComponents(p.ui)));
   const changes = reorderUiList(effectiveUiComponents(p.ui), 'a', 'b', 'before');
@@ -58,8 +62,8 @@ test('reordering an inherited object only overrides that object and retains base
   assert.deepEqual(p.ui.components, original);
   assert.deepEqual(p.ui.instances[0].components.map(c => c.id), ['a']);
   assert.deepEqual(ids(uiPaintOrder(effectiveUiComponents(p.ui))), paint);
-  p.ui.components[1].text = '基础对象的新文字';
-  assert.equal(effectiveUiComponents(p.ui).find(c => c.id === 'b')!.text, '基础对象的新文字');
+  label.text = '基础对象的新文字';
+  assert.equal(effectiveUiComponents(p.ui).find(item => item.id === label.id)!.text, '基础对象的新文字');
   assert.equal(projectSchema.safeParse(p).success, true);
 });
 

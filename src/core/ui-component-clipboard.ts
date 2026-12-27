@@ -2,9 +2,9 @@ import { effectiveUiComponents, effectiveUiTheme, inheritanceReaches, localUiCom
 import type { UiScriptBehavior } from './behavior-script-schema';
 import { clipReference, componentReferences, selectionClips, selectionEventGraphs, transferEventGraphs, validateSharedCallbacks, type UiEventFragment } from './ui-clipboard-events';
 import { prepareUiComponentsForPaste } from './ui-component-page';
-import { uiSharedTemplateFontSize } from './ui-component-templates';
 import { uiSelectionRoots } from './ui-arrange';
-import { detachedUiPartFields, reparentUiComponent, uiAncestors, uiSubtreeIds } from './ui-hierarchy';
+import { assertUiObjectRecords } from './ui-authored-objects';
+import { reparentUiComponent, uiAncestors, uiSubtreeIds } from './ui-hierarchy';
 import { uiPageComponents } from './ui-logic';
 import { cloneData } from './project-mutation';
 import { projectGraphs } from './project-resources';
@@ -41,11 +41,12 @@ function indicatorUses(component: UiComponent, ids: ReadonlySet<string>): boolea
 }
 
 export function requireUiSelectionObjectOwners(components: readonly UiComponent[]): void {
+  assertUiObjectRecords(components, '复制内容');
   const byId = new Map(components.map(component => [component.id, component]));
   for (const component of components) if (component.objectId) {
     const owner = byId.get(component.objectId);
     if (!owner?.objectRoot || owner.kind !== 'panel' || owner.objectId || owner.page !== component.page) throw new Error(`“${componentName(component)}”的所属对象未完整包含在复制内容中，请把所属对象一起复制。`);
-    if (component.parentId || component.layout || component.template || component.templatePart || component.x !== 0 || component.y !== 0 || component.width !== 1 || component.height !== 1) throw new Error(`“${componentName(component)}”的组件布局数据已变化，请重新复制所属对象。`);
+    if (component.parentId || component.layout || component.x !== 0 || component.y !== 0 || component.width !== 1 || component.height !== 1) throw new Error(`“${componentName(component)}”的组件布局数据已变化，请重新复制所属对象。`);
   }
 }
 
@@ -219,15 +220,8 @@ export function pasteUiSelection(project: Project, source: UiSelectionClipboard,
       c.name = componentName(c).slice(0, 115) + ' 副本';
       if (rootIndex !== undefined) {
         c.x += .02; c.y += .02;
-        // A copied part without its template root becomes an ordinary child.
-        Object.assign(c, detachedUiPartFields(c));
       }
     } else c.editor = originalById.get(c.id)!.editor;
-    const template = c.template ?? (c.templatePart === 'title' && c.parentId ? originalById.get(c.parentId)?.template : undefined);
-    if (template && c.templateFontSize !== undefined && c.templateFontSize === c.style?.fontSize) {
-      c.templateFontSize = uiSharedTemplateFontSize(project, template.kind);
-      c.style = { ...c.style, fontSize: c.templateFontSize };
-    }
     if (!cut || otherPage) c.nativeSlot = nativeSlotForCopy(c);
     c.id = componentIds.get(c.id)!;
     if (c.parentId) {

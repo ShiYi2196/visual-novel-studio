@@ -5,10 +5,34 @@ import { isExtensionMediaPath } from '../core/extension-package';
 import { assetResponse, networkAssetResponse } from './asset-response';
 import { checkLocalAssetLinks, externalAssetFile, networkShare, withProjectAssetFile, type AssetOwner } from './network-asset-access';
 import { containedPath } from './project-store';
+import { localResourceBatch } from './resource-paths';
 import { openNetworkFile } from './network-file-reader';
 import { isResolvedSharedMedia, resolveSharedExtensionMedia } from './shared-extension-media';
 
-export function serveProjectAsset(project: AssetOwner, directory: string, asset: Asset, relative: string, request: Request): Promise<Response> {
+function insideProject(base: string, real: string) {
+  const relative = path.relative(base, real);
+  return !!relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+}
+
+export function localProjectAssetBatch(directory: string) {
+  const root = path.resolve(directory);
+  const resolve = localResourceBatch(root);
+  let base: Promise<string> | undefined;
+  return async (asset: Asset, signal: AbortSignal) => {
+    if (externalAssetFile(asset) || isExtensionMediaPath(asset.path)) throw new Error('此素材需要单独读取。');
+    const declared = containedPath(root, asset.path);
+    await checkLocalAssetLinks(declared, root, signal);
+    const resolved = await resolve(asset, signal);
+    if (path.relative(declared, resolved)) await checkLocalAssetLinks(resolved, root, signal);
+    signal.throwIfAborted();
+    const [owner, real] = await Promise.all([base ??= fs.realpath(root), fs.realpath(resolved)]);
+    signal.throwIfAborted();
+    if (!insideProject(owner, real)) throw new Error('素材路径离开作品目录。');
+    return real;
+  };
+}
+
+export function serveProjectAsset(project: AssetOwner, directory: string, asset: Asset, relative: string, request: Request, highWaterMark?: number): Promise<Response> {
   const external = externalAssetFile(asset, relative);
   return withProjectAssetFile(project, directory, asset, relative, async (file, signal) => {
     if (external && networkShare(external) && signal) return networkAssetResponse(await openNetworkFile(file, signal), request, signal,
@@ -16,11 +40,11 @@ export function serveProjectAsset(project: AssetOwner, directory: string, asset:
     const real = await fs.realpath(file);
     signal?.throwIfAborted();
     if (!external) {
-      const base = await fs.realpath(directory), subpath = path.relative(base, real);
-      if ((!subpath || subpath === '..' || subpath.startsWith('..' + path.sep) || path.isAbsolute(subpath)) && !isResolvedSharedMedia(base, relative, real)) return new Response(null, { status: 404 });
+      const base = await fs.realpath(directory);
+      if (!insideProject(base, real) && !isResolvedSharedMedia(base, relative, real)) return new Response(null, { status: 404 });
     }
     signal?.throwIfAborted();
-    return assetResponse(real, request, signal);
+    return assetResponse(real, request, signal, external ? undefined : highWaterMark);
   }, { signal: request.signal });
 }
 
@@ -36,7 +60,6 @@ export async function serveUnlistedProjectFile(directory: string, relative: stri
     }
   }
   const real = await fs.realpath(file);
-  const subpath = path.relative(await fs.realpath(directory), real);
-  if (!subpath || subpath === '..' || subpath.startsWith('..' + path.sep) || path.isAbsolute(subpath)) return new Response(null, { status: 404 });
+  if (!insideProject(await fs.realpath(directory), real)) return new Response(null, { status: 404 });
   return assetResponse(real, request);
 }

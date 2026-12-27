@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { Project, UiComponent } from '../../src/core/model';
+import type { Project } from '../../src/core/model';
+import { addUiObjectComponent, insertUiObject } from '../../src/core/ui-objects';
+import { openEngineComponentMenu } from './engine-component-menu-editor';
 import { openDisclosureAncestors } from './ui-disclosures';
 import { openUiPrefabLibrary } from './ui-design-controls';
 
@@ -9,11 +11,10 @@ export function addEngineComponentBuiltinFixture(project: Project) {
   const assetId = 'qa_item_art_02';
   assert.ok(project.assets.some(asset => asset.id === assetId && asset.kind === 'image'));
   assert.ok(!project.ui.components.some(component => component.id === rootId || component.id === imageId));
-  const root: UiComponent = { id: rootId, name: '角标验收对象', kind: 'panel', objectRoot: true, page: 'say', text: '', x: .73, y: .18, width: .20, height: .14 };
-  project.ui.components.push(root, {
-    id: imageId, name: '角标验收图像', kind: 'image', objectId: rootId, page: root.page, text: '', x: 0, y: 0, width: 1, height: 1,
-    style: { background: '#255867' },
-  });
+  insertUiObject(project, 'ui:say', undefined, { name: '角标验收对象', x: .81, y: .16, width: .16, height: .14 }).id = rootId;
+  addUiObjectComponent(project, 'ui:say', rootId, 'image', {
+    name: '角标验收图像', imageMode: 'color', style: { background: '#255867' },
+  }).id = imageId;
   return { rootId, imageId, assetId };
 }
 
@@ -35,16 +36,14 @@ export async function checkEngineComponentBuiltin(page: Page, { rootId, imageId,
   const inspector = page.locator('.ui-inspector:visible');
   const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
   const cornerType = 'ui.cornerBadge', baseLabel = '新到', overrideLabel = '本地短签';
-  const member = inspector.locator(`[data-ui-object-component="${imageId}"]`);
+  await select(rootId);
+  const { cards, menu, search } = await openEngineComponentMenu(page, rootId);
+  const member = cards.locator(`[data-ui-object-component="${imageId}"]`);
   const fields = member.locator(`[data-ui-builtin-fields="${cornerType}"]`);
   const overlay = page.locator(`.ui-component[data-component-id="${imageId}"] [data-ui-builtin-overlay]`);
-  await select(rootId);
-  await expect(inspector.locator('.ui-component-add-menu')).toHaveCount(1);
-  await button(inspector, '为当前对象添加组件').click();
-  const menu = inspector.locator('.ui-component-add-menu:popover-open');
-  await menu.getByRole('searchbox').fill('角标尺寸');
-  await menu.locator(`[data-ui-add-option="${cornerType}"]`).click();
-  await expect(menu).toHaveCount(0);
+  await search.fill('角标尺寸');
+  await menu.locator(`[data-ui-add-group="builtin"] [data-ui-add-option="${cornerType}"]`).click();
+  await expect(menu).toBeHidden();
   await openDisclosureAncestors(fields);
   await fields.getByLabel('角标图片', { exact: true }).selectOption(assetId);
   await fields.getByLabel('短标签', { exact: true }).fill(baseLabel);
@@ -59,8 +58,10 @@ export async function checkEngineComponentBuiltin(page: Page, { rootId, imageId,
   });
   assert.ok(Math.abs(geometry.left) <= 1 && Math.abs(geometry.bottom) <= 1 && Math.abs(geometry.ratio - .35) < .015, JSON.stringify(geometry));
   const mount = (await save()).ui.components.find(item => item.id === imageId)?.scriptBehaviors?.find(item => item.builtin?.type === cornerType);
-  assert.deepEqual(mount?.builtin?.fields, { asset: assetId, label: baseLabel, position: 'bottomLeft', scale: .35 });
-  assert.equal(mount?.graphId, '');
+  assert.ok(mount?.builtin);
+  assert.deepEqual(mount.builtin.fields, { asset: assetId, label: baseLabel, position: 'bottomLeft', scale: .35 });
+  assert.equal(mount.graphId, '');
+  await expect(overlay).toHaveAttribute('data-ui-builtin-overlay', mount.id);
   await capture('builtin-corner-badge-canvas');
 
   await button(member, '移除图标角标').click();
@@ -74,14 +75,14 @@ export async function checkEngineComponentBuiltin(page: Page, { rootId, imageId,
   const library = await openUiPrefabLibrary(page);
   await library.getByLabel('新预制体名称', { exact: true }).fill(prefabName);
   await button(library, '从选中控件创建').click();
-  await expect(library.getByRole('status')).toContainText('预制体已创建');
+  await expect(library.getByRole('status').filter({ hasText: '预制体已创建' })).toBeVisible();
   assert.ok(await library.evaluate(element => element.getBoundingClientRect().width) >= 800);
   await capture('builtin-prefab-created');
   await button(library, '放入当前页面').click(); await expect(library).toHaveCount(0);
   const placed = await save();
   const prefab = placed.ui.prefabs?.find(item => item.name === prefabName);
   assert.ok(prefab);
-  const prefabImage = prefab.components.find(item => item.kind === 'image');
+  const prefabImage = prefab.components.find(item => item.kind === 'image' && item.objectId === prefab.rootId);
   const instance = placed.ui.prefabInstances?.find(item => item.prefabId === prefab.id);
   assert.ok(prefabImage && instance);
   await select(instance.rootId);

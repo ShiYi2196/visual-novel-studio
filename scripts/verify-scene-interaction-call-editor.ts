@@ -31,8 +31,9 @@ const scene: DesktopAcceptanceModule = {
       assert.doesNotMatch(await source.inputValue(), /【(?:signal_room|detail_target|detail_b)】/);
       await context.capture('01-single-scene-command');
       await openStoryMode(page, 'script');
-      await page.locator(`#node-${ids.call}`).click();
+      await page.locator(`#node-${ids.call} .node-summary`).click();
       await expect(page.getByRole('region', { name: '场景交互调用设置' })).toBeVisible();
+      await expect(page.getByLabel('调用玩法预设', { exact: true }).locator('option:checked')).toContainText('场景交互 · 当前作品');
       await button(page, '打开编辑页').click(); await expect(workspace()).toBeVisible();
     });
     await context.check('编辑页声明剧情和数值参数，默认值可修改且整步撤销', async () => {
@@ -72,14 +73,17 @@ const scene: DesktopAcceptanceModule = {
       await context.capture('02-scene-parameters');
       await workspace().locator('.scene-parameters > summary').click();
     });
-    await context.check('互动点添加播放剧情，改用场景参数，复制和删除各自的操作', async () => {
+    await context.check('互动点添加进入剧情操作，改用场景参数，复制和删除各自的操作', async () => {
       await workspace().getByRole('button', { name: '添加互动点', exact: true }).click();
       await workspace().getByLabel('互动点名称', { exact: true }).fill('控制台'); await workspace().getByLabel('互动点点击后内容').click();
       await workspace().getByLabel('互动点纵向', { exact: true }).fill('60'); await workspace().getByLabel('互动点点击后内容').click();
       await operations().getByRole('button', { name: '添加操作', exact: true }).click();
       const menu = page.getByRole('dialog', { name: '可添加的点击步骤', exact: true });
-      await menu.getByRole('button', { name: '播放剧情', exact: true }).click();
+      await menu.getByRole('button', { name: '进入剧情', exact: true }).click();
+      await menu.getByRole('searchbox', { name: '搜索剧情段落', exact: true }).fill('旧记录');
       await menu.getByLabel('剧情段落', { exact: true }).selectOption(ids.detailA);
+      await expect(menu.getByRole('button', { name: '添加选定步骤', exact: true })).toBeEnabled();
+      await context.capture('02b-inline-story-target');
       await menu.getByRole('button', { name: '添加选定步骤', exact: true }).click();
       await operations().getByLabel('剧情来源', { exact: true }).selectOption('parameter');
       await operations().getByRole('button', { name: '剧情位置来源与叠加', exact: true }).click();

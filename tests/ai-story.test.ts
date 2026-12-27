@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject } from '../src/core/model';
 import { buildAiStory } from '../src/core/ai-story';
 import { prepareAiChanges, applyAiChanges } from '../src/core/ai';
 import { projectToText, applyTextScript } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const p = createProject('原作品');
@@ -36,10 +36,8 @@ test('one story draft becomes editable connected scenes, linked portraits, relia
   assert.equal(project.nodes.flatMap(n => n.kind === 'passage' ? n.lines : [])[0].voiceId, 'voice');
   const parsed = applyTextScript(project, projectToText(project));
   assert.deepEqual(parsed.issues.filter(i => i.severity === 'error'), []);
-  assert.deepEqual(compileProject(parsed.project).diagnostics.filter(i => i.severity === 'error'), []);
+  assert.deepEqual(validateProject(parsed.project).filter(i => i.severity === 'error'), []);
   assert.equal(parsed.project.nodes.filter(n => n.kind === 'end').length, 2);
-  assert.ok(compileProject(project).files['game/story.rpy'].includes('vn_blueprint_builtin_ending_performance'));
-  assert.doesNotMatch(Object.values(compileProject(project).files).join('\n'), /vn_ending/);
 });
 
 test('a generated graph rejects dangling targets, isolated branches, endless routes and fabricated or wrong-class media', () => {
@@ -59,7 +57,7 @@ test('new characters remain explicit missing-art roles with working default disp
   const result = buildAiStory(p, raw);
   assert.match(result.warnings.join('\n'), /陌生人/);
   assert.ok(result.project.characters.find(c => c.name === '陌生人')?.expressions.length === 0);
-  assert.deepEqual(compileProject(result.project).diagnostics.filter(i => i.severity === 'error'), []);
+  assert.deepEqual(validateProject(result.project).filter(i => i.severity === 'error'), []);
 });
 
 test('AI scene editing preserves unrelated entry actions, respects selected scenes and detects stale scene changes', () => {

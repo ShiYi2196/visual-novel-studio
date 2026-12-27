@@ -14,7 +14,7 @@ const rgb = (hex: string) => `rgb(${[1, 3, 5].map(offset => parseInt(hex.slice(o
 export async function prepareSkinUiFixture({ project, fixtureDirectory }: AuthorUiFixture) {
   const assetPath = 'assets/skin_proof_font.ttf';
   await mkdir(path.join(fixtureDirectory, 'assets'), { recursive: true });
-  await copyFile(path.resolve('resources/runtime/renpy/common/DejaVuSans.ttf'), path.join(fixtureDirectory, assetPath));
+  await copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts', 'consola.ttf'), path.join(fixtureDirectory, assetPath));
   project.assets.push({ id: fontId, kind: 'font', name: '灯塔字体', path: assetPath });
   project.variables.push({ id: 'skin_name', name: '灯塔呼号', type: 'string', initial: '', persistent: false }, { id: 'skin_weather', name: '港口天气', type: 'string', initial: '晴天', persistent: false, setting: { options: ['晴天', '雾天'] } }, { id: 'skin_lamp', name: '点亮航灯', type: 'boolean', initial: true, persistent: false });
   project.ui.pages = { ...project.ui.pages, messageBox: { layout: 'native', appearance: { textColor: colors.confirmText, accent: colors.confirmAccent, fontAssetId: '' } } };
@@ -121,7 +121,7 @@ export async function verifySkinUi(page: Page, shot: AuthorUiShot, context?: Aut
       const confirm = frame.getByRole('group', { name: '标准确认框预演', exact: true }), cancel = confirm.getByRole('button', { name: '取消' });
       await expect(confirm).toBeVisible();
       await expect(confirm).toHaveCSS('color', rgb(colors.confirmText));
-      await expect(confirm).toHaveCSS('font-family', /vns_runtime_default/);
+      await expect(confirm).toHaveCSS('font-family', /^"?Microsoft YaHei UI"?,/);
       await expect(base).toHaveCSS('color', rgb(colors.text));
       await cancel.hover();
       await surfaceColor(cancel, colors.confirmAccent);

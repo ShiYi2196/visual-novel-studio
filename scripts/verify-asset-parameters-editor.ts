@@ -6,7 +6,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createProject, projectSchema, type Project } from '../src/core/model';
 import { projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { createUiDesignObject, editUiDesignMember } from './lib/ui-design-controls';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
@@ -79,8 +79,8 @@ try {
   assert.equal(component?.assetParameterId, variable!.id);
   assert.notEqual(component?.assetId, imageB.id);
   assert.equal(final.variables.find(item => item.id === variable!.id)?.initial, imageB.id);
-  assert.deepEqual(compileProject(final).diagnostics.filter(item => item.severity === 'error'), []);
-  report.checks.push('图片组件的“图片来源”可选图片参数；只改参数初始值时画布随之切换（组件自身图片不变），保存后编译无错误。');
+  assert.deepEqual(validateProject(final).filter(item => item.severity === 'error'), []);
+  report.checks.push('图片组件的“图片来源”可选图片参数；只改参数初始值时画布随之切换（组件自身图片不变），保存后工程校验无错误。');
   assert.deepEqual(errors, []);
   report.status = 'passed';
 } catch (error) {

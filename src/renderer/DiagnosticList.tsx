@@ -33,7 +33,10 @@ function DiagnosticItem({ issue, project, parsed, document, chapters, mode, onLo
   const sourceLine = diagnosticSourceLine(issue, parsed);
   const visibleLine = sourceLine && document ? diagnosticTextLine(document, sourceLine, chapters) : undefined;
   const text = destination?.kind === 'text' || destination?.kind === 'story' && (mode === 'text' && !!sourceLine || !!issue.sourceLine);
-  const action = !destination || !onLocate ? '查看说明' : text ? '定位文本' : destination.kind === 'story' ? '定位模块' : destination.kind === 'blueprint' ? '定位蓝图' : destination.kind === 'ui' ? '定位控件' : destination.kind === 'asset' ? '查看素材' : '设置入口';
+  const action = !destination || !onLocate ? '查看说明' : text ? '定位文本'
+    : destination.kind === 'story' ? '定位模块' : destination.kind === 'blueprint' ? '定位蓝图'
+    : destination.kind === 'ui' ? '定位控件' : destination.kind === 'asset' ? '查看素材'
+    : destination.kind === 'gameFlow' ? '定位流程' : '设置入口';
   const guidance = issue.help ?? (destination?.kind === 'blueprint' ? '检查此蓝图节点的参数和连线。' : destination?.kind === 'story' || destination?.kind === 'text' ? '点击定位，在对应的段落或指令处检查提示中提到的内容。' : destination?.kind === 'asset' ? '打开对应素材，检查文件是否存在、类型是否正确。' : '根据这条提示检查作品设置、素材或界面配置。');
   return <article ref={row} className={'diagnostic-item ' + issue.severity} data-code={issue.code} data-node-id={issue.nodeId} data-component-id={issue.ui?.componentId} data-ui-instance-id={issue.ui?.instanceId} data-ui-page-id={issue.ui?.customPageId ?? issue.ui?.page}>
     <div className="diagnostic-item-heading">

@@ -1,13 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createProject, type UiComponent } from '../src/core/model';
+import { createProject, type Project, type UiComponent } from '../src/core/model';
 import { uiPropertyControlDesignSnapshot } from '../src/core/ui-property-control-snapshot';
 import { applyUiRectChanges, planUiArrangement, uiRectChangeProblem } from '../src/core/ui-arrange';
 import { reparentUiComponent, reorderUiList, resolveUiHierarchy } from '../src/core/ui-hierarchy';
 
-const object = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({ id, name: id, kind: 'text', page: 'main', text: '原设计文字', x: .1, y: .2, width: .3, height: .1, ...patch });
+const object = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({ id, name: id, kind: 'panel', objectRoot: true, page: 'main', text: '', x: .1, y: .2, width: .3, height: .1, ...patch });
+
+function addMember(project: Project, id: string, patch: Partial<UiComponent> = {}) {
+  const root = object(`${id}_object`);
+  const member: UiComponent = { id, name: id, kind: 'text', objectId: root.id, page: root.page, text: '原设计文字', x: 0, y: 0, width: 1, height: 1, ...patch };
+  project.ui.components.push(root, member);
+  return member;
+}
+
 function scene() {
   const project = createProject('属性来源画布');
+  project.schemaVersion = 13;
   project.width = 1000; project.height = 500;
   project.variables = [
     { id: 'position', name: '位置', type: 'number', initial: .45, persistent: false },
@@ -20,24 +29,23 @@ function scene() {
 }
 
 test('design snapshot reads parameter initial values without changing defaults or running page events', () => {
-  const project = scene(), component = object('caption', { binding: 'title', style: { opacity: .8, fontSize: 30 }, propertyControls: {
+  const project = scene(), component = addMember(project, 'caption', { binding: 'title', style: { opacity: .8, fontSize: 30 }, propertyControls: {
     text: { mode: 'follow', parameterId: 'caption' }, opacity: { mode: 'sync', parameterId: 'alpha' },
     visible: { mode: 'follow', parameterId: 'visibility' },
   } });
-  project.ui.components = [component];
   const before = structuredClone(project), snapshot = uiPropertyControlDesignSnapshot(project, component);
   assert.equal(snapshot.component.text, '参数文字'); assert.equal(snapshot.component.binding, undefined);
   assert.equal(snapshot.component.style?.opacity, .5); assert.equal(snapshot.values.visible, false);
   snapshot.component.style!.fontSize = 45;
   assert.deepEqual(project, before);
-  const plain = object('plain');
+  const plain = addMember(project, 'plain');
   assert.equal(uiPropertyControlDesignSnapshot(project, plain).component, plain);
 });
 
 test('linked media uses its explicit source, including empty, without the legacy fallback covering it', () => {
   const project = scene();
   project.variables.push({ id: 'legacy', name: '旧图片源', type: 'asset', assetKind: 'image', initial: 'old_image', persistent: false }, { id: 'picture', name: '图片', type: 'asset', assetKind: 'image', initial: '', persistent: false });
-  const image = object('image', { kind: 'image', assetId: 'old_image', assetParameterId: 'legacy', propertyControls: { image: { mode: 'sync', parameterId: 'picture' } } });
+  const image = addMember(project, 'image', { kind: 'image', assetId: 'old_image', assetParameterId: 'legacy', propertyControls: { image: { mode: 'sync', parameterId: 'picture' } } });
   const before = structuredClone(image), snapshot = uiPropertyControlDesignSnapshot(project, image);
   assert.equal(snapshot.component.assetId, ''); assert.equal(snapshot.component.assetParameterId, undefined);
   assert.deepEqual(image, before);
@@ -46,7 +54,7 @@ test('linked media uses its explicit source, including empty, without the legacy
 test('design numeric value clamps only its display and linked range retains untouched endpoints', () => {
   const project = scene();
   project.variables.push({ id: 'value', name: '进度', type: 'number', initial: 90, persistent: false }, { id: 'max', name: '显示上限', type: 'number', initial: 40, persistent: false });
-  const component = object('slider', { kind: 'preference', parameterId: 'value', controlRange: { min: 20, max: 100, step: 2 }, propertyControls: {
+  const component = addMember(project, 'slider', { kind: 'preference', parameterId: 'value', controlRange: { min: 20, max: 100, step: 2 }, propertyControls: {
     numberValue: { mode: 'follow', parameterId: 'value' }, maximum: { mode: 'sync', parameterId: 'max' },
   } });
   const before = structuredClone(project), original = structuredClone(component), snapshot = uiPropertyControlDesignSnapshot(project, component);
@@ -114,7 +122,7 @@ test('distribution rejects all interior changes when one moved position belongs 
 
 test('unlinked children move in their linked parent frame without saving the parent parameter', () => {
   const project = scene();
-  project.ui.components = [object('parent', { kind: 'panel', height: .7, propertyControls: { width: { mode: 'follow', parameterId: 'width' } } }), object('child', { parentId: 'parent' })];
+  project.ui.components = [object('parent', { height: .7, propertyControls: { width: { mode: 'follow', parameterId: 'width' } } }), object('child', { parentId: 'parent' })];
   const shown = () => project.ui.components.map(component => uiPropertyControlDesignSnapshot(project, component).component);
   const before = resolveUiHierarchy(shown(), { viewport: project }).find(row => row.component.id === 'child')!.geometry!.bounds;
   const plan = planUiArrangement(shown(), ['child'], project, { kind: 'move', delta: { x: 12, y: 0 } });
@@ -126,7 +134,7 @@ test('unlinked children move in their linked parent frame without saving the par
 
 test('reparent protects parameter-defined frames while list order remains editable', () => {
   const project = scene();
-  const linked = object('linked', { propertyControls: { x: { mode: 'follow', parameterId: 'position' } } }), parent = object('parent', { kind: 'panel' });
+  const linked = object('linked', { propertyControls: { x: { mode: 'follow', parameterId: 'position' } } }), parent = object('parent');
   const components = [linked, parent], before = structuredClone(components);
   assert.throws(() => reparentUiComponent(components, 'linked', 'parent', project), /已关联参数/);
   assert.ok(reorderUiList(components, 'linked', 'parent', 'before', project).length);
@@ -135,7 +143,7 @@ test('reparent protects parameter-defined frames while list order remains editab
 
 test('reparent includes linked sibling sizes and visibility that determine the destination slot', () => {
   const project = scene();
-  const components = [object('row', { kind: 'panel', x: 0, width: 1, layout: { version: 1, flow: 'horizontal' } }),
+  const components = [object('row', { x: 0, width: 1, layout: { version: 1, flow: 'horizontal' } }),
     object('sibling', { parentId: 'row', propertyControls: { width: { mode: 'follow', parameterId: 'width' } } }),
     object('target', { parentId: 'row' }), object('moved', { x: .8 }), object('unrelated')];
   assert.throws(() => reparentUiComponent(components, 'moved', 'target', project), /已关联参数/);

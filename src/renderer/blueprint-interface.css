@@ -4,6 +4,12 @@
 .blueprint-usage-section li button { text-align: left; white-space: normal; max-width: 100%; line-height: 1.6; }
 .blueprint-usage-section small { display: block; color: var(--muted); margin-top: 3px; }
 .blueprint-interface-card textarea { min-height: 48px; resize: vertical; }
+.blueprint-output-status { min-width: 0; padding: 6px 0; border-block: 1px solid var(--editor-border); overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.blueprint-output-gaps { display: grid; gap: 4px; margin-bottom: 5px; }
+.blueprint-output-gaps select { min-width: 0; width: 100%; text-overflow: ellipsis; }
+.blueprint-output-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--editor-muted); font-size: 12px; }
+.blueprint-output-links .text-button { min-height: 24px; padding: 0; font-size: inherit; }
+.blueprint-output-links .text-button:focus-visible { outline: 2px solid var(--editor-accent); outline-offset: 1px; }
 .blueprint-interface-members { min-width: 0; border-top: 1px solid var(--editor-border); margin-top: 14px; padding-top: 5px; }
 .blueprint-properties-scroll > .blueprint-interface-members:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .blueprint-interface-members .blueprint-interface-card { --editor-text: var(--editor-raised-text); --editor-muted: var(--editor-raised-muted); margin: 8px 0 0; padding: 8px; border-radius: 4px; }
@@ -24,3 +30,14 @@
 .blueprint-interface-dialog-body li { border-left: 3px solid #d9a354; padding: 8px 12px; background: #d9a35412; margin-bottom: 8px; overflow-wrap: anywhere; }
 .blueprint-interface-dialog-body li strong { font-size: 13px; }
 .blueprint-interface-dialog-body li p { margin: 5px 0 0; font-size: 12px; }
+.blueprint-promote-dialog { width: min(430px, calc(100vw - 40px)); }
+.blueprint-promote-dialog .blueprint-interface-dialog-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.blueprint-promote-dialog p { margin: 0; overflow-wrap: anywhere; font-size: 13px; }
+.blueprint-promote-dialog label { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; font-size: 12px; }
+.blueprint-promote-dialog :is(input, select) { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.blueprint-promote-dialog .muted { color: var(--muted); font-size: 12px; }
+.blueprint-promote-default { display: grid; grid-template-columns: 76px auto minmax(0, 1fr); align-items: baseline; padding: 9px 0; border-block: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.blueprint-promote-default .blueprint-member-type { font-size: 12px; color: inherit; }
+.blueprint-promote-default strong { margin-left: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 96px; overflow: auto; color: var(--text); }
+.blueprint-properties .blueprint-promote-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.blueprint-properties .blueprint-promote-action { display: inline-flex; gap: 5px; align-items: center; justify-content: center; white-space: nowrap; }

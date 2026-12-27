@@ -51,7 +51,7 @@ export function describeResourceShare(data: ResourceShareData): ResourceShareSum
   if (missing.size) warnings.push(`${missing.size} 项素材未附文件，请在导入时为每项指定对应素材。`);
   if (data.systemPages.length) warnings.push('资源包包含系统页面。导入这些页面会替换目标工程中对应的基础页面布局。');
   if (data.body.gameRuntime) warnings.push('资源包包含游戏运行时常驻对象及组件。目标作品已有的同类系统功能不会被覆盖；冲突时需要先在游戏运行时常驻对象中解除对应功能。');
-  if (data.body.assets?.some(asset => asset.kind === 'script')) warnings.push('附带的本机脚本按普通文件导入，试玩或生成游戏时仍须通过本机指纹信任。');
+  if (data.body.assets?.some(asset => asset.kind === 'script')) warnings.push('旧版脚本仅作为文件保留。请先将调用改为蓝图，才能试玩或导出。');
   return { items: source.filter(item => roots.has(item.key)), dependencies: data.entries.filter(item => !roots.has(item.key)), assets,
     missingAssets: data.missingAssets, systemPages: data.systemPages, warnings, problems: [] };
 }

@@ -9,7 +9,7 @@ import type { Ux26DesktopContext, Ux26DesktopModule } from './ux26-desktop-conte
 const ids = {
   page: 'ux_object_events', otherPage: 'ux_object_events_other', graph: 'ux_objects_graph', otherGraph: 'ux_objects_other_graph',
   root: 'ux_author_object', otherRoot: 'ux_other_object', child: 'ux_child_object', image: 'ux_map_image', otherImage: 'ux_stamp_image', button: 'ux_object_button',
-  legacy: 'ux_old_button', legacyTitle: 'ux_old_title', repeat: 'ux_history_row',
+  childButton: 'ux_tool_button', childTitle: 'ux_tool_title', repeat: 'ux_history_row',
   pageInput: 'ux_page_caption', pageOutput: 'ux_page_done', state: 'ux_page_state',
   existingImageEvent: 'ux_existing_image_event',
 } as const;
@@ -24,11 +24,11 @@ function fixture(name: string): Project {
     part(ids.root, '码头工作台', { objectRoot: true }),
     part(ids.image, '航线轮廓图', { kind: 'image', objectId: ids.root }),
     part(ids.otherImage, '天气预报图章', { kind: 'image', objectId: ids.root }),
-    part(ids.button, '登记操作', { kind: 'button', objectId: ids.root }),
+    part(ids.button, '登记操作', { kind: 'button', objectId: ids.root, skin: { hideText: true } }),
     part(ids.child, '独立工具盒', { objectRoot: true, parentId: ids.root }),
-    part(ids.repeat, '台词记录行模板', { objectRoot: true, parentId: ids.root, repeat: { source: 'history' } }),
-    part(ids.legacy, '旧版入口', { kind: 'button', text: '旧版入口', template: { kind: 'imageButton' }, x: .6 }),
-    part(ids.legacyTitle, '旧入口附属标题', { kind: 'text', text: '原有子标题', parentId: ids.legacy, templatePart: 'title' }),
+    part(ids.childTitle, '工具盒标题', { kind: 'text', text: '打开工具盒', objectId: ids.child }),
+    part(ids.childButton, '工具盒交互', { kind: 'button', objectId: ids.child, skin: { hideText: true } }),
+    part(ids.repeat, '台词记录行', { objectRoot: true, parentId: ids.root, repeat: { source: 'history' } }),
   ] }, { id: ids.otherPage, name: '另一张码头页面', modal: true, components: [part(ids.otherRoot, '另一页的工作台', { objectRoot: true })] });
   project.ui.pageInterfaces = { [ids.page]: { version: 1, inputs: [{ id: ids.pageInput, name: '显示文案', direction: 'input', dataType: 'string', required: false, defaultValue: '工作台' }],
     outputs: [{ id: ids.pageOutput, name: '是否完工', direction: 'output', dataType: 'boolean', required: false, defaultValue: false }] } };
@@ -67,7 +67,15 @@ async function expandComponent(context: Ux26DesktopContext, id: string) {
   await expect(component).toBeVisible();
   if (await component.getAttribute('open') === null) await component.locator(':scope > summary').click();
   await expect(component).toHaveJSProperty('open', true);
+  await expect(component.locator('.ui-event-control-details')).toBeVisible();
   return component;
+}
+
+async function imageEvent(component: Locator, name: string) {
+  const action = button(component, name);
+  if (!await action.isVisible()) await component.getByText('更多事件', { exact: true }).click();
+  await expect(action).toBeVisible();
+  return action;
 }
 
 interface Point { x: number; y: number }
@@ -160,8 +168,8 @@ export const acceptance: Ux26DesktopModule = {
   async run(context) {
     await context.design(ids.page);
     await events(context);
-    const expectedRows = [ids.root, ids.child, ids.repeat, ids.legacy].sort();
-    await context.check('对象目录只列对象和旧独立控件，按组件名检索宿主且画布选择独立', async () => {
+    const expectedRows = [ids.root, ids.child, ids.repeat].sort();
+    await context.check('对象目录按根分行，搜索直接成员定位宿主并保留画布选择', async () => {
       const rows = directory(context).locator('[data-ui-event-object-id]');
       await expect(rows).toHaveCount(expectedRows.length);
       assert.deepEqual((await rows.evaluateAll(items => items.map(item => item.getAttribute('data-ui-event-object-id')))).sort(), expectedRows);
@@ -180,17 +188,21 @@ export const acceptance: Ux26DesktopModule = {
       await expect(group(context, ids.otherImage)).toContainText('天气预报图章');
       await expect(group(context, ids.button)).toContainText('登记操作');
       await expect(group(context, ids.child)).toHaveCount(0);
+      await expect(group(context, ids.childTitle)).toHaveCount(0);
+      await search.fill('工具盒标题');
+      await expect(rows).toHaveCount(1);
+      await row(context, ids.child).click();
+      await expect(group(context, ids.childTitle)).toContainText('工具盒标题');
+      await expect(button(group(context, ids.childButton), '点击时')).toBeVisible();
+      await expect(group(context, ids.button)).toHaveCount(0);
       await search.fill('');
-      await row(context, ids.legacy).click();
-      await expect(group(context, ids.legacyTitle)).toContainText('旧入口附属标题');
-      await expect(group(context, ids.legacy).getByRole('button', { name: '点击时', exact: true })).toBeVisible();
-      await context.capture('object-directory-legacy');
+      await context.capture('object-directory-child-members');
     });
 
     await context.check('同类成员独立创建、定位并添加控制节点；设计定位打开正确组件', async () => {
       await row(context, ids.root).click();
       const first = await expandComponent(context, ids.image), second = await expandComponent(context, ids.otherImage);
-      const existing = button(first, '图片加载成功时'), add = button(second, '图片加载成功时');
+      const existing = await imageEvent(first, '图片加载成功时'), add = await imageEvent(second, '图片加载成功时');
       await expect(existing).toHaveText('定位 →'); await expect(add).toHaveText('＋ 添加');
       await add.click();
       const afterAdd = graphOf(await context.save());
@@ -218,13 +230,12 @@ export const acceptance: Ux26DesktopModule = {
       const graph = graphOf(await context.read()), show = graph.nodes.find(node => node.type === 'event'); assert.ok(show);
       await directory(context).locator(`[data-event-node-id="${show.id}"]`).click();
       await expect(card(context, show.id)).toHaveClass(/\bselected\b/);
-      const iface = directory(context).getByRole('region', { name: '页面输入与结果', exact: true });
+      const iface = directory(context).getByRole('region', { name: '页面输入与输出', exact: true });
       await iface.locator(`[data-page-parameter-id="${ids.pageInput}"]`).getByRole('button', { name: /^编辑页面/u }).click();
       await expect(details(context).getByLabel('显示文案 · 默认值', { exact: true })).toHaveValue('工作台');
       await iface.locator(`[data-page-parameter-id="${ids.pageOutput}"]`).getByRole('button', { name: /^编辑页面/u }).click();
       await expect(details(context).locator(`[data-detail-id="page-output:${ids.page}:${ids.pageOutput}"]:visible`)).toBeVisible();
-      const state = directory(context).locator('.blueprint-state-panel');
-      await state.getByRole('combobox', { name: '状态列表作用域', exact: true }).selectOption('page');
+      const state = directory(context).getByRole('region', { name: '页面变量', exact: true });
       await state.locator(`[data-state-variable-id="${ids.state}"]`).getByRole('button', { name: /^编辑变量/u }).click();
       await expect(details(context).getByRole('spinbutton', { name: '状态初始值 已登记数', exact: true })).toHaveValue('2');
     });
@@ -246,7 +257,9 @@ export const acceptance: Ux26DesktopModule = {
       await pointerDrag(context.page, await center(handle), await blankPoint(canvas(context)));
       const picker = context.page.getByRole('dialog', { name: '添加蓝图节点', exact: true });
       await expect(picker.locator(`[data-node-picker-item="member:${ids.otherImage}"]`)).toBeVisible();
-      await expect(picker.locator(`[data-node-picker-item="member:${ids.legacyTitle}"]`)).toHaveCount(0);
+      const members = picker.locator('[data-node-picker-item^="member:"]');
+      assert.deepEqual((await members.evaluateAll(items => items.map(item => item.getAttribute('data-node-picker-item')))).sort(),
+        [ids.image, ids.otherImage, ids.button].map(id => `member:${id}`).sort());
       await picker.locator(`[data-node-picker-item="member:${ids.otherImage}"]`).click();
       const connected = graphOf(await context.save()), member = connected.nodes.find(node => node.type === 'getUiObjectComponent'); assert.ok(member);
       assert.equal(member.properties.memberId, ids.otherImage); assert.equal(member.properties.memberKind, 'image');
@@ -313,7 +326,7 @@ export const acceptance: Ux26DesktopModule = {
       assert.ok(updated.links.some(link => link.fromNodeId === member.id && link.fromPinId === 'component' && link.toNodeId === added[0].id && link.toPinId === 'componentId'));
     });
 
-    await context.check('其他作品、跨页、错误方案与重复模板拖放被拒绝，不增加节点', async () => {
+    await context.check('其他作品、跨页、错误方案、成员冒充对象与重复行拖放被拒绝，不增加节点', async () => {
       const original = await context.read(), here = graphOf(original).nodes.length, elsewhere = graphOf(original, ids.otherGraph).nodes.length;
       const reference = { version: 1, projectId: original.id, pageId: ids.page, objectId: ids.root, instanceId: 'custom' } as const;
       const status = context.page.locator('.blueprint-status:visible');
@@ -331,6 +344,7 @@ export const acceptance: Ux26DesktopModule = {
       };
       await rejectOnCanvas(ids.root, { ...reference, projectId: 'external_project' }, '其他作品', here);
       await rejectOnCanvas(ids.root, { ...reference, instanceId: 'other_scheme' }, '当前方案', here);
+      await rejectOnCanvas(ids.root, { ...reference, objectId: ids.childButton }, '不能作为单一对象引用', here);
       await rejectOnCanvas(ids.root, { ...reference, objectId: ids.repeat }, '不能作为单一对象引用', here);
       await row(context, ids.root).click();
       await expect(detail(context, `component:${ids.root}`)).toBeVisible();
@@ -348,7 +362,7 @@ export const acceptance: Ux26DesktopModule = {
       await expect(separator).toHaveAttribute('aria-valuenow', '199');
       await row(context, ids.root).click();
       const member = await expandComponent(context, ids.otherImage);
-      await expect(button(member, '图片加载失败时')).toBeVisible();
+      await imageEvent(member, '图片加载失败时');
       for (const theme of ['codexDark', 'codexLight'] as const) {
         await context.setTheme(theme);
         await context.assertNoHorizontalOverflow('对象事件 199px · ' + theme, details(context), 199);

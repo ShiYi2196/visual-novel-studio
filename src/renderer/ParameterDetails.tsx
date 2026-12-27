@@ -1,18 +1,22 @@
-import { useContext, useMemo, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { useContext, useId, useMemo, useState } from 'react';
+import { Gauge, LocateFixed, Monitor, Trash2 } from 'lucide-react';
 import { variableAssetKind, type Project, type Variable } from '../core/model';
+import { createParameterHud, createParameterProgress, parameterHudPlacement, parameterProgressProblem, parameterProgressRange, parameterProgressSettings, parameterProgressSource, updateParameterProgress, type ProgressRange } from '../core/parameter-hud';
 import { parameterKindNames, parameterNameProblem, parameterRange, parameterResetsWithSettings, parameterSets, parameterSetFor, type ParameterKind } from '../core/parameter-sets';
 import { createParameterControl, parameterControlPageProblem, parameterControlPlacement } from '../core/ui-parameter-object-authoring';
-import { changeParameterStorage, parameterExtensionProtection, parameterUsages, type ParameterUsage } from '../core/parameter-usages';
+import { changeParameterStorage, parameterExtensionProtection, parameterUsages, type ParameterUsageEntry } from '../core/parameter-usages';
 import { gameDataEntry, gameListEntry } from '../core/game-data';
 import { displayScale } from '../core/preferences';
 import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
+import { formatUiText } from '../core/ui-text-format';
 import type { Commit } from './editor';
 import { Field, ParameterKindSelect, ValueInput } from './components';
+import { GameRuntimeNavigation } from './game-runtime-navigation';
 import { NumberInput } from './NumberInput';
 import { ParameterNameInput } from './ParameterNameInput';
 import { ParameterUsageList } from './ParameterUsageList';
 import { ParameterBehaviorFields } from './ParameterBehaviorFields';
+import { ParameterHudVisibility } from './ParameterHudVisibility';
 import { RuntimeParameterObservation } from './ParameterNavigation';
 
 type EditParameter = (change: (variable: Variable) => void) => void;
@@ -51,6 +55,106 @@ function ParameterNumberControlFields({ variable, edit }: { variable: Variable; 
   </>;
 }
 
+type PlaceHud = (label: string, memberId: string | undefined, create: (draft: Project) => { memberId: string }) => void;
+
+type ProgressPlacementProps = { project: Project; variable: Variable; place: PlaceHud; commit: Commit };
+
+function ParameterProgressPlacement(props: ProgressPlacementProps) {
+  const { project, variable } = props;
+  const { pageId, memberId, saved, locked, problem } = useMemo(() => parameterProgressSettings(project, variable.id), [project, variable.id]);
+  const identity = [project.id, pageId, memberId, saved?.min, saved?.max, locked].join(':');
+  return <ParameterProgressForm key={identity} {...props} memberId={memberId} saved={saved} locked={locked} problem={problem} />;
+}
+
+function ParameterProgressForm({ project, variable, place, commit, memberId, saved, locked, problem }: ProgressPlacementProps & {
+  memberId?: string; saved?: ProgressRange; locked: boolean; problem?: string;
+}) {
+  const [draft, setDraft] = useState<{ min?: string; max?: string }>({});
+  const [error, setError] = useState('');
+  const hintId = useId(), errorId = useId();
+  const percent = variable.setting?.display === 'percent';
+  const unit = percent ? '' : variable.setting?.unit ?? '';
+  const defaults = saved ?? parameterProgressRange(variable);
+  const min = draft.min ?? String(defaults.min), max = draft.max ?? String(defaults.max);
+  const range = { min: min === '' ? NaN : Number(min), max: max === '' ? NaN : Number(max) };
+  const rangeProblem = parameterProgressProblem(range);
+  const initial = rangeProblem ? 0 : parameterProgressSource(variable, range).initial;
+  const issue = problem || error || ((!memberId || saved) ? rangeProblem : undefined);
+  const changed = !!saved && (saved.min !== range.min || saved.max !== range.max);
+  const reset = () => { setDraft({}); setError(''); };
+  const apply = () => {
+    if (!saved || !memberId || !changed || rangeProblem) return;
+    try {
+      const result = commit('修改进度条范围', current => {
+        if (current.id !== project.id) throw new Error('当前作品已变化，请重新选择参数。');
+        updateParameterProgress(current, variable.id, memberId, saved, range);
+      }, { separate: true });
+      if (result !== false) reset();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+  };
+  return <div className="parameter-hud-row">
+    <button type="button" className="small-button" data-parameter-progress-action={memberId ? 'locate' : 'create'} disabled={!memberId && !!issue}
+      aria-describedby={issue ? errorId : hintId} onClick={() => place('添加进度条', memberId, current => createParameterProgress(current, variable.id, range))}>
+      {memberId ? <><LocateFixed size={14} aria-hidden="true" />定位到进度条</> : <><Gauge size={14} aria-hidden="true" />添加进度条</>}
+    </button>
+    {memberId && (locked || !saved) ? <p id={hintId} className="parameter-help">
+      {locked ? '进度条或所属对象已锁定。' : '进度条使用常驻画布中的自定义公式。'}
+    </p> : <details className="parameter-progress-range">
+      <summary id={hintId}>{rangeProblem ? '修改进度条范围' : `范围 ${range.min}～${range.max}${unit} · 初始进度 ${formatUiText(initial, { version: 1, number: 'percent' })}`}{changed && ' · 未应用'}</summary>
+      <div className="parameter-progress-fields">
+        {(['min', 'max'] as const).map(key => {
+          const label = key === 'min' ? '最小值' : '最大值';
+          return <Field key={key} layout="stacked" label={unit ? `${label}（${unit}）` : label}>
+            <input type="number" step="any" aria-label={`进度条${label}`} aria-invalid={!!rangeProblem} aria-describedby={issue ? errorId : undefined}
+              value={key === 'min' ? min : max} onChange={event => { setError(''); setDraft({ ...draft, [key]: event.currentTarget.value }); }} />
+          </Field>;
+        })}
+      </div>
+      <p className="parameter-help">{percent && '百分比按 0～1 填写，0.5 表示 50%。'}最小值对应 0%，最大值对应 100%。范围只影响显示。</p>
+      {saved && <div className="parameter-progress-actions">
+        <button type="button" className="small-button" disabled={!changed || !!issue} onClick={apply}>应用范围</button>
+        <button type="button" className="small-button" disabled={!changed && !error} onClick={reset}>取消修改</button>
+      </div>}
+    </details>}
+    {memberId && !locked && <ParameterHudVisibility project={project} variableId={variable.id} kind="progress" commit={commit} />}
+    {issue && <p id={errorId} className="parameter-form-error" role="alert">{issue}</p>}
+  </div>;
+}
+
+function ParameterHudPlacement({ project, variable, commit }: { project: Project; variable: Variable; commit: Commit }) {
+  const openGameRuntime = useContext(GameRuntimeNavigation);
+  const { memberId, problem } = useMemo(() => parameterHudPlacement(project, variable.id), [project, variable.id]);
+  const [error, setError] = useState('');
+  const hintId = useId();
+  if (!openGameRuntime) return null;
+  const place: PlaceHud = (label, existing, create) => {
+    setError('');
+    try {
+      let target = existing;
+      if (!target) {
+        const result = commit(label, draft => {
+          if (draft.id !== project.id) throw new Error('当前作品已变化，请重新选择参数。');
+          target = create(draft).memberId;
+        }, { separate: true });
+        if (result === false) return;
+      }
+      if (target) openGameRuntime({ uiComponentId: target, pageView: 'design' });
+    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+  };
+  return <section className="parameter-detail-section parameter-hud-placement" aria-label="游戏画面">
+    <div className="parameter-hud-row">
+      <button type="button" className="small-button" data-parameter-hud-action={memberId ? 'locate' : 'create'} aria-describedby={hintId} disabled={!memberId && !!problem}
+        onClick={() => place('显示在游戏画面', memberId, draft => createParameterHud(draft, variable.id))}>
+        {memberId ? <><LocateFixed size={14} aria-hidden="true" />定位到常驻画布</> : <><Monitor size={14} aria-hidden="true" />显示在游戏画面</>}
+      </button>
+      <p id={hintId} className="parameter-help">{problem || (memberId ? '文字已关联这个参数。' : '在常驻画布添加文字，游戏中随参数值自动更新。')}</p>
+      {memberId && <ParameterHudVisibility project={project} variableId={variable.id} kind="text" commit={commit} />}
+    </div>
+    {variable.type === 'number' && <ParameterProgressPlacement key={variable.setting?.display} project={project} variable={variable} place={place} commit={commit} />}
+    {error && <p className="parameter-form-error" role="alert">{error}</p>}
+  </section>;
+}
+
 function ParameterControlPlacement({ project, variable, commit, openUi }: {
   project: Project; variable: Variable; commit: Commit; openUi: (id: string, pageId?: string) => void;
 }) {
@@ -87,9 +191,10 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
   project: Project; variable: Variable; edit: EditParameter; commit: Commit;
   onRename: (name: string) => void;
   move: (setId: string) => void; remove: () => void; changeKind: (kind: ParameterKind) => void;
-  openUi?: (id: string, pageId?: string) => void; locate?: (usage: ParameterUsage) => void; copyReference: () => void;
+  openUi?: (id: string, pageId?: string) => void; locate?: (usage: ParameterUsageEntry) => void; copyReference: () => void;
 }) {
   const usages = useMemo(() => parameterUsages(project, variable.id), [project, variable.id]);
+  const boundToTrigger = usages.some(({ location }) => location.kind === 'sceneObject' || location.kind === 'scenePrefab');
   const observed = useContext(RuntimeParameterObservation);
   const observation = observed?.projectId === project.id ? observed : undefined;
   const runtimeValue = observation?.values && Object.hasOwn(observation.values, variable.id) ? observation.values[variable.id] : undefined;
@@ -137,6 +242,7 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
         <p className="parameter-help">这里编辑的是初始值，不会立即改变正在试玩的游戏。未保存的剧情进度不会单独保存；返回标题不等于删除存档。</p>
       </details></>}
     </section>
+    {!variable.source && !variable.persistent && variable.type !== 'asset' && <ParameterHudPlacement key={variable.id} project={project} variable={variable} commit={commit} />}
     {game ? <section className="parameter-detail-section"><h3>如何使用</h3>
       {game.list ? <ul className="parameter-usage" data-game-list={game.list}>
         <li>先做一行：在界面里选中一个面板，把属性面板中“按数据重复”的数据来源选为「{gameListEntry(game.list).name}」。游戏会为每条记录显示一份这个面板，外面的面板是列表所在的区域。</li>
@@ -165,7 +271,8 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
       {openUi && <ParameterControlPlacement project={project} variable={variable} commit={commit} openUi={openUi} />}
     </details>}
     <details className="ui-property-group parameter-advanced"><summary>分组与文本引用</summary>
-      <div className="parameter-inline-fields"><Field label="所属参数集"><select aria-label="所属参数集" value={set.id} onChange={event => move(event.target.value)}>{sets.map(set => <option key={set.id} value={set.id}>{set.name}</option>)}</select></Field></div>
+      <div className="parameter-inline-fields"><Field label="所属参数集"><select aria-label="所属参数集" value={set.id} onChange={event => move(event.target.value)}>{sets.map(set => <option key={set.id} value={set.id} disabled={boundToTrigger && set.kind !== 'story'}>{set.name}</option>)}</select></Field></div>
+      {boundToTrigger && <p className="parameter-help">场景触发器绑定的开关只能移至故事参数集。可在「使用位置」调整绑定。</p>}
       <p className="parameter-help">移动分组保留已有引用、保存和恢复配置。这里列出直接绑定；控件事件会继续沿用控件的绑定。</p>
       {!game && <button type="button" className="small-button" onClick={copyReference}>复制文本引用</button>}
     </details>

@@ -48,6 +48,28 @@ test('confirmation inside a menu returns to that menu without closing its caller
  const returned = sample([...events, click('yes'), click('menu_return')]); assert.equal(returned.pageId, 'ui:main'); assert.equal(returned.variables.after, 2);
 });
 
+test('标题直达或设置中打开可选页，关闭回到原实例，仍待外层菜单完成才继续蓝图', () => {
+ const { project, sample } = fixture();
+ const add = (id: string, page: 'main' | 'preferences' | 'staff', action: 'voiceSettings' | 'staff' | 'return') =>
+  project.ui.components.push({ id, page, action, kind: 'button', text: id, x: .1, y: .91, width: .2, height: .06 });
+ add('title_mixer', 'main', 'voiceSettings');
+ add('credits', 'preferences', 'staff');
+ add('close_credits', 'staff', 'return');
+ const start = sample([]);
+ const returned = sample([click('title_mixer'), click('voices_return')]);
+ assert.equal(returned.pageId, 'ui:main');
+ assert.equal(returned.layers.at(-1)?.instance, start.layers.at(-1)?.instance);
+ for (const [open, dismiss, target] of [['credits', 'close_credits', 'ui:staff'], ['voices', 'voices_return', 'ui:voiceSettings']] as const) {
+  const menu = sample([click('open_menu')]);
+  const events = [click('open_menu'), click(open)];
+  assert.equal(sample(events).pageId, target);
+  const parent = sample([...events, click(dismiss)]);
+  assert.equal(parent.pageId, 'ui:preferences');
+  assert.equal(parent.layers.at(-1)?.instance, menu.layers.at(-1)?.instance);
+  assert.equal(parent.variables.after, 0);
+  assert.equal(sample([...events, click(dismiss), click('menu_return')]).variables.after, 1);
+ }
+});
 test('Escape and right-click in character settings return to preferences before ending the menu call', () => {
  const { sample } = fixture();
  for(const event of [{kind:'key',key:'K_ESCAPE'},{kind:'cancelPage',pageId:'ui:voiceSettings'}] as UiPreviewEvent[]){

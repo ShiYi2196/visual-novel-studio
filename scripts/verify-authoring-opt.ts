@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { createServer } from 'vite';
 import { PNG } from 'pngjs';
@@ -21,7 +20,7 @@ await fs.mkdir(path.dirname(projectFile), { recursive: true });
 const project = createProject('统一资源与试玩验收'); project.width = 1280; project.height = 720;
 const button = (id: string, page: UiComponent['page'], text: string, x: number, y: number, action: UiComponent['action'], extra: Partial<UiComponent> = {}): UiComponent => ({ id, name: text, kind: 'button', page, text, action, x, y, width: .5, height: .14, style: { fontSize: 28, background: '#256a86', textColor: '#ffffff' }, ...extra });
 project.ui.pages = { ...project.ui.pages, main: { layout: 'custom', background: '#132738' }, preferences: { layout: 'custom', background: '#20322f' } };
-project.ui.components = [button('qa_preferences', 'main', '打开设置', .25, .4, 'preferences'), button('qa_enable', 'preferences', '开启语音延续', .1, .3, 'setPlayerPreference', { width: .38, preference: 'voiceSustain', preferenceValue: true }), button('qa_disable', 'preferences', '关闭语音延续', .52, .3, 'setPlayerPreference', { width: .38, preference: 'voiceSustain', preferenceValue: false }), button('qa_return', 'preferences', '返回标题', .25, .65, 'return')];
+project.ui.components = [button('qa_start', 'main', '开始游戏', .25, .18, 'start'), button('qa_preferences', 'main', '打开设置', .25, .4, 'preferences'), button('qa_enable', 'preferences', '开启语音延续', .1, .3, 'setPlayerPreference', { width: .38, preference: 'voiceSustain', preferenceValue: true }), button('qa_disable', 'preferences', '关闭语音延续', .52, .3, 'setPlayerPreference', { width: .38, preference: 'voiceSustain', preferenceValue: false }), button('qa_return', 'preferences', '返回标题', .25, .65, 'return')];
 project.ui.customPages = [{ id: 'qa_overlay', name: '覆盖弹窗验收', modal: true, background: '#24323b', components: [button('qa_overlay_control', 'custom', '覆盖画布控件', 0, 0, 'return', { width: 1, height: 1, layer: 30 })] }];
 project.variables = [{ id: 'qa_score', name: '验收数值', type: 'number', initial: 42, persistent: false, parameterSetId: 'qa_set' }];
 project.parameterSets = [{ id: 'qa_set', name: '验收参数集', kind: 'story' }];
@@ -37,29 +36,14 @@ for (const [name, width, height] of [['portrait', 9, 24], ['panorama', 64, 9]] a
 }
 const wav = Buffer.alloc(44 + 22050 * 2); wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(22050, 24); wav.writeUInt32LE(44100, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
 await fs.writeFile(path.join(path.dirname(projectFile), 'assets/audio.wav'), wav);
-await fs.mkdir(path.join(path.dirname(projectFile), 'scripts'), { recursive: true });
-await fs.writeFile(path.join(path.dirname(projectFile), 'scripts/observe.rpy'), `init 1001 python:
-    import json as qa_json
-    qa_last_state = None
-    qa_state_number = 0
-    def qa_observe_menu():
-        global qa_last_state, qa_state_number
-        state = dict(main=renpy.get_screen("main_menu") is not None, preferences=renpy.get_screen("preferences") is not None, voiceSustain=vn_preference_get("voiceSustain"))
-        if state != qa_last_state:
-            qa_last_state = state
-            qa_state_number += 1
-            print("VNS_QA_STATE:" + qa_json.dumps(state), flush=True)
-            renpy.screenshot(renpy.config.basedir + "/qa-menu-" + str(qa_state_number) + ".png")
-    config.periodic_callbacks.append(qa_observe_menu)
-`);
-project.assets = [{ id: 'qa_image', name: '验收图片', kind: 'image', path: 'assets/image.png' }, { id: 'qa_audio', name: '验收音频', kind: 'audio', path: 'assets/audio.wav' }, { id: 'qa_observe', name: '菜单验收探针', kind: 'script', path: 'scripts/observe.rpy' }, { id: 'qa_portrait', name: '竖幅透明图片与很长的资源名称不会改变卡片尺寸', kind: 'image', path: 'assets/portrait.png' }, { id: 'qa_panorama', name: '宽幅透明图片', kind: 'image', path: 'assets/panorama.png' }];
+project.assets = [{ id: 'qa_image', name: '验收图片', kind: 'image', path: 'assets/image.png' }, { id: 'qa_audio', name: '验收音频', kind: 'audio', path: 'assets/audio.wav' }, { id: 'qa_portrait', name: '竖幅透明图片与很长的资源名称不会改变卡片尺寸', kind: 'image', path: 'assets/portrait.png' }, { id: 'qa_panorama', name: '宽幅透明图片', kind: 'image', path: 'assets/panorama.png' }];
 project.contentBrowser = { folders: [{ id: 'qa_mixed', name: '验收混合资源' }, { id: 'qa_nested', name: '深层文件夹', parentId: 'qa_mixed' }], assignments: { 'asset:qa_image': 'qa_mixed', 'asset:qa_portrait': 'qa_mixed', 'asset:qa_panorama': 'qa_mixed', 'asset:qa_audio': 'qa_nested', 'blueprint:qa_graph': 'qa_nested' }, favorites: [] };
 project.scriptText = currentScriptText(projectToText(project));
 await fs.writeFile(projectFile, JSON.stringify(projectSchema.parse(project), null, 2));
 const server = installedExecutable ? undefined : await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**', '**/work/**'] } } });
 await server?.listen();
 let app: ElectronApplication | undefined, page: Page | undefined, phase = 'launch';
-const checks: string[] = [], errors: string[] = [], nativeEvidence: unknown[] = [], layoutEvidence: unknown[] = [];
+const checks: string[] = [], errors: string[] = [], previewEvidence: unknown[] = [], layoutEvidence: unknown[] = [];
 const measureCards = (browser: Locator) => browser.locator('.content-items [data-content-key]').evaluateAll(elements => elements.map(element => {
   const [card, thumbnail, name, glyph] = [element, element.querySelector('.content-thumbnail'), element.querySelector('strong'), element.querySelector('.content-type-icon')].map(target => target ? { width: Math.round(target.getBoundingClientRect().width * 100) / 100, height: Math.round(target.getBoundingClientRect().height * 100) / 100 } : undefined);
   const image = element.querySelector<HTMLImageElement>('.content-thumbnail img');
@@ -78,11 +62,6 @@ const checkGrid = async (browser: Locator) => {
   return cards;
 };
 const saved = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
-const native = (hwnd: string, command = 'inspect', x = 0, y = 0) => new Promise<any>((resolve, reject) => {
-  assert.match(hwnd, /^\d+$/);
-  const child = spawn(path.join(root, 'resources/runtime/lib/py3-windows-x86_64/python.exe'), [path.join(root, 'scripts/lib/native-preview.py'), hwnd, command, String(x), String(y)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '', err = ''; child.stdout.on('data', data => out += data); child.stderr.on('data', data => err += data); child.once('error', reject); child.once('close', code => code === 0 ? resolve(JSON.parse(out)) : reject(new Error(err)));
-});
 try {
   app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl: server ? 'http://127.0.0.1:' + (server.httpServer!.address() as { port: number }).port : undefined });
   page = await app.firstWindow(); const currentPage = page;
@@ -91,7 +70,6 @@ try {
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
   await page.evaluate(() => { const state = window as any; state.__authoringEvents = []; window.studio!.onRuntimeEvent(event => state.__authoringEvents.push(event)); });
   const events = () => currentPage.evaluate(() => (window as any).__authoringEvents as RuntimeEvent[]);
-  const menuState = async () => { const value = (await events()).filter(event => event.kind === 'log' && event.message.startsWith('VNS_QA_STATE:')).at(-1); return value ? JSON.parse(value.message.slice('VNS_QA_STATE:'.length)) : {}; };
   const clickTab = async (id: string) => currentPage.locator(`[data-workspace-tab="${id}"]`).click();
   const menu = (label: string) => currentPage.getByRole('menuitem', { name: label, exact: true });
   phase = 'resource filters'; await clickTab('assets');
@@ -203,36 +181,37 @@ try {
   await app.evaluate(({ ipcMain }) => { const state = globalThis as any; ipcMain.removeHandler('studio:save'); ipcMain.handle('studio:save', state.qaSaveHandler); });
   assert.equal((await events()).filter(event => event.kind === 'preview').length, 0);
   for (const mode of ['embedded', 'window'] as const) {
-    phase = 'native preview ' + mode;
+    phase = 'Godot 试玩 ' + mode;
     if (mode === 'window') { await page.getByRole('button', { name: '作品设置', exact: true }).click(); await page.getByRole('button', { name: '试玩设置', exact: true }).click(); await page.getByLabel('试玩方式', { exact: true }).selectOption('window'); await page.getByRole('button', { name: '完成', exact: true }).click(); }
+    const offset = (await events()).length;
     await page.getByRole('button', { name: '试玩', exact: true }).click();
     await expect(page.locator('.play-workspace')).toHaveAttribute('data-preview-state', /running|failed/, { timeout: 60000 });
     assert.equal(await page.locator('.play-workspace').getAttribute('data-preview-state'), 'running', await page.locator('.play-workspace').innerText());
-    const event = (await events()).filter(event => event.kind === 'preview' && event.phase === 'running').at(-1)!; assert.ok(event.windowId); const hwnd = event.windowId;
-    await expect.poll(async () => (await native(hwnd)).visible).toBe(true); await expect.poll(async () => (await menuState()).main).toBe(true);
+    const latest = async () => (await events()).slice(offset).filter(event => event.kind === 'preview' && event.phase).at(-1);
+    await expect.poll(latest).toMatchObject({ engine: 'godot', mode, phase: 'running', visible: true, firstFramePending: false });
+    const event = (await latest())!;
+    assert.ok(event.windowId && event.sessionId);
+    const expectPhase = (phase: string) => expect.poll(latest, { timeout: 15_000 }).toMatchObject({ sessionId: event.sessionId, phase });
     const savedPreview = await saved(); assert.ok(savedPreview.scriptText?.content.includes('自动保存后的台词')); assert.equal(savedPreview.ui.components.find(component => component.id === 'qa_preferences')!.name, '试玩前自动保存的按钮'); assert.equal(savedPreview.playerDefaults?.musicVolume, .41);
-    await native(hwnd, 'focus'); await native(hwnd, 'click', .5, .47); await expect.poll(async () => (await menuState()).preferences).toBe(true);
-    await native(hwnd, 'click', .29, .37); await expect.poll(async () => (await menuState()).voiceSustain).toBe(true);
-    await page.getByRole('button', { name: '返回编辑', exact: true }).click(); await expect(page.locator('.play-workspace')).toHaveCount(0); await expect.poll(async () => (await native(hwnd)).visible).toBe(false); await expect.poll(async () => (await native(hwnd)).enabled).toBe(false);
-    await page.getByRole('button', { name: '返回试玩画面', exact: true }).click(); await expect(page.locator('.play-workspace')).toHaveAttribute('data-preview-state', 'running'); await expect.poll(async () => (await native(hwnd)).visible).toBe(true); await expect.poll(async () => (await native(hwnd)).enabled).toBe(true);
-    await native(hwnd, 'focus'); await native(hwnd, 'click', .71, .37); await expect.poll(async () => (await menuState()).voiceSustain).toBe(false);
-    await clickTab('assets'); await expect(browser).toBeVisible(); await expect.poll(async () => (await native(hwnd)).visible).toBe(false);
-    await page.getByRole('button', { name: '返回试玩画面', exact: true }).click(); await expect.poll(async () => (await native(hwnd)).visible).toBe(true);
-    await page.getByRole('button', { name: '项目窗口', exact: true }).click(); await expect(page.locator('.project-browser')).toBeVisible(); await expect.poll(async () => (await native(hwnd)).exists).toBe(false); await expect(page.locator('.play-workspace')).toHaveCount(0);
-    nativeEvidence.push({ mode, event, closed: await native(hwnd), menu: await menuState() });
+    await page.getByRole('button', { name: '返回编辑', exact: true }).click(); await expect(page.locator('.play-workspace')).toHaveCount(0); await expectPhase('paused');
+    await page.getByRole('button', { name: '返回试玩画面', exact: true }).click(); await expectPhase('running');
+    await clickTab('assets'); await expect(browser).toBeVisible(); await expectPhase('paused');
+    await page.getByRole('button', { name: '返回试玩画面', exact: true }).click(); await expectPhase('running');
+    await page.getByRole('button', { name: '项目窗口', exact: true }).click(); await expect(page.locator('.project-browser')).toBeVisible(); await expectPhase('idle'); await expect(page.locator('.play-workspace')).toHaveCount(0);
+    previewEvidence.push({ mode, event, closed: await latest() });
     await page.screenshot({ path: path.join(output, '04-project-window-' + mode + '.png') });
     await page.getByRole('button', { name: '返回当前工程', exact: true }).click();
-    checks.push(mode + '：实际鼠标可打开游戏设置并改变选项；返回编辑/切换资源隐藏并暂停，返回试玩恢复输入，项目窗口关闭游戏进程。');
+    checks.push(mode + '：Godot 首帧可见，返回编辑和切换资源时暂停，返回试玩后继续原会话，打开项目窗口后停止。');
   }
   await page.reload(); await enterFixtureProject(page, projectFile); await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
   await page.getByRole('button', { name: '作品设置', exact: true }).click(); await page.getByRole('button', { name: '试玩设置', exact: true }).click(); await expect(page.getByLabel('试玩方式', { exact: true })).toHaveValue('window'); await page.getByRole('button', { name: '完成', exact: true }).click();
   checks.push('试玩前保存文本、界面草稿、玩家默认值；保存失败/取消不启动，试玩方式重开工程后保留。');
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, errors, nativeEvidence, layoutEvidence }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, errors, previewEvidence, layoutEvidence }, null, 2));
 } catch (error) {
   await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
   const runtime = await page?.evaluate(() => ((window as any).__authoringEvents ?? []).slice(-50)).catch(() => []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, error: String(error), checks, errors, nativeEvidence, runtime }, null, 2)); throw error;
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, error: String(error), checks, errors, previewEvidence, runtime }, null, 2)); throw error;
 } finally {
   await page?.evaluate(() => window.studio?.controlPreview?.('stop')).catch(() => {});
   await app?.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(window => window.destroy())).catch(() => {});

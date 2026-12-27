@@ -15,6 +15,7 @@ import { extensionPageSlots } from '../src/core/extension-state';
 import { planExtension, type ExtensionSource } from '../src/core/extensions';
 import { createProject, projectSchema, effectiveUiComponents, type Project, type VariableValue } from '../src/core/model';
 import { expandPreviewActions, previewActionContext, previewActionRunner } from '../src/core/preview-actions';
+import { assertProjectUiObjects } from '../src/core/ui-authored-objects';
 import { uiPageComponents } from '../src/core/ui-logic';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { uiSubtreeIds } from '../src/core/ui-hierarchy';
@@ -40,11 +41,24 @@ test('the second original kit authors all supported pages and both templates are
   for (const project of [kit, wayfarerStarterProject(), martialGrowthProject()]) {
     assert.equal(project.schemaVersion, pageAndBindingFormat(project));
     assert.ok(project.schemaVersion >= 14 && project.ui.components.every(component => component.objectRoot || component.objectId));
+    assertProjectUiObjects(project);
+    for (const prefab of project.ui.prefabs ?? []) {
+      assert.ok(prefab.components.find(component => component.id === prefab.rootId)?.objectRoot);
+      for (const field of prefab.exposed) {
+        const member = prefab.components.find(component => component.id === field.componentId);
+        assert.ok(member?.objectId, field.name);
+        if (field.path === 'style.background') {
+          assert.equal(member.kind, 'image');
+          assert.equal(member.objectId, prefab.rootId);
+        }
+      }
+    }
     assert.deepEqual(errors(project), [], project.name);
     assert.deepEqual(projectSchema.parse(JSON.parse(JSON.stringify(project))).ui, JSON.parse(JSON.stringify(project.ui)));
     assert.equal(project.assets.length, 0);
   }
   for (const document of documents) {
+    assertProjectUiObjects(document.source.project);
     assert.deepEqual(packageContents(document.source).problems, []);
     assert.equal(document.source.manifest.project, sha256(document.projectText));
     assert.equal(document.source.project.nodes.some(node => node.kind === 'passage' && node.lines.some(line => line.text.includes('山口起雾') || line.text.includes('你来到松风驿'))), false);
@@ -173,6 +187,7 @@ test('two settings rows use independent prefab instances, one blueprint call and
   prefab.components.find(component => component.id === exposedId('background'))!.style!.background = '#263F46'; prefab.revision++;
   for (const row of rows) updateUiPrefabInstance(project, row.id);
   assert.deepEqual(rows.map(row => child(row, 'label').text), beforeNames);
+  assert.deepEqual(rows.map(row => child(row, 'background').style?.background), ['#263F46', '#263F46']);
   assert.equal(uiPageControllerProjection(project, 'ui:preferences').components.find(component => component.id === sound.id)!.preference, 'soundVolume');
   assert.deepEqual(errors(project), []);
   const night = martialGrowthProject(); night.ui.activeInstanceId = martialGrowthIds.night;

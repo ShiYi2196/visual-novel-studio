@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
@@ -6,7 +7,6 @@ import { initialPreviewStage, linePlaybackPlan, linePreviewSnapshot, sampleLineP
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { blueprintFromPerformance, rawSavedBlueprintAction } from '../src/core/blueprint-authoring';
 import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/performance-timeline';
-import { compileProject } from '../src/runtime/compiler';
 
 const initial = initialPreviewStage().camera;
 const camera = (): CameraAction => ({ kind: 'camera', x: .8, y: -.4, zoom: 2, rotation: 40, duration: 2, easing: 'linear', wait: false });
@@ -41,10 +41,7 @@ test('camera independent curves survive text, schema, blueprint and timeline com
   const timeline = performanceTimeline(project, graph);
   assert.equal(timeline.reason, undefined); assert.equal(timeline.clips[0].duration, 3); assert.equal(timeline.clips[0].trackId, 'track_camera');
   arrangePerformanceTimeline(project, graph, timeline.clips, timeline.tracks);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /pause 3/);
-  assert.match(compiled.files['game/story.rpy'], /linear 1 rotate 12/);
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
 });
 test('camera curves continue across dialogue and are replaced from the current sampled pose', () => {
   const project = createProject(), action = camera();

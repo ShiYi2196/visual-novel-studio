@@ -8,21 +8,22 @@ const viewport = { width: 1000, height: 500 };
 const component = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({ id, kind: 'button', page: 'main', text: id, x: .2, y: .2, width: .2, height: .2, ...patch });
 const rows = (components: UiComponent[]) => resolveUiHierarchy(components, { viewport, design: true });
 
-test('a hand-built control opens one installed part at a time and ordinary children remain independent', () => {
-  const components = [component('host', { kind: 'panel' }), component('button', { parentId: 'host', templatePart: 'button' }),
-    component('picture', { kind: 'image', parentId: 'button', templatePart: 'icon' }), component('decoration', { kind: 'text', parentId: 'host' })];
+test('double click targets the topmost member and keeps child objects independent', () => {
+  const shared = { objectId: 'host', x: 0, y: 0, width: 1, height: 1 };
+  const components = [component('host', { kind: 'panel', objectRoot: true }), component('button', shared),
+    component('picture', { kind: 'image', ...shared }), component('decoration', { kind: 'panel', objectRoot: true, parentId: 'host' })];
   const closed = uiCanvasPartScope(components);
   const hits = ['picture', 'button', 'host'];
   assert.equal(closed.owners.get('picture'), 'host');
   assert.equal(closed.owners.has('decoration'), false);
-  assert.equal(closed.enter(hits), 'button');
+  assert.equal(closed.enter(hits), 'picture');
   assert.equal(closed.enter(['decoration', ...hits]), undefined);
   assert.equal(closed.enter(['host']), undefined);
   const within = uiCanvasPartScope(components, 'button');
   assert.equal(within.parentId, 'host');
-  assert.equal(within.owners.get('picture'), 'button');
+  assert.equal(within.owners.get('picture'), 'host');
   assert.equal(within.enter(hits), 'picture');
-  assert.equal(uiCanvasPartScope(components, 'picture').parentId, 'button');
+  assert.equal(uiCanvasPartScope(components, 'picture').parentId, 'host');
 });
 
 test('canvas picking uses rendered stacking, inherited visibility/locks and root bounds', () => {

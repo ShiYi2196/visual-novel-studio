@@ -1,16 +1,16 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { projectForExport } from '../src/core/export-assets';
 import { addGameDataParameter, parameterSuits } from '../src/core/game-data';
 import { createProject, projectSchema, uiComponentSchema, type Project, type UiComponent } from '../src/core/model';
-import { managedUiListFormat, uiCaptionProjectFormat, uiControllerReuseProjectFormat } from '../src/core/project-format';
+import { managedUiListFormat, uiCaptionProjectFormat, uiControllerReuseProjectFormat, uiInteractionProjectFormat } from '../src/core/project-format';
 import { prepareUiComponentsForPaste } from '../src/core/ui-component-page';
 import { uiHasSystemRepeat, uiRecordImageProblem, uiRepeatPageSize } from '../src/core/ui-repeat';
 import { addUiRepeatContent } from '../src/core/ui-repeat-authoring';
 import { uiRepeatRecordCanActivate, uiSystemRepeatPreviewRecords } from '../src/core/ui-repeat-preview';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { systemRowData, systemRowPageSizeLimit } from '../src/core/ui-system-list-schema';
-import { compileProject } from '../src/runtime/compiler';
 
 function addList(project: Project, page: 'save' | 'gallery', prefix: string, pageSize?: number) {
   const area: UiComponent = { id: prefix + '_area', kind: 'panel', page, text: '', x: .1, y: .2, width: .8, height: .7 };
@@ -21,23 +21,28 @@ function addList(project: Project, page: 'save' | 'gallery', prefix: string, pag
   return { area, row, button: parts.find(part => part.recordAction)!, image: parts.find(part => part.recordImage)!, parts };
 }
 
-test('system row data stays at format 15, legacy caption rows at 17, and new explicit image modes require 32', () => {
+test('system row parameters require format 15, direct row bindings 25, and explicit image modes 32', () => {
   const project = createProject(), saves = addList(project, 'save', 'saves'), gallery = addList(project, 'gallery', 'gallery');
   assert.equal(project.schemaVersion, managedUiListFormat);
+  assert.deepEqual(project.variables, []);
   assert.equal(projectSchema.safeParse({ ...project, schemaVersion: uiCaptionProjectFormat }).success, false);
-  const legacy = structuredClone(project);
-  legacy.schemaVersion = uiCaptionProjectFormat;
-  for (const component of legacy.ui.components) delete component.imageMode;
-  const reopened = projectSchema.parse(legacy);
-  assert.equal(reopened.schemaVersion, uiCaptionProjectFormat);
+  const withoutImageModes = structuredClone(project);
+  for (const component of withoutImageModes.ui.components) delete component.imageMode;
+  assert.equal(projectSchema.safeParse({ ...withoutImageModes, schemaVersion: uiCaptionProjectFormat }).success, false);
+  assert.equal(projectSchema.safeParse({ ...withoutImageModes, schemaVersion: uiInteractionProjectFormat - 1 }).success, false);
+  withoutImageModes.schemaVersion = uiInteractionProjectFormat;
+  const reopened = projectSchema.parse(withoutImageModes);
+  assert.equal(reopened.schemaVersion, uiInteractionProjectFormat);
   assert.ok(reopened.ui.components.every(component => component.imageMode === undefined));
-  assert.equal(projectSchema.safeParse({ ...legacy, schemaVersion: 16 }).success, false);
   assert.equal(uiRepeatPageSize(saves.row), 6);
   assert.equal(uiRepeatPageSize(gallery.row), 9);
+  assert.deepEqual(saves.parts.map(part => part.kind), ['image', 'button', 'text']);
+  assert.deepEqual(saves.parts[2].propertyControls?.text?.stack?.base, { kind: 'row', field: 'saveSlotTime' });
+  assert.deepEqual(gallery.parts.map(part => part.kind), ['image', 'button']);
   for (const list of [saves, gallery]) {
-    assert.deepEqual(list.parts.map(part => part.kind), ['image', 'button', 'text']);
     assert.ok(list.parts.every(part => project.ui.components.some(owner => owner.objectRoot && owner.id === part.objectId && owner.parentId === list.row.id)));
-    assert.ok(project.ui.components.some(part => part.objectId === list.button.objectId && part.kind === 'text' && !!part.propertyControls?.text));
+    const caption = project.ui.components.find(part => part.objectId === list.button.objectId && part.kind === 'text');
+    assert.deepEqual(caption?.propertyControls?.text?.stack?.base, { kind: 'row', field: list === gallery ? 'galleryTitle' : 'saveSlotLabel' });
     assert.equal(uiRecordImageProblem(project.ui.components, list.image), undefined);
     assert.match(uiRecordImageProblem(project.ui.components, { ...list.image, assetParameterId: 'asset_value' })!, /不能同时绑定图片参数/);
   }
@@ -60,14 +65,7 @@ test('a replacement must have an available action in the native save or load mod
   list.row.saveMode = 'save';
   assert.equal(uiHasSystemRepeat(components, 'saveSlots', 'save'), true);
   assert.equal(uiHasSystemRepeat(components, 'saveSlots', 'load'), false);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const screens = compiled.files['game/screens.rpy'];
-  assert.match(screens, /screen save\(\):[^]*?use vn_game_menu\("存档", page="save"\)/);
-  assert.match(screens, /screen load\(\):[^]*?use vn_slots\("读档"\)/);
-  assert.match(screens, /screen vn_components_save_component_save_mode_row\([^\n]*\):\n    default _vn_repeat_scroll = vn_ui_repeat_scroll\(\)\n    if _vn_context\["role"\] == "save" and _vn_context\["saveMode"\] == "save":/);
-  assert.match(compiled.files['game/00-vn-game-data.rpy'], /FileSave\(slot, page=page\).*FileLoad\(slot, page=page\)/);
-  assert.match(compiled.files['game/00-vn-ui.rpy'], /FileScreenshot\(slot, page=page\)/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   list.area.disabled = true;
   assert.equal(uiHasSystemRepeat(components, 'saveSlots', 'save'), false);
   delete list.area.disabled;

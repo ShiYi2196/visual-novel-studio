@@ -1,11 +1,14 @@
 import type { Project, UiComponent } from './model';
 import { applyUiDesignProperty, resetUiDesignProperty } from './ui-design-properties';
 import { uiLayoutProblem, uiLayoutPropertyFields, uiLayoutValues } from './ui-layout';
+import { collectionSupports } from './ui-collection-layout';
 
 export type UiInspectorLayoutProperty = keyof typeof uiLayoutPropertyFields;
 export const uiInspectorTransformProperties = ['layoutRotation', 'scaleX', 'scaleY', 'anchorX', 'anchorY', 'pivotX', 'pivotY'] as const;
 export const uiInspectorPaddingProperties = ['paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom'] as const;
-export const uiInspectorContainerProperties = ['layoutFlow', 'childGap', ...uiInspectorPaddingProperties, 'clipChildren', 'scrollMode', 'scrollX', 'scrollY'] as const;
+export const uiInspectorArrangeProperties = ['layoutFlow', 'childGap', ...uiInspectorPaddingProperties] as const;
+export const uiInspectorScrollProperties = ['clipChildren', 'scrollMode', 'scrollX', 'scrollY'] as const;
+export const uiInspectorContainerProperties = [...uiInspectorArrangeProperties, ...uiInspectorScrollProperties] as const;
 export const uiAnchorPresets = [
   { x: 0, y: 0, label: '左上' }, { x: 0.5, y: 0, label: '上中' }, { x: 1, y: 0, label: '右上' },
   { x: 0, y: 0.5, label: '左中' }, { x: 0.5, y: 0.5, label: '居中' }, { x: 1, y: 0.5, label: '右中' },
@@ -89,7 +92,7 @@ export function uiInspectorChildScope(component: UiComponent): string | undefine
   if (component.kind === 'keyboard') return '这里的子对象属于整个键盘，不会复制到每个按键。';
   if (component.kind === 'staffRoll') return '这里的子对象属于整个名单，不会复制到每行内容。';
   if (component.kind === 'pauseMenu') return '这里的子对象属于整个菜单，不会复制到每个菜单按钮。';
-  if (['choiceList', 'saveSlots', 'historyList', 'galleryGrid', 'musicTrackList', 'voiceCollection', 'chapterList'].includes(component.kind)) {
+  if (collectionSupports(component)) {
     return '这里的子对象属于整个列表，不会复制到每个条目；条目内部请使用“编辑条目部件”。';
   }
 }

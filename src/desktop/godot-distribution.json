@@ -1,0 +1,15 @@
+{
+  "version": "4.8",
+  "packFormat": 4,
+  "androidSdk": { "buildTools": "36.1.0", "platform": 36 },
+  "playerSha256": "8c7728414c31641c0ce9411dc0e00f2f06915890d7fbf94e63b6592379ee491c",
+  "templates": {
+    "windows_release_x86_64.exe": "582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb",
+    "web_dlink_nothreads_release.zip": "24dd29952a65a6d5f10991d51f097b66fe6712de2f8078baae234437cf81b745",
+    "web_nothreads_release.zip": "db4f4b1b66353f7e33e0f190dc2e608e50970a1995e8ad9628e8d2852e57105a",
+    "android_release.apk": "6318a9e7dc145a42da13f5223402efc3012dac2bafab33844ffcf4b876e34e48"
+  },
+  "licenses": {
+    "LICENSE.txt": "b0435e3b3e4e55238f05f4b306f30524a1b2e20147810d436eaa554fa6855c80"
+  }
+}

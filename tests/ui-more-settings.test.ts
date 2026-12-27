@@ -1,9 +1,9 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { effectiveUiComponents, type UiComponent } from '../src/core/model';
 import { nativePreferencePreview } from '../src/core/ui-native-preview';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { addResetValidationControl, placeParameterControls, uiMoreSettingsFixture } from '../scripts/lib/ui-more-settings-fixture';
 
 test('variables never add settings rows or a more-settings menu in standard and authored layouts', () => {
@@ -20,10 +20,7 @@ test('variables never add settings rows or a more-settings menu in standard and 
     const result = previewUiLogic(project, authored, 'ui:preferences');
     assert.deepEqual(result.components.flatMap(row => row.component.parameterId ? [row.component.parameterId] : []), ['placed']);
     assert.equal(result.components.some(row => row.component.text === '更多设置'), false);
-    const compiled = compileProject(project);
-    assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-    assert.doesNotMatch(compiled.files['game/screens.rpy'], /textbutton "更多设置"|use vn_parameter_settings\(|vn_parameter_unplaced/);
-    assert.doesNotMatch(compiled.files['game/00-vn-parameters.rpy'], /vn_parameter_groups|screen vn_parameter_settings\(/);
+    assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
     assert.deepEqual(project, before);
   }
 });
@@ -102,10 +99,5 @@ test('a dynamic control rejecting reset leaves all variables and built-in prefer
   events.push({ kind: 'confirm', requestId: request, value: true }); const failed = sample();
   assert.equal(failed.incomplete, true); assert.deepEqual(failed.variables, before.variables); assert.deepEqual(failed.preferences, before.preferences);
   assert.equal(failed.muted, true); assert.equal(failed.variables.reset_minimum, 10); assert.equal(failed.preferences.musicVolume, .2);
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-  const runtime = compiled.files['game/00-vn-preferences.rpy'];
-  const reset = runtime.match(/    def vn_reset_preferences\(\):\n([\s\S]*?)(?=\n    def |\ninit |$)/)?.[1]; assert.ok(reset);
-  const prepareIndex = reset.indexOf('parameter_reset = vn_parameter_prepare_settings_reset()'), firstMutation = reset.indexOf('for mixer in vn_preference_mixers.values():');
-  assert.ok(prepareIndex >= 0 && firstMutation > prepareIndex);
-  assert.match(reset, /vn_parameter_reset_settings\(refresh=False, _prepared=parameter_reset\)/);
+ assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
 });

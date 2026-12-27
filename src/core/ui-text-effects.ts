@@ -3,6 +3,13 @@ import type { UiComponent } from './model';
 /** A soft, dark backing for lettering over textured node artwork. */
 export const softTextBackdrop = { shadowX: 0, shadowY: 0, shadowBlur: 14, shadowSpread: 4, shadowColor: '#000000', shadowOpacity: .9 } as const;
 
+const shadowProperties = ['shadowX', 'shadowY', 'shadowColor', 'shadowOpacity', 'shadowBlur', 'shadowSpread'] as const;
+export type UiTextShadow = Pick<NonNullable<UiComponent['style']>, typeof shadowProperties[number]>;
+
+export function pickTextShadow(style: UiTextShadow): UiTextShadow {
+  return Object.fromEntries(shadowProperties.filter(key => style[key] !== undefined).map(key => [key, style[key]]));
+}
+
 export const textEffectInputs = {
   outlineWidth: { name: '描边宽度', value: 0 }, outlineColor: { name: '描边颜色', value: '#000000' }, outlineOpacity: { name: '描边透明度', value: 1 },
   shadowX: { name: '阴影横向偏移', value: 0 }, shadowY: { name: '阴影纵向偏移', value: 0 }, shadowBlur: { name: '阴影柔化', value: 0 }, shadowColor: { name: '阴影颜色', value: '#000000' }, shadowOpacity: { name: '阴影透明度', value: .7 },

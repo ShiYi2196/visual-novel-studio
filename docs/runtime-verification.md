@@ -1,284 +1,59 @@
-# Ren'Py 8.5.3 Runtime Verification
+# Godot 分级验证
 
-This document records interfaces checked against the local SDK documentation and
-source on 2026-09-07, with application verification on 2026-09-08 and 2026-09-09 local
-time. Actual run logs and screenshots are retained under `artifacts`; the small
-example fixture below remains a test recipe. The Ren'Py CLI is explicitly not a
-stable API between releases, so the application pins and records SDK version 8.5.3.
+在 `editor` 目录执行。先查 [模块路由表](godot-module-map.md)，完成一批修改后统一验证。根据改动选择风险相关的检查，不需要从第一行机械跑到最后一行。
 
-## Application Verification Results
+独立窗口有问题时，构建后用 `corepack pnpm test:godot-current --window-only` 单测本机《哀鸿》副本的遮挡、最小化、隐藏、移出屏幕和暂停恢复。需要可用的交互桌面。失败时看 `window-failure.json`：`before` 是点击前的状态，`sample` 是恢复期间的采样，`after` 是请求结束时的复查。只有游戏仍在前台、画面能接收鼠标且提示消失，才算恢复成功。
 
-Run commands from the `visual-novel-studio` directory:
-
-```powershell
-pnpm exec tsx scripts/verify-runtime.ts
-pnpm exec tsx scripts/verify-save-compatibility.ts
-```
-
-Both scripts use the application-owned `resources/runtime`, not the original SDK
-installation. They create independent timestamped reports and preserve failed
-attempts for inspection.
-
-Runtime run `2026-09-08T15-53-54-316Z` passed compile, lint, 5 gameplay/player-screen
-testcases with 43 assertions, development event inspection, release compile,
-Windows distribution, package-content checks, and a second 5-testcase/43-assertion
-run launched directly through the unpacked package's own EXE. Its report is
-`artifacts/runtime-verification/verification/2026-09-08T15-53-54-316Z/report.json`.
-The stable latest report is `artifacts/runtime-verification/verification-report.json`.
-
-The exported game is
-`artifacts/runtime-distributions/project_rainy_day-1.0.0-win.zip`. Test drivers are
-excluded from this ZIP and injected only into disposable unpacked copies under
-`artifacts/runtime-unpacked`. Required assets, Chinese font, credits, and SDK
-notices are checked; test screenshots, verification logs, and player saves must
-not be present in the package. An existing export can be rechecked with
-`pnpm exec tsx scripts/verify-runtime.ts --export-only`.
-
-Every editor export now writes `SAMPLE-CREDITS.md` beside `LICENSE-RenPy.txt`.
-The file describes the bundled demo media only; it does not claim attribution for
-creator-supplied assets. The runtime verification checks this production output.
-
-Save compatibility run `2026-09-08T15-31-29-055Z` passed 24 runtime assertions over
-two separate release-mode builds of the example extended with a call/return
-fixture. Version 1.0.0 creates two real player saves. Version 1.0.1 rewrites each
-saved dialogue line and inserts a line before and after it, retaining all existing
-IDs. The new build loads both old saves, displays the revised dialogue, advances
-to the new following line, preserves variables, restores the active call stack,
-returns from that call, reaches both expected endings, and returns to the menu.
-
-Its report is
-`artifacts/save-compatibility/2026-09-08T15-31-29-055Z/report.json`, also copied to
-`artifacts/save-compatibility/verification-report.json`. SHA-256 checks prove that
-the v1 compiled baseline and both old save files were retained unchanged during
-the v2 test. This establishes the tested text-edit and insertion behavior with
-stable IDs and Ren'Py 8.5.3. It does not establish compatibility after deleting
-IDs, changing variable types, arbitrary graph rewrites, or changing runtime versions.
-
-Development builds emit one UTF-8 stdout line beginning with `VNS_EVENT:` whenever
-the current node, line, or variables change at an interaction. The JSON fields are
-`nodeId`, `lineId`, and `variables`; the main menu uses null node/line values.
-The cache is a function attribute outside rollback-managed store state. The actual
-runtime test verifies the sequence affection 1 -> 2 -> 1 -> 0 across native
-FileLoad and Rollback. Release builds omit this callback and emit no such events.
-
-## CLI on Windows
-
-Use the SDK's Python executable. `projectRoot` is the directory containing the
-`game` directory, not `game` itself. `distribute` is a launcher command; `compile`,
-`lint`, `run`, and `test` are project commands.
-
-```powershell
-$sdkRoot = 'E:\Tools\renpy-8.5.3-sdk\visual-novel-studio\resources\runtime'
-$sdkPython = Join-Path $sdkRoot 'lib\py3-windows-x86_64\python.exe'
-$sdkEntry = Join-Path $sdkRoot 'renpy.py'
-$projectRoot = 'E:\Tools\renpy-8.5.3-sdk\visual-novel-studio\artifacts\sample'
-$testSaves = Join-Path $projectRoot 'tests\saves'
-
-& $sdkPython $sdkEntry $projectRoot compile
-if ($LASTEXITCODE -ne 0) { throw 'RenPy compile failed' }
-& $sdkPython $sdkEntry $projectRoot lint
-if ($LASTEXITCODE -ne 0) { throw 'RenPy lint failed' }
-& $sdkPython $sdkEntry --savedir $testSaves $projectRoot test --report-detailed
-if ($LASTEXITCODE -ne 0) { throw 'RenPy runtime tests failed' }
-```
-
-`--savedir` redirects the user save location, including persistent data, but the
-desktop runtime ALSO scans `<projectRoot>/game/saves` (verified in
-`renpy/savelocation.py:700`). Use distinct generated project directories for
-preview and release. Complete session isolation requires separate game directories
-as well as separate `--savedir` values. The verification script archives its own
-previous local save directory before testing; it must not touch user projects.
-
-Run one testcase or suite by inserting its name after `test`. Without a name the
-`global` suite runs. Useful exact flags are `--enable-all`, `--report-detailed`,
-`--report-skipped`, `--hide-execution hooks`, and `--overwrite-screenshots`.
-The last flag is for accepting a new image baseline, not normal regression runs.
-
-The local SDK example is `the_question/game/testcases.rpy`. To avoid modifying
-the SDK while trying it, copy the example project to an application-owned test
-directory first. Ren'Py creates compiled scripts/cache in the project it runs.
-
-These tests run inside the actual game and require a functioning graphics/session
-environment. Do not equate a TypeScript compiler test or a successful `lint`
-command with a successful runtime test. The test runner returns status 1 when its
-reporter records a failure, otherwise 0; also retain the summary and verify that
-the intended testcases ran. An empty/skipped suite is not acceptance evidence.
-
-## Minimal Branch, Save/Load, and Rollback Fixture
-
-Place an equivalent fixture in the generated test project. These labels and
-variables deliberately avoid depending on the editor's internal runtime model.
-The project must provide the ordinary main menu, say, and choice screens.
-
-```renpy
-default qa_score = 0
-
-label qa_start:
-    "Checkpoint A."
-    menu:
-        "Accept":
-            $ qa_score = 1
-            jump qa_accepted
-        "Decline":
-            jump qa_declined
-
-label qa_accepted:
-    "Branch accepted."
-    $ qa_score = 2
-    "After increment."
-    return
-
-label qa_declined:
-    "Branch declined."
-    return
-
-testsuite global:
-    before testcase:
-        $ _test.timeout = 5.0
-        $ _test.transition_timeout = 0.05
-        if not screen "main_menu":
-            run MainMenu(confirm=False)
-
-    teardown:
-        exit
-
-testcase qa_save_load_rollback:
-    run Start("qa_start")
-    advance until screen "choice"
-    click "Accept"
-    assert "Branch accepted."
-    assert eval (qa_score == 1)
-    screenshot "accepted.png"
-    run FileSave("qa_state", confirm=False, slot=True)
-    assert eval renpy.can_load("qa_state")
-    advance until "After increment."
-    assert eval (qa_score == 2)
-    run FileLoad("qa_state", confirm=False, slot=True)
-    assert "Branch accepted."
-    assert eval (qa_score == 1)
-    run Rollback() until screen "choice"
-    assert eval (qa_score == 0)
-    click "Decline"
-    assert "Branch declined."
-    assert eval (qa_score == 0)
-    advance until screen "main_menu"
-
-testcase qa_decline:
-    run Start("qa_start")
-    advance until screen "choice"
-    click "Decline"
-    assert "Branch declined."
-    assert eval (qa_score == 0)
-    advance until screen "main_menu"
-```
-
-`run` accepts a screen-language Action or list of Actions. `FileSave` and
-`FileLoad` accept `slot=True`, which makes the supplied name the full slot name
-and avoids dependence on the current save page. `confirm=False` prevents an
-overwrite/load dialog. `Rollback()` only acts when rollback is possible, so the
-test must first reach a checkpoint; test variables must use Ren'Py `default`.
-
-`advance` dismisses dialogue; `advance until screen "choice"` waits for a menu.
-`click "Accept"` selects matching visible text. Text selectors are case-insensitive
-and may match a substring. Prefer a stable `id` selector for application controls
-where practical. `assert eval (...)` checks Python/store state; `assert "..."`
-checks displayed text. `assert label ...` detects a label reached since the last
-test statement, not a persistent current-node value.
-
-For the real generated story, select BOTH sides of each branch and assert its
-generated variables, dialogue, and ending. A test that changes the variable itself
-only proves the assertion plumbing, not the generated assignment node. Add a
-separate UI test that opens the actual save/load screens, clicks a slot, and
-returns; direct Actions validate runtime semantics but not button wiring.
-
-## Screenshots
-
-`screenshot "accepted.png"` uses
-`<projectRoot>/tests/screenshots/accepted.png` by default. `_test.screenshot_directory`
-can change the directory. Paths are relative to the project root plus that
-setting. Only PNG is supported.
-
-The first run saves an image. Later runs compare it with an existing baseline.
-`max_pixel_difference 100` tolerates 100 differing pixels; `0.01` tolerates a 1%
-fraction of image pixels. Exact equality is the default. A crop uses integer
-`(x, y, width, height)` coordinates. Revision-aware runs can append `@<hash>` to
-filenames. A failed comparison saves the new image and a difference image.
-
-```renpy
-screenshot "dialogue.png" crop (0, 500, 1280, 220)
-screenshot "stage.png" max_pixel_difference 0.01
-```
-
-Make output deterministic: fixed resolution/fonts, no moving caret or animation,
-known test state, and a completed transition. A first-run screenshot is an
-artifact, not a verified visual baseline. Review it before treating later pixel
-comparisons as evidence.
-
-## Windows Distribution
-
-```powershell
-$outputRoot = Join-Path $projectRoot 'distributions'
-& $sdkPython $sdkEntry launcher distribute $projectRoot --package win --destination $outputRoot
-if ($LASTEXITCODE -ne 0) { throw 'Windows distribution failed' }
-```
-
-`win` is the built-in Windows ZIP package. `pc` includes Windows AND Linux; it is
-not the Windows-only target. `--package` can repeat. `--format` overrides the
-archive format, and `--packagedest` sets the output basename when exactly one
-package is selected. Prefer the default ZIP format for this target.
-
-The 8.5.3 launcher enumerates some files from other platforms before selecting the
-requested package. A reduced Windows SDK must still retain
-`lib/py3-linux-x86_64/renpy`, `lib/py3-mac-universal/renpy`, and
-`launcher/icon.icns`, or even `--package win` fails. These are build inputs, not a
-requirement to ship the complete Linux/macOS runtime in the Windows game.
-
-Preserve generated assets/fonts, SDK notices, and the released `.rpyc` files.
-Prior-release `.rpyc` files belong in the matching `old-game` structure for the
-next release, for example `v2/old-game/story.rpyc` beside `v2/game/story.rpy`.
-Do not add another `game` directory under `old-game`. Stable node IDs alone do
-not establish save compatibility.
-Generate explicit stable `from` labels on `call` statements. The CLI `add_from`
-command modifies scripts, so deterministic generation should emit those labels
-directly instead of changing authored data after compilation.
-
-Distribution acceptance includes unzipping the result and starting its EXE from
-a directory outside the source project, ideally on a clean Windows environment.
-Verify text/font rendering, branching, music, save/load, and return to the main
-menu. A ZIP existing on disk is not proof of a runnable export.
-
-## Local Sample Assets and Notices
-
-The SDK root `LICENSE.txt` supplies the Ren'Py runtime terms. The runtime also
-contains dependencies with other licenses; retain its supplied notices in game
-packages.
-
-The current editor sample uses user-provided 《哀鸿》 media copied by
-`scripts/create-sample.ts`; the generated project keeps only project-relative
-copies under `resources/example/assets`.
-
-| Role | Source path in provided 《哀鸿》 assets | Attribution evidence |
+| 改动范围 | 最小检查 | 可以证明什么 |
 | --- | --- | --- |
-| Backgrounds | 《哀鸿》 `Resources/starveling/texture/bg/东关街忆晴.png`, `茶舍忆昼.png`, `郊外晴.png` | User-provided source tree; see `resources/example/CREDITS.md` |
-| Character demonstration images | 《哀鸿》 `Resources/screenshot.png`, `Resources/starveling/texture/thumbnail/琼华离去.png` | User-provided source tree; these are demonstration images, not claimed to be isolated portrait layers |
-| Music | 《哀鸿》 `Resources/starveling/sound/BGM/哀鸿_葬花埋香.ogg` | User-provided source tree; see `resources/example/CREDITS.md` |
+| L1 文档、纯 TS 规则、工具 | 文档核对路径；规则选相关测试，例如 `node --import tsx --test tests/godot-motion.test.ts`。需要单独检查类型时用 `corepack pnpm typecheck` | 对应逻辑和类型。构建已含类型检查，不重复跑 |
+| L2 GDScript、运行协议 | `corepack pnpm check:godot`；运行协议再跑对应 TS 用例和 `corepack pnpm test:godot-preview headless` | 前者检查脚本解析，后者在无窗口模式下运行蓝图、声音、舞台、页面等实际用例 |
+| L3 编辑器界面、游戏行为 | `corepack pnpm build` 后用隔离工程运行相关专项，例如 `corepack pnpm test:godot-preview motion`，检查关键截图和断言 | 受影响的真实窗口、输入与实际画面，不能用解析或无头测试代替 |
+| L4 跨系统重构、发布 | 构建后 `corepack pnpm test:godot` 跑综合回归，按影响加 `test:godot-startup`、`test:godot-state`、`test:godot-current` 或 `test:godot-release` | 分别覆盖开场、跨进程存读、本机《哀鸿》副本、Windows 独立成品。综合回归不自动包含这四项 |
 
-The 《哀鸿》 assets do not have their licensing terms asserted by this repository.
-Keep the supplied source terms and the project credits when redistributing them;
-do not relabel them as CC0 or invent a Creative Commons license. The bundled
-`LICENSE-RenPy.txt` covers the Ren'Py runtime, not the 《哀鸿》 media.
+## 快速入口
 
+- 编辑器播放节点：用 `node --import tsx --test tests/blueprint-ui-playback.test.ts tests/godot-ui-audio.test.ts tests/godot-ui-animations.test.ts` 核对目标推断、接线、复制、预演和编译。构建后运行 `node --import tsx scripts/verify-ui-component-context-editor.ts audio-animation-nodes playback-nodes`，核对音源卡片与参数栏同步、常驻选择、关联动画方向、撤销及保存重开。
+- 界面音源与动画：`corepack pnpm test:godot-ui-playback --keep-screenshots` 使用隔离工程，核对默认对白、普通游戏页和常驻画布的真实播放头、音频素材变量切换、分组音量、实例释放，以及动画关键帧、等待、暂停、取消、相对预设的画面像素和发布素材。Windows 再用发行模板加载带验收入口的临时 PCK，重复相同的声画检查；不含安装版更新。`test:godot-preview headless` 另测换向、瞬切、重置和默认背景源。
+- 构建后用 `node --import tsx scripts/verify-ui-component-context-editor.ts playback-nodes playback` 验收事件图快捷节点、目标和动作联动、撤销与保存重开、页面操作的自动选中，并对照深浅主题的创建菜单、添加组件和已放置组件的属性。自定义菜单、带有效列表的记录页和章节选择、使用分支图的剧情流程图可播放；缺少必要控件、使用系统进度列表或确认框等情况应说明限制。
+- 导航页用 `corepack pnpm test:godot-navigation-media --keep-screenshots`。核对章节选择与分支图的本页变量、媒体、页面事件、取消重玩和关闭后重开。另用 `test:godot-preview headless settings` 核对按键优先级、视口状态、章节锁定、重玩和返回父菜单，用 `test:godot-current` 验收本机《哀鸿》副本的分支图与重玩。
+- 记录页媒体用 `corepack pnpm test:godot-record-media --keep-screenshots`。在真实窗口检查回顾、保存、读取、画廊、音乐和语音收藏的显示事件、本页变量、按键、按钮、计时和播放完成事件。翻页只刷新条目，存档覆盖确认和画廊详情冻结原页，切换收藏分类或存读模式释放旧实例。另用 `test:godot-preview history record-pages` 验证滚动、重播、删除确认和读档等原有操作。
+- 菜单媒体用 `corepack pnpm test:godot-panel-media`。核对剧情 → 暂停菜单 → 设置 → 子菜单的画面、点击骨骼暂停、前台按键与定时器、视频与骨骼事件、返回续播及关闭后重开。存读档时检查原对白的变量、属性和计时余量，读档后观察定时事件触发。加 `--keep-screenshots` 可保留关键截图。`test:godot-preview headless` 另测同一页面的多份实例、等待取消与禁止写入下层页面结果。
+- 对话页和选项页用 `corepack pnpm test:godot-reading-media`。用真实窗口核对连续换句、暂停和恢复、条件选项刷新、切页时的事件归属、回退和快存快读。加 `--keep-screenshots` 可以保留验收截图。
+- 界面媒体运行 `corepack pnpm test:godot-page-video` 和 `corepack pnpm test:godot-page-spine`。前者检查标题、结束页、常驻画布和普通游戏页的视频指令、隐藏恢复、结束与失败事件、页面隔离及发布清单。后者检查双实例、暂停、缩放、结束页返回标题时释放播放器、常驻画布与普通页控制隔离、完成与失败快照、关页返回和发布清单，不代替独立成品验收。
+- 底部兼容性检查运行 `corepack pnpm test:godot-compatibility`，在构建后验证双主题、文本草稿与问题定位。
 
-## Checked Sources
+- 界面预制体用 `node --import tsx --test tests/ui-prefab.test.ts` 核对公开字段、参数和实例更新。构建后运行 `node --import tsx scripts/verify-ui-prefab-authoring.ts` 检查深浅主题、撤销和重开，运行 `node --import tsx scripts/verify-godot-ui-prefab.ts` 检查原件与两个实例的文字、点击和独立计分。
 
-- `doc/cli.html:265`: CLI status/version; `:367`: save directory; `:677`: test;
-  `:783`: distribute; `:826`: package selection; `:757`: preserve `.rpyc`.
-- `doc/testcases.html:392`: CLI; `:1133`: run Action; `:1385`: eval;
-  `:1543`: assert; `:1625`: screenshots; `:1669`: until.
-- `the_question/game/testcases.rpy:1`: suite hooks, branches, and screen checks.
-- `doc/screen_actions.html:889`: FileLoad; `:958`: FileSave; `:1388`: Rollback.
-- `renpy/test/testexecution.py:159`: process exit result.
-- `renpy/test/testsettings.py:68`: screenshot directory default.
-- `renpy/test/testast.py:1471`: screenshot paths/comparison/difference output.
-- `renpy/common/00build.rpy:423`: pc package; `:426`: win package.
-- `doc/build.html:461`: old-game and statement identity.
+- 常驻画布用 `node --import tsx --test tests/story-hud-preview.test.ts tests/parameter-hud.test.ts tests/persistent-ui-runtime.test.ts` 核对剧本预览、界面预演和编译。构建后运行 `node --import tsx scripts/verify-parameter-hud-editor.ts` 检查双主题、切换台词、隐藏原因和组件定位；只验组合按钮可追加 `buttons`。运行 `corepack pnpm test:godot-exploration` 验证开关与显示条件共同生效、横排补位和点击位置。
+
+- 用 `node --import tsx scripts/verify-godot-export-ui.ts --web --android` 从隔离编辑器实际导出三种平台。预先让命令行能找到所需工具。验收时将编辑器子进程的 JDK 和 SDK 环境变量指向缺失目录，再通过界面选择本机工具，核对未污染工程。
+- 场景输入和对象布置分别运行 `corepack pnpm test:godot-scene-world` 与 `corepack pnpm test:scene-world-editor`。前者向真实 Godot 窗口注入键盘、手柄、鼠标、触控事件，核对分组移动、旋转矩形与圆形碰撞、触发区进出蓝图、读档和回退。后者检查父子变换、预制体覆盖、贴边手柄、拖动取消、一步撤销、从蓝图返回原对象、保存重开和试玩监视器。注入事件不能代替实体手柄与移动设备的兼容性测试。
+- 自由探索用 `corepack pnpm test:exploration-editor` 验收编辑器新增、复制、剪切、分支删除保护与保存；`corepack pnpm test:godot-exploration` 验收零对白起点、跨图出口、读档、回退、常驻按钮、快捷键与菜单遮挡。`corepack pnpm test:godot-web --exploration --headless` 在 Web 成品内模拟触屏摇杆、菜单、关页重开、进门和对白输入切换。
+- 导出问题按目标平台运行 `corepack pnpm test:godot-release`、`corepack pnpm test:godot-web --video --headless` 或 `corepack pnpm test:godot-android`。Windows 检查双文件与单文件分别启动、图标和读档，Web 需要可用的浏览器并核对关页后的存档，Android 检查 APK 签名、清单和素材，实际触屏与设备表现需要另测。
+- 默认使用 Godot 4.8。按[开发与构建](repository-layout.md#开发与构建)准备资源后，清除测试进程中的旧 `VNS_GODOT_EXE` 等覆盖项，再运行 `corepack pnpm godot:prepare` 复核本地文件和许可。试玩及三端发布按同一清单校验官方文件。Windows 和 Web 的普通资源包须为 4.8 生成的 PCK v4，Windows 额外检查 PE 版本；Android 直接检查成品内稀疏资源索引及原始素材。版本对照请在独立工作区使用对应的清单与 SDK，不要修改原 SDK 或以对照结果替代默认版本验收。
+- `corepack pnpm test:godot-web --panels --headless` 在网页成品中验证自定义章节选择、暂停、设置和存档页，检查显示事件、快捷键、返回后的本页状态与重开重置。截图断言分别检查章节行、Spine、滑条标签和百分比、空存档位。Android 验收从四个签名 APK 中读取相同的页面定义和骨骼素材，不代替设备交互。
+- `corepack pnpm test:godot-web --video --touch --headless` 在不依赖工程源目录的网页成品中模拟触屏浏览器。先按方向键，再拖动屏幕摇杆，核对两侧阻挡位置、父子物体跟随、对白未误推进、换句和关页后读档。这个专项不能替代 Android 真机测试。若自动选择的 Edge 无法启动隔离会话，可在当前终端将 `VNS_BROWSER_PATH` 指向已安装的 Playwright Chromium 可执行文件。不使用个人浏览器配置目录。
+
+- `corepack pnpm test:godot-preview history record-pages` 同时验收回顾、同一音频的逐句收藏、音乐试听、托管列表翻页和手动档删除。删档只操作本次临时目录，包含确认期间换档、取消、保护快存和自动档、只读入口和关闭删除的反例。两版《哀鸿》没有配音，另用有声样例验收收藏；音乐解锁按各版实际剧情曲目核对。
+
+- 「对白」用 `corepack pnpm test:godot-preview dialogue`。Windows 除正文内容与可见码点外，还检查普通字面量、粗斜体、停顿、缩放、回退和读档时彩色符号的真实像素，防止只保留字符宽度却绘制为空白。
+- 发布文件检查用 `node --import tsx --test tests/godot-release.test.ts`。构建后运行 `node --import tsx scripts/verify-godot-export-ui.ts`，在两套主题下移除隔离样例的第二个背景，验证阻止发布、定位资源、恢复重查，再导出 EXE 和 PCK。`corepack pnpm test:godot-release` 另验成品脱离工程后的实际运行。
+
+- `corepack pnpm test:godot-preview embedded` 执行三次真实内嵌 F5，核对进程和窗口不变、会话标识切换、旧目录回收、进度重置、快存可读和显式停止清理。`embedded.json` 的 `eventTimings` 分首次互动、三次 F5、停止后进入标题统计；`actionToRunningMs` 从启动操作到收到带窗口的运行事件（包括测试的焦点与按键准备），`requestToRunningMs` 从收到 F5 请求到收到新会话运行事件。`restartTimesMs` 保持旧口径，另含轮询、窗口探针与控件检查。三者不可混用。`headless` 的 `pending_book_test` 检查播放器先启动时等待完整剧本且只报一次首帧。
+- `corepack pnpm test:godot-current --restart-only` 每次都启动新进程，不代表内嵌 F5 速度。在本机《哀鸿》隔离副本上执行三轮无会话缓存启动、只改台词、替换背景和一次缺图定位检查。`restart.json` 记录编译、准备、Godot 进程启动到绘制首帧的耗时、中位数及复用量。合计不含旧进程退出、编辑器同步和测试断言，不等于按键到可操作的时间；无会话缓存并不清空系统磁盘缓存。真实内嵌 F5 另用 `corepack pnpm test:godot-preview embedded` 检查移交与停止清理。
+
+专项名称、顺序与前置要求在 `scripts/lib/godot-preview-suites.ts`。实际用例在 `scripts/godot-preview-acceptance.ts`，只有选中有效任务才加载，新增专项时两边由类型检查对齐。
+
+- `corepack pnpm test:godot-preview --list` 列出专项，`motion` 与 `--motion` 等价。用空格分隔多个名称，按整套的顺序各跑一次。任一名称无效时整组不启动。**不带参数**会运行整套试玩验收，包含编辑器；`test:godot` 还包含蓝图对照、剧情路线和标题等独立检查。
+- 角色音量与制作人员用 `corepack pnpm test:godot-preview settings`，检查名单翻页、样音音量、暂停和菜单返回；`node --import tsx scripts/verify-optional-panels-editor.ts` 验收编辑器按需创建。`corepack pnpm test:godot-release` 另查两页在独立成品中打开与返回。
+- 暂停菜单和章节选择也用 `corepack pnpm test:godot-preview settings`，覆盖对白按钮、Esc、右键、逐层返回、存档与读档、锁定、跳转确认和重启。`node --import tsx scripts/verify-optional-panels-editor.ts` 检查编辑入口和保存；`corepack pnpm test:godot-release --render-only` 在独立成品检查从标题进章节列表、从对白进暂停菜单并原路返回，不检查桌面前台焦点。
+- 例如换句问题用 `corepack pnpm test:godot-preview player motion dialogue text-effects`。多个专项共享一次准备和证据目录。`dialogue`、`composition`、`flow-transitions`、`audio` 的无窗口基础用例只执行一次，已选 `player` 时由它覆盖。仅查脚本解析用 `check:godot`。
+- `check:godot` 使用开发版的 Godot 查找顺序；找不到时设置 `VNS_GODOT_EXE` 为 Godot 4.8 标准版的绝对路径。它在临时播放器里用 `--headless --check-only --script` 预加载所有播放器脚本和 `tools/pack.gd`，包括入口未引用的脚本。没有启动游戏、加载作者资源或验证字典字段与信号，成功和失败均清理副本。
+- 排查退出异常另用 `corepack pnpm check:godot --exit-probe 10`（1–100 次，默认预检不执行）。[退出探针](../tests/godot/player_exit_probe.gd)每次启动独立无头进程，只预载主场景并退出，不实例化游戏。逐次要求收到 `_finalize` 标记、无原生崩溃日志且退出码为 0；首错即停并清理副本。已收到标记仍异常退出，说明探针已执行到场景树终结阶段，不代表定位到了具体原生函数。不能用探针代替试玩或成品验收。
+- 新脚本放 `resources/godot/` 根目录，使用小写字母、数字和下划线，不以数字开头。预检会指出未收录的脚本。新增或修改函数尽量标注参数和返回类型；跨 TS/GDScript 的字典字段还要在消费端核对，重要协议用一对输入和预期结果验证。布局和动画优先复用已有控件与 Godot 原生能力，不重复实现相同规则。
+- 实例化游戏的验收脚本先写 `const PlayerScene = preload("res://main.tscn")`，再预载运行时类型，用 `PlayerScene.instantiate()` 启动。Godot 4.6.1 在先预载页面类型、再动态加载主场景时可能在退出阶段残留脚本资源。[加载顺序回归](../tests/godot-runtime-protocol.test.ts)守住这一约定。即使打印了 `ACCEPTED` 且没有泄漏提示，也要检查退出码；原生异常退出按失败记录，分段复测不能替代整套命令的结果。
+- `test:godot-preview headless` 覆盖[等待剧本时中止](../tests/godot/pending_stop_test.gd)和[就绪后暂停再退出](../tests/godot/pending_book_test.gd)。中止不能提前发出会话事件，正常退出前必须释放舞台、音频和剧情对象；另用 `test:godot-preview embedded` 验证 F5 复用窗口时的会话切换。
+- 异常排查先看首个具体报错和对应脚本。截图只看能证明行为的关键帧；涉及换句闪烁、过渡或回退时要检查前、中、后状态。保留验收报告和关键截图，清理测试工程、缓存与临时日志。记录本次实际跑过的范围，不沿用旧结果。
+
+旧引擎验收资料保留在 [历史归档](archive/renpy-runtime-verification-2026-09-09.md)，不作为现行命令。

@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { blueprintPin, createBlueprintGraph } from '../src/core/blueprint';
+import { chapterImagePerformanceId } from '../src/core/chapter-performances';
 import { createProject } from '../src/core/model';
 import { commandSignatures, completionScore, textAssistance } from '../src/core/text-completion';
 import { editTextDocument, textDocument, textEdit } from '../src/core/text-document';
-import { actionText, expandStageAction, textCommandAction } from '../src/core/text-script';
+import { beginTextParameterDraft, confirmTextParameterDraft } from '../src/core/text-parameter-draft';
+import { actionText, applyTextScript, expandStageAction, textCommandAction } from '../src/core/text-script';
 
 function fixture() {
   const p = createProject();
@@ -102,6 +105,82 @@ test('asset completions respect scene, BGM, voice and sound categories', () => {
   assert.deepEqual(assist('@配音：sly').items.map(i => i.id), ['voice']);
   assert.deepEqual(assist('@音效：tm').items.map(i => i.id), ['sound']);
 });
+
+test('章节题图缺省时提示必填，手写简称和完整调用都能选择图片并隐藏编号', () => {
+  const project = fixture();
+  for (const prefix of ['@章节进入演出：', '@章节进入演出图片版：', '@蓝图：章节进入演出图片版，']) {
+    const source = prefix + '章节题图=';
+    const help = textAssistance(project, source, source.length, true)!;
+    const field = help.signature!.parameters[help.parameterIndex!];
+    assert.equal(field.id, 'title_image');
+    assert.equal(field.requiresValue, true);
+    assert.match(field.detail, /必填/);
+    assert.equal(help.resource?.kind, 'image');
+    assert.ok(help.items.every(item => project.assets.find(asset => asset.id === item.id)?.kind === 'image'));
+    const image = help.items.find(item => item.id === 'night_ui')!;
+    const command = source.slice(0, help.start) + image.insertText + source.slice(help.end);
+    assert.equal(textDocument(command, [], { project }).text, source + '夜宴按钮');
+    assert.deepEqual(textCommandAction(project, command, true), { kind: 'blueprint', blueprintId: chapterImagePerformanceId, inputs: { title_image: 'night_ui' } });
+    assert.deepEqual(applyTextScript(project, command + '\n旁白：开场。').issues, []);
+  }
+  const withCover = createProject();
+  withCover.assets.push({ id: 'cover', name: '章节题图', kind: 'image', path: 'cover.png' });
+  const source = '@章节进入演出：';
+  const help = textAssistance(withCover, source, source.length, true)!;
+  assert.equal(help.signature!.parameters.find(field => field.id === 'title_image')?.requiresValue, false);
+  assert.ok(!help.items.some(item => item.id === 'none'));
+});
+
+test('同名蓝图和旧参数名按原文编号补全，确认草稿只改选中的输入', () => {
+  const project = fixture();
+  const authored = createBlueprintGraph('effect', '章节进入演出');
+  authored.exposedInputs = [blueprintPin('count', '章节音效', 'input', 'number', 1)];
+  project.blueprints.push(authored);
+  const target = '章节进入演出【' + chapterImagePerformanceId + '】';
+  for (const prefix of ['@' + target + '：', '@蓝图：' + target + '，']) {
+    const raw = prefix + '章节音效【title_image】=，时长【duration】=2';
+    const document = textDocument(raw, [], { project });
+    const caret = document.text.indexOf('=') + 1;
+    const help = textAssistance(project, document.text, caret, true, raw)!;
+    assert.equal(help.signature!.parameters[help.parameterIndex!].id, 'title_image');
+    assert.equal(help.resource?.kind, 'image');
+    const parameter = help.parameterEdits!.find(item => item.label === '章节题图')!;
+    const draft = beginTextParameterDraft(project, document.text, caret, help, parameter, raw)!;
+    const image = draft.assistance.items.find(item => item.id === 'night_ui')!;
+    const confirmed = confirmTextParameterDraft(draft, document.text, image)!;
+    const edited = editTextDocument(document, { start: confirmed.replaceStart!, end: confirmed.replaceEnd!, text: confirmed.insertText });
+    assert.equal(edited, prefix + '章节题图【title_image】=夜宴按钮【night_ui】，时长【duration】=2');
+    assert.deepEqual(textCommandAction(project, edited, true), { kind: 'blueprint', blueprintId: chapterImagePerformanceId, inputs: { title_image: 'night_ui', duration: 2 } });
+  }
+});
+
+test('蓝图选择器容忍未闭合引号，按调用名搜索，遵守扩展显隐并保留已有调用', () => {
+  const project = fixture();
+  const graph = createBlueprintGraph('function', '港口入场');
+  graph.callName = '点亮港灯';
+  graph.exposedInputs = [blueprintPin('count', '盏数', 'input', 'number', 0)];
+  project.blueprints.push(graph);
+  const menu = { canAdd: () => true, canAddNode: (id: string) => id !== graph.id };
+  for (const source of ['@点亮', '@蓝图：点亮', '@蓝图："点亮']) {
+    const visible = textAssistance(project, source, source.length, true)!;
+    assert.ok(visible.items.some(item => item.insertText.includes('【' + graph.id + '】')));
+    const hidden = textAssistance(project, source, source.length, true, undefined, { source, start: 0, end: source.length, menu })!;
+    assert.ok(!hidden.items.some(item => item.insertText.includes('【' + graph.id + '】')));
+  }
+  const source = '@蓝图：';
+  const help = textAssistance(project, source, source.length, true)!;
+  assert.ok(!help.items.some(item => item.kind === '参数名'));
+  const draft = beginTextParameterDraft(project, source, source.length, help, help.parameterEdits![0])!;
+  const chapter = draft.assistance.items.find(item => item.id === chapterImagePerformanceId)!;
+  const command = confirmTextParameterDraft(draft, source, chapter)!.insertText;
+  assert.equal(command, source + '章节进入演出图片版【' + chapterImagePerformanceId + '】');
+  assert.deepEqual(textCommandAction(project, command, true), { kind: 'blueprint', blueprintId: chapterImagePerformanceId });
+  const existing = '@点亮港灯【' + graph.id + '】：盏数=0';
+  const context = { source: existing, start: 0, end: existing.length, menu };
+  assert.equal(textAssistance(project, existing, existing.length, true, existing, context)?.signature?.parameters[0].id, 'count');
+  assert.deepEqual(applyTextScript(project, existing + '\n旁白：到了。').issues, []);
+});
+
 test('completion replaces only the current value, preserves later parameters and keeps IDs hidden', () => {
   const source = '@显示角色：sl，微笑，0.5，0.4\n苏怜烟：别修改这句。';
   const context = textAssistance(fixture(), source, source.indexOf('sl') + 2)!;

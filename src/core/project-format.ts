@@ -12,6 +12,8 @@ import { visualVariableFormatUsedInAction } from './composition-variable';
 import type { GamePreset } from './game-preset-schema';
 import type { EditorPage } from './editor-page-schema';
 import type { GameRuntime } from './game-runtime-schema';
+import type { StoryObject } from './story-object-schema';
+import type { ScenePrefab, SceneTraits } from './scene-world';
 import { usesExtendedGamePresetLayout } from './game-preset-layout';
 import { usesExtendedMusicAction, usesExtendedMusicCommand, usesExtendedMusicNode } from './music-tracks';
 import { extraPreferenceSlot } from './preferences';
@@ -28,6 +30,7 @@ import { textUsesHeadingParameters, type HeadingParameters } from './story-headi
 import { scanTextComments } from './text-comments';
 import { uiComponentUsesCrossPageContext } from './ui-component-context';
 import { componentSystemRoles } from './ui-system-role-declarations';
+import { deepFreezeCatalog, evaluateProjectFormatRules, matchZodFormatIssue, projectFormatRuleMessage, type ProjectFormatRule, type ZodFormatIssueRule } from './format/feature-catalog';
 
 // New formats are opt-in. Older readers reject the version before trying recovery copies.
 export const uiControllerProjectFormat = 14;
@@ -65,10 +68,20 @@ export const uiActionSlotsProjectFormat = 46;
 export const pageCallableProjectFormat = 47;
 export const audioSourceProjectFormat = 48;
 export const directGameDataProjectFormat = 49;
-export const latestProjectFormat = directGameDataProjectFormat;
-export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat, componentV2ProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat, creatorWorkflowProjectFormat, systemPagesProjectFormat, lineAuthoringProjectFormat, actorMotionCompositionFormat, actorShowRotationFormat, managedUiListFormat, uiComponentRegionFormat, flowInvestigationAuthoringFormat, editorPageProjectFormat, sceneInteractionProjectFormat, headingParametersProjectFormat, gameRuntimeProjectFormat, persistentUiProjectFormat, characterVolumeListProjectFormat, structuredStoryProjectFormat, localComponentSourcesProjectFormat, uiComponentContextProjectFormat, editableDialogProjectFormat, storyEntryProjectFormat, uiActionSlotsProjectFormat, pageCallableProjectFormat, audioSourceProjectFormat, directGameDataProjectFormat]);
+export const interactionObjectProjectFormat = 50;
+export const objectActionEventProjectFormat = 51;
+export const objectEventInputsProjectFormat = 52;
+export const storyObjectsProjectFormat = 53;
+export const startupBlueprintOutputsProjectFormat = 54;
+export const storyBlueprintOutputsProjectFormat = 55;
+export const blueprintInputBindingsProjectFormat = 56;
+export const sceneWorldProjectFormat = 57;
+export const sceneBehaviorProjectFormat = 58;
+export const explorationProjectFormat = 59;
+export const latestProjectFormat = explorationProjectFormat;
+export const projectFormatVersion = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, uiControllerProjectFormat, uiControllerReuseProjectFormat, uiStageDisplayProjectFormat, uiCaptionProjectFormat, uiBehaviorProjectFormat, authorWorkflowProjectFormat, uiPageMediaProjectFormat, uiPolishProjectFormat, uiConfirmationProjectFormat, componentV2ProjectFormat, uiAnimationPresetProjectFormat, uiInteractionProjectFormat, creatorWorkflowProjectFormat, systemPagesProjectFormat, lineAuthoringProjectFormat, actorMotionCompositionFormat, actorShowRotationFormat, managedUiListFormat, uiComponentRegionFormat, flowInvestigationAuthoringFormat, editorPageProjectFormat, sceneInteractionProjectFormat, headingParametersProjectFormat, gameRuntimeProjectFormat, persistentUiProjectFormat, characterVolumeListProjectFormat, structuredStoryProjectFormat, localComponentSourcesProjectFormat, uiComponentContextProjectFormat, editableDialogProjectFormat, storyEntryProjectFormat, uiActionSlotsProjectFormat, pageCallableProjectFormat, audioSourceProjectFormat, directGameDataProjectFormat, interactionObjectProjectFormat, objectActionEventProjectFormat, objectEventInputsProjectFormat, storyObjectsProjectFormat, startupBlueprintOutputsProjectFormat, storyBlueprintOutputsProjectFormat, blueprintInputBindingsProjectFormat, sceneWorldProjectFormat, sceneBehaviorProjectFormat, explorationProjectFormat]);
 export type ProjectFormatVersion = z.infer<typeof projectFormatVersion>;
-export const uiTemplateVersionMessage = '此工程使用了控件模板或可装卸组件，需要工程格式 2。请在支持该格式的编辑器中保存。';
+export const uiTemplateVersionMessage = '此工程使用了组件属性或默认字号，需要工程格式 2。请在支持该格式的编辑器中保存。';
 export const iconScaleVersionMessage = '此工程的游戏图标缩放超出 10%～200%，需要工程格式 3。请在支持该格式的编辑器中保存。';
 export const stageBindingVersionMessage = '此作品使用了演出区域或新版扩展参数绑定，需要工程格式 5。请使用支持该格式的编辑器。';
 export const extensionInterfaceVersionMessage = '此作品保存了扩展页面的输入与结果，需要工程格式 6。请使用支持该格式的编辑器。';
@@ -89,6 +102,8 @@ type ProjectContent = {
   gamePresets?: readonly GamePreset[];
   editorPages?: readonly EditorPage[];
   gameRuntime?: GameRuntime;
+  storyObjects?: readonly StoryObject[];
+  scenePrefabs?: readonly ScenePrefab[];
   characters?: readonly Character[];
   chapters?: readonly { headingParameters?: HeadingParameters }[];
   nodes?: readonly StoryNode[];
@@ -122,7 +137,6 @@ export function usesLocalGeneralization(project: ProjectContent): boolean {
   const numerical = new Set(project.variables?.filter(variable => variable.type === 'number' || variable.type === 'boolean').map(variable => variable.id));
   const componentsUseNewContent = (components?: readonly UiComponent[]) => components?.some(component =>
     component.repeat?.source === 'choices' || component.recordAction !== undefined
-    || component.templatePart !== undefined && ['progress', 'video', 'spine', 'parameterControl'].includes(component.templatePart)
     || Object.entries(component.propertyControls ?? {}).some(([property, control]) => control.format !== undefined || control.preference !== undefined
       || property === 'text' && control.mode === 'follow' && !!control.parameterId && numerical.has(control.parameterId))) ?? false;
   const prefabsUseNewContent = (instances?: readonly UiPrefabInstance[]) => instances?.some(instance =>
@@ -174,37 +188,12 @@ export function usesAuthorWorkflows(project: ProjectContent, before?: ProjectCon
 }
 
 export function withAuthorWorkflowFormat<T extends ProjectContent & { schemaVersion: ProjectFormatVersion }>(project: T, before?: T): T {
-  if (project.schemaVersion < directGameDataProjectFormat && project !== before && usesDirectGameData(project)) return { ...project, schemaVersion: directGameDataProjectFormat };
-  if (project.schemaVersion < audioSourceProjectFormat && project !== before && usesAudioSources(project)) return { ...project, schemaVersion: audioSourceProjectFormat };
-  if (project.schemaVersion < pageCallableProjectFormat && project !== before && usesPageCallableMetadata(project)) return { ...project, schemaVersion: pageCallableProjectFormat };
-  if (project.schemaVersion < uiActionSlotsProjectFormat && project !== before && usesUiActionSlots(project)) return { ...project, schemaVersion: uiActionSlotsProjectFormat };
-  if (project.schemaVersion < storyEntryProjectFormat && project !== before && usesStoryEntry(project)) return { ...project, schemaVersion: storyEntryProjectFormat };
-  if (project.schemaVersion < editableDialogProjectFormat && project !== before && usesEditableDialogs(project)) return { ...project, schemaVersion: editableDialogProjectFormat };
-  if (project.schemaVersion < uiComponentContextProjectFormat && project !== before && usesUiComponentContexts(project)) return { ...project, schemaVersion: uiComponentContextProjectFormat };
-  if (project.schemaVersion < localComponentSourcesProjectFormat && project !== before && usesLocalComponentSources(project)) return { ...project, schemaVersion: localComponentSourcesProjectFormat };
-  if (project.schemaVersion < structuredStoryProjectFormat && project !== before && usesStructuredStory(project)) return { ...project, schemaVersion: structuredStoryProjectFormat };
-  if (project.schemaVersion < characterVolumeListProjectFormat && project !== before && usesCharacterVolumeList(project)) return { ...project, schemaVersion: characterVolumeListProjectFormat };
-  if (project.schemaVersion < persistentUiProjectFormat && project !== before && usesPersistentUi(project)) return { ...project, schemaVersion: persistentUiProjectFormat };
-  if (project.schemaVersion < gameRuntimeProjectFormat && project !== before && usesGameRuntime(project)) return { ...project, schemaVersion: gameRuntimeProjectFormat };
-  if (project.schemaVersion < headingParametersProjectFormat && project !== before && usesHeadingParameters(project)) return { ...project, schemaVersion: headingParametersProjectFormat };
-  if (project.schemaVersion < sceneInteractionProjectFormat && project !== before && usesSceneInteractionCalls(project)) return { ...project, schemaVersion: sceneInteractionProjectFormat };
-  if (project.schemaVersion < flowInvestigationAuthoringFormat && project !== before && usesFlowInvestigationAuthoring(project)) return { ...project, schemaVersion: flowInvestigationAuthoringFormat };
-  if (project.schemaVersion < uiComponentRegionFormat && (project.ui !== before?.ui || project.extensions !== before?.extensions) && uiContentMatches(project, component => component.region !== undefined)) return { ...project, schemaVersion: uiComponentRegionFormat };
-  if (project.schemaVersion < managedUiListFormat && (project.ui !== before?.ui || project.extensions !== before?.extensions) && usesManagedListsOrImageMode(project)) return { ...project, schemaVersion: managedUiListFormat };
-  if (project.schemaVersion < actorShowRotationFormat && project !== before && usesActorShowRotation(project, before)) return { ...project, schemaVersion: actorShowRotationFormat };
-  if (project.schemaVersion < actorMotionCompositionFormat && project.characters !== before?.characters && usesActorMotionComposition(project)) return { ...project, schemaVersion: actorMotionCompositionFormat };
-  if (project.schemaVersion < lineAuthoringProjectFormat && project !== before && usesLineAuthoring(project, before)) return { ...project, schemaVersion: lineAuthoringProjectFormat };
-  if (project.schemaVersion < systemPagesProjectFormat && project !== before && usesSystemPageFeatures(project, before)) return { ...project, schemaVersion: systemPagesProjectFormat };
-  if (project.schemaVersion < creatorWorkflowProjectFormat && project !== before && usesCreatorWorkflow(project, before)) return { ...project, schemaVersion: creatorWorkflowProjectFormat };
-  if (project.schemaVersion < uiInteractionProjectFormat && project !== before && usesUiInteractionFeatures(project, before)) return { ...project, schemaVersion: uiInteractionProjectFormat };
-  if (project.schemaVersion < uiAnimationPresetProjectFormat && project !== before && usesUiAnimationPresetFeatures(project, before)) return { ...project, schemaVersion: uiAnimationPresetProjectFormat };
-  if (project.schemaVersion < componentV2ProjectFormat && project !== before && usesComponentV2Features(project)) return { ...project, schemaVersion: componentV2ProjectFormat };
-  if (project.schemaVersion < uiConfirmationProjectFormat && project !== before) {
-    const changed = <Key extends keyof ProjectContent>(key: Key): ProjectContent[Key] | undefined => project[key] !== before?.[key] ? project[key] : undefined;
-    if (usesUiConfirmationFeatures({ ui: changed('ui') ?? {}, blueprints: changed('blueprints'), timelinePresets: changed('timelinePresets'), extensions: changed('extensions'), gameFlow: changed('gameFlow'),
-      nodes: changed('nodes'), scenes: changed('scenes'), effects: changed('effects'), characters: changed('characters') }, project.ui.pageInterfaces)) return { ...project, schemaVersion: uiConfirmationProjectFormat };
-  }
-  return project.schemaVersion < authorWorkflowProjectFormat && usesAuthorWorkflows(project, before) ? { ...project, schemaVersion: authorWorkflowProjectFormat } : project;
+  const minimum = evaluateProjectFormatRules(PROJECT_FORMAT_RULES, project, project.schemaVersion, {
+    before,
+    currentFormat: project.schemaVersion,
+    workflowOnly: true,
+  });
+  return minimum > project.schemaVersion ? { ...project, schemaVersion: minimum } : project;
 }
 
 export function withStoredTextFormat<T extends { schemaVersion: ProjectFormatVersion; scriptText?: { content: string } }>(project: T): T {
@@ -626,121 +615,154 @@ export function usesDirectGameData(project: ProjectContent): boolean {
     });
 }
 
-export function pageAndBindingFormat(project: ProjectContent): ProjectFormatVersion {
-  if (usesDirectGameData(project)) return directGameDataProjectFormat;
-  if (usesAudioSources(project)) return audioSourceProjectFormat;
-  if (usesPageCallableMetadata(project)) return pageCallableProjectFormat;
-  if (usesUiActionSlots(project)) return uiActionSlotsProjectFormat;
-  if (usesStoryEntry(project)) return storyEntryProjectFormat;
-  if (usesEditableDialogs(project)) return editableDialogProjectFormat;
-  if (usesUiComponentContexts(project)) return uiComponentContextProjectFormat;
-  if (usesLocalComponentSources(project)) return localComponentSourcesProjectFormat;
-  if (usesStructuredStory(project)) return structuredStoryProjectFormat;
-  if (usesCharacterVolumeList(project)) return characterVolumeListProjectFormat;
-  if (usesPersistentUi(project)) return persistentUiProjectFormat;
-  if (usesGameRuntime(project)) return gameRuntimeProjectFormat;
-  if (usesHeadingParameters(project)) return headingParametersProjectFormat;
-  if (usesSceneInteractionCalls(project)) return sceneInteractionProjectFormat;
-  if (project.editorPages?.length || project.gamePresets?.some(preset => preset.editorPageId)
-    || project.extensions?.installed.some(extension => extension.resources.some(resource => resource.kind === 'editorPage' || resource.kind === 'gamePreset' && resource.baseline.editorPageId))) return editorPageProjectFormat;
-  if (usesFlowInvestigationAuthoring(project)) return flowInvestigationAuthoringFormat;
-  if (uiContentMatches(project, component => component.region !== undefined)) return uiComponentRegionFormat;
-  if (usesManagedListsOrImageMode(project)) return managedUiListFormat;
-  if (usesActorShowRotation(project)) return actorShowRotationFormat;
-  if (usesActorMotionComposition(project)) return actorMotionCompositionFormat;
-  if (usesLineAuthoring(project)) return lineAuthoringProjectFormat;
-  if (usesSystemPageFeatures(project)) return systemPagesProjectFormat;
-  if (usesCreatorWorkflow(project)) return creatorWorkflowProjectFormat;
-  if (usesUiInteractionFeatures(project)) return uiInteractionProjectFormat;
-  if (usesUiAnimationPresetFeatures(project)) return uiAnimationPresetProjectFormat;
-  if (usesComponentV2Features(project)) return componentV2ProjectFormat;
-  if (usesUiConfirmationFeatures(project)) return uiConfirmationProjectFormat;
-  if (usesUiPolishFeatures(project)) return uiPolishProjectFormat;
-  if (uiContentMatches(project, component => component.dialogueIndicator !== undefined)) return uiPageMediaProjectFormat;
-  if (usesAuthorWorkflows(project)) return authorWorkflowProjectFormat;
-  if (uiContentMatches(project, component => !!component.scriptBehaviors?.some(instance => instance.definition || instance.sourceId !== undefined || instance.name !== undefined), { graph: graph => !!graph.componentDefinition })) return uiBehaviorProjectFormat;
-  if (uiContentMatches(project, component => component.style?.textBox === 'caption')) return uiCaptionProjectFormat;
-  if (uiContentMatches(project, component => component.stageDisplay !== undefined || !!component.controller?.routes.some(route => route.kind === 'stageDisplay')
-    || !!component.controller?.openSlots?.some(slot => slot.kind === 'stageDisplay'))) return uiStageDisplayProjectFormat;
-  if (project.variables?.some(variable => systemRowData.some(key => key === variable.source))
-    || uiContentMatches(project, component => component.controller?.openSlots !== undefined || component.action === 'advanceDialogue'
-      || component.recordImage !== undefined || component.repeat?.pageSize !== undefined || systemRowLists.some(key => key === component.repeat?.source)
-      || !!component.controller?.routes.some(route => route.kind === 'pageInput' || route.kind === 'pageOutput' || route.kind === 'action' && route.action === 'advanceDialogue'), { prefab: prefab => !!prefab.controllerOnly })) return uiControllerReuseProjectFormat;
-  if (uiContentMatches(project, component => component.controller !== undefined
-    || !!component.objectId && (component.kind === 'preference' || component.kind === 'preferenceChoice') && !component.parameterId && !component.preference)) return uiControllerProjectFormat;
-  if (project.ui.pages?.say?.stageViewport?.objectId || project.ui.instances?.some(instance => instance.pages?.say?.stageViewport?.objectId)
-    || uiContentMatches(project, component => !!(component.objectRoot || component.objectId), { includeStage: true })) return 13;
-  if (usesLocalGeneralization(project)) return 12;
+function usesEditorPages(project: ProjectContent): boolean {
+  return !!(project.editorPages?.length || project.gamePresets?.some(preset => preset.editorPageId)
+    || project.extensions?.installed.some(extension => extension.resources.some(resource => resource.kind === 'editorPage' || resource.kind === 'gamePreset' && resource.baseline.editorPageId)));
+}
+
+function usesUiConfirmationIncremental(project: ProjectContent, before?: ProjectContent): boolean {
+  if (!before) return usesUiConfirmationFeatures(project);
+  const changed = <Key extends keyof ProjectContent>(key: Key): ProjectContent[Key] | undefined => project[key] !== before[key] ? project[key] : undefined;
+  return usesUiConfirmationFeatures({
+    ui: changed('ui') ?? {},
+    blueprints: changed('blueprints'),
+    timelinePresets: changed('timelinePresets'),
+    extensions: changed('extensions'),
+    gameFlow: changed('gameFlow'),
+    nodes: changed('nodes'),
+    scenes: changed('scenes'),
+    effects: changed('effects'),
+    characters: changed('characters'),
+  }, project.ui.pageInterfaces);
+}
+
+function usesFormat11(project: ProjectContent): boolean {
   const { ui, extensions } = project;
-  const extendedPage = (page?: { components?: UiComponent[]; logic?: { graphs: BlueprintGraph[] }; prefabInstances?: unknown[] }) => page?.prefabInstances?.length || page?.components?.some(component => component.scriptBehaviors?.length) || page?.logic?.graphs.some(graph => graph.script);
-  if ([...(project.blueprints ?? []), ...(project.timelinePresets ?? [])].some(graph => graph.script)
-    || [...(ui.components ?? []), ...(ui.instances ?? []).flatMap(instance => instance.components), ...(ui.customPages ?? []).flatMap(page => page.components)].some(component => component.scriptBehaviors?.length)
-    || extensions?.installed.some(item => item.development || item.resources.some(resource => resource.kind === 'blueprint' && resource.baseline.script || resource.kind === 'page' && [resource.baseline, resource.local].some(extendedPage)))
-    || extensions?.adoptions.some(item => extendedPage(item.previous) || extendedPage(item.previous.effective))) return 11;
-  if (ui.prefabs?.length || ui.prefabInstances?.length || extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'prefab'))) return 11;
-  if (extensions && (extensions.installed.some(item => item.resources.some(resource => 'sources' in resource))
-    || extensions.credits?.some(credit => 'pages' in credit || 'themes' in credit))) return 9;
-  if (extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'flowStyle' || resource.kind === 'theme' && (resource.slot === 'dialogueHeight' || resource.slot === 'dialogueOpacity')))) return 8;
-  if (extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'theme'))) return 7;
-  if (extensions && (extensions.installed.some(item => item.resources.some(resource => resource.kind === 'page' && (resource.baseline.pageInterface || resource.local?.pageInterface)))
-    || extensions.adoptions.some(item => item.interfaceChanges || item.previous.effective?.pageInterface))) return 6;
-  if (usesStageViewport(ui)) return 5;
-  if (!extensions) return 1;
+  const extendedPage = (page?: { components?: UiComponent[]; logic?: { graphs: BlueprintGraph[] }; prefabInstances?: unknown[] }) =>
+    !!(page?.prefabInstances?.length || page?.components?.some(component => component.scriptBehaviors?.length) || page?.logic?.graphs.some(graph => graph.script));
+  return [...(project.blueprints ?? []), ...(project.timelinePresets ?? [])].some(graph => !!graph.script)
+    || [...(ui.components ?? []), ...(ui.instances ?? []).flatMap(instance => instance.components), ...(ui.customPages ?? []).flatMap(page => page.components)].some(component => !!component.scriptBehaviors?.length)
+    || !!extensions?.installed.some(item => !!item.development || item.resources.some(resource => resource.kind === 'blueprint' && !!resource.baseline.script || resource.kind === 'page' && [resource.baseline, resource.local].some(extendedPage)))
+    || !!extensions?.adoptions.some(item => extendedPage(item.previous) || extendedPage(item.previous.effective))
+    || !!(ui.prefabs?.length || ui.prefabInstances?.length || extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'prefab')));
+}
+
+function usesFormat5(project: ProjectContent): boolean {
+  if (usesStageViewport(project.ui)) return true;
+  const { extensions } = project;
+  if (!extensions) return false;
   for (const item of extensions.installed) {
-    if (item.manifest.bindings.some(binding => binding.access === 'readWrite' || ['image', 'audio', 'video'].includes(binding.type))) return 5;
-    if (item.resources.some(resource => resource.kind === 'page' && (resource.baseline.settings.stageViewport !== undefined || resource.local?.settings.stageViewport !== undefined))) return 5;
+    if (item.manifest.bindings.some(binding => binding.access === 'readWrite' || ['image', 'audio', 'video'].includes(binding.type))) return true;
+    if (item.resources.some(resource => resource.kind === 'page' && (resource.baseline.settings.stageViewport !== undefined || resource.local?.settings.stageViewport !== undefined))) return true;
   }
-  if (extensions.adoptions.some(({ previous }) => previous.settings?.stageViewport !== undefined || previous.effective?.settings.stageViewport !== undefined)) return 5;
-  return 4;
+  return extensions.adoptions.some(({ previous }) => previous.settings?.stageViewport !== undefined || previous.effective?.settings.stageViewport !== undefined);
+}
+
+function usesStageAction(project: ProjectContent, bound: (action: StageAction) => boolean): boolean {
+  return !!(project.nodes?.some(node => node.kind === 'passage' && node.lines.some(line => line.actions.some(bound)))
+    || project.effects?.some(effect => effect.actions?.some(bound)) || project.scenes?.some(scene => scene.entryActions?.some(bound))
+    || project.characters?.some(character => character.features?.some(feature => feature.actions?.some(bound))));
+}
+
+function usesObjectActionEvents(project: ProjectContent, field: 'afterBlueprintId' | 'afterBlueprintInputs'): boolean {
+  return usesStageAction(project, action => 'afterBlueprintId' in action && action[field] !== undefined);
+}
+
+function usesSceneBehavior(traits: Partial<SceneTraits>) {
+  return traits.rotation !== undefined || traits.scale !== undefined || traits.shape !== undefined || traits.control !== undefined
+    || traits.enterBlueprintId !== undefined || traits.leaveBlueprintId !== undefined;
+}
+
+export function sceneWorldFormat(project: Pick<ProjectContent, 'scenePrefabs' | 'scenes'>) {
+  const prefabs = new Map(project.scenePrefabs?.map(prefab => [prefab.id, prefab.traits]));
+  for (const traits of prefabs.values()) if (usesSceneBehavior(traits)) return sceneBehaviorProjectFormat;
+  for (const scene of project.scenes ?? []) {
+    let movers = 0;
+    for (const object of scene.objects ?? []) {
+      if (usesSceneBehavior(object.overrides)) return sceneBehaviorProjectFormat;
+      const speed = object.overrides.speed ?? (object.prefabId ? prefabs.get(object.prefabId)?.speed : undefined);
+      if (speed && speed > 0 && ++movers > 1) return sceneBehaviorProjectFormat;
+    }
+  }
+  return sceneWorldProjectFormat;
+}
+
+export const PROJECT_FORMAT_RULES: readonly ProjectFormatRule<ProjectContent, ProjectFormatVersion>[] = deepFreezeCatalog([
+  { id: 'format.59.exploration', format: explorationProjectFormat, includeInWorkflow: true, branches: ['nodes'],
+    detects: project => !!project.nodes?.some(node => node.kind === 'exploration'),
+    message: '此作品使用自由探索节点，需要工程格式 59。请使用支持该格式的编辑器。' },
+  { id: 'format.58.sceneBehavior', format: sceneBehaviorProjectFormat, includeInWorkflow: true, branches: ['scenes', 'scenePrefabs'],
+    detects: project => sceneWorldFormat(project) === sceneBehaviorProjectFormat,
+    message: '此作品使用场景变换、碰撞形状、多对象移动或触发蓝图，需要工程格式 58。请使用支持该格式的编辑器。' },
+  { id: 'format.57.sceneWorld', format: sceneWorldProjectFormat, includeInWorkflow: true, branches: [],
+    detects: (project, before) => !!project.scenePrefabs?.length
+      || project.scenes !== before?.scenes && !!project.scenes?.some(scene => scene.objects?.length || scene.movement)
+      || project.storyObjects !== before?.storyObjects && !!project.storyObjects?.some(({ target }) => target.kind === 'scene' && target.entityId !== undefined),
+    message: '此作品使用场景对象或场景预制体，需要工程格式 57。请使用支持该格式的编辑器。' },
+  { id: 'format.56.blueprintInputBindings', format: blueprintInputBindingsProjectFormat, includeInWorkflow: true, branches: ['nodes', 'effects', 'scenes', 'characters', 'gameFlow'],
+    detects: project => usesStageAction(project, action => action.kind === 'blueprint' && !!Object.keys(action.inputBindings ?? {}).length)
+      || !!project.gameFlow && [...project.gameFlow.beforeTitle.steps, ...project.gameFlow.beforeNewGame].some(step => step.kind === 'blueprint' && Object.keys(step.inputBindings ?? {}).length > 0),
+    message: '此作品使用故事参数作为蓝图输入，需要工程格式 56。请使用支持该格式的编辑器。' },
+  { id: 'format.55.storyBlueprintOutputs', format: storyBlueprintOutputsProjectFormat, includeInWorkflow: true, branches: ['nodes', 'effects', 'scenes', 'characters'], detects: project => usesStageAction(project, action => action.kind === 'blueprint' && !!Object.keys(action.outputs ?? {}).length), message: '此作品在剧情演出中接收蓝图结果，需要工程格式 55。请使用支持该格式的编辑器。' },
+  { id: 'format.54.startupBlueprintOutputs', format: startupBlueprintOutputsProjectFormat, includeInWorkflow: true, branches: ['gameFlow'], detects: project => !!project.gameFlow && [...project.gameFlow.beforeTitle.steps, ...project.gameFlow.beforeNewGame].some(step => step.kind === 'blueprint' && Object.keys(step.outputs ?? {}).length > 0), message: '此作品在开场流程中接收蓝图结果，需要工程格式 54。请使用支持该格式的编辑器。' },
+  { id: 'format.53.storyObjects', format: storyObjectsProjectFormat, includeInWorkflow: true, branches: ['storyObjects'], detects: project => !!project.storyObjects?.length, message: '此作品为场景、角色或道具添加了在场组件，需要工程格式 53。请使用支持该格式的编辑器。' },
+  { id: 'format.52.objectEventInputs', format: objectEventInputsProjectFormat, includeInWorkflow: true, branches: ['nodes', 'effects', 'scenes', 'characters'], detects: project => usesObjectActionEvents(project, 'afterBlueprintInputs'), message: '此作品为对象事件单独设置了蓝图参数，需要工程格式 52。请使用支持该格式的编辑器。' },
+  { id: 'format.51.objectActionEvent', format: objectActionEventProjectFormat, includeInWorkflow: true, branches: ['nodes', 'effects', 'scenes', 'characters'], detects: project => usesObjectActionEvents(project, 'afterBlueprintId'), message: '此作品使用了对象指令后的自动蓝图，需要工程格式 51。请使用支持该格式的编辑器。' },
+  { id: 'format.50.interactionObject', format: interactionObjectProjectFormat, includeInWorkflow: true, branches: ['nodes'], detects: project => !!project.nodes?.some(node => node.kind === 'interaction' && node.hotspots.some(hotspot => hotspot.objectTarget !== undefined)), message: '此作品使用了互动区域的舞台对象绑定，需要工程格式 50。请使用支持该格式的编辑器。' },
+  { id: 'format.49.directGameData', format: directGameDataProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesDirectGameData, message: '此作品直接读取游戏运行数据，需要工程格式49。请使用支持该格式的编辑器。' },
+  { id: 'format.48.audioSources', format: audioSourceProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesAudioSources, message: '此作品使用了通用音频播放组件，需要工程格式48。请使用支持该格式的编辑器。' },
+  { id: 'format.47.pageCallable', format: pageCallableProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesPageCallableMetadata, message: '此作品使用了界面调用信息或动作分类，需要工程格式47。请使用支持该格式的编辑器。' },
+  { id: 'format.46.uiActionSlots', format: uiActionSlotsProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesUiActionSlots, message: '此作品使用了嵌套点击动作、单次操作确认或保留本局参数的新游戏，需要工程格式46。请使用支持该格式的编辑器。' },
+  { id: 'format.45.storyEntry', format: storyEntryProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesStoryEntry, message: '此作品使用了统一剧情入口或可配置的新游戏初始化，需要工程格式45。请使用支持该格式的编辑器。' },
+  { id: 'format.44.editableDialogs', format: editableDialogProjectFormat, includeInWorkflow: true, branches: ['ui', 'extensions'], detects: usesEditableDialogs, message: '此作品使用了可编辑弹窗接口与确认调用映射，需要工程格式44。请使用支持该格式的编辑器。' },
+  { id: 'format.43.uiComponentContext', format: uiComponentContextProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesUiComponentContexts, message: '此作品使用了可跨页面组合的界面组件，需要工程格式43。请使用支持该格式的编辑器。' },
+  { id: 'format.42.localComponentSources', format: localComponentSourcesProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesLocalComponentSources, message: '此作品使用了组件自身的动态文字或演出来源，需要工程格式42。请使用支持该格式的编辑器。' },
+  { id: 'format.41.structuredStory', format: structuredStoryProjectFormat, includeInWorkflow: true, branches: ['nodes', 'scriptText'], detects: usesStructuredStory, message: '此作品使用了有范围的剧本调用或结构化分支，需要工程格式41。请使用支持该格式的编辑器。' },
+  { id: 'format.40.characterVolumeList', format: characterVolumeListProjectFormat, includeInWorkflow: true, branches: ['gameRuntime'], detects: usesCharacterVolumeList, message: '此作品使用了角色音量管理列表，需要工程格式40。请使用支持该格式的编辑器。' },
+  { id: 'format.39.persistentUi', format: persistentUiProjectFormat, includeInWorkflow: true, branches: ['gameRuntime'], detects: usesPersistentUi, message: '此作品使用了常驻界面对象，需要工程格式39。请使用支持该格式的编辑器。' },
+  { id: 'format.38.gameRuntime', format: gameRuntimeProjectFormat, includeInWorkflow: true, branches: ['gameRuntime', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesGameRuntime, message: '此作品使用了游戏运行组件或参数化对白提示，需要工程格式38。请使用支持该格式的编辑器。' },
+  { id: 'format.37.headingParameters', format: headingParametersProjectFormat, includeInWorkflow: true, branches: ['chapters', 'scenes', 'nodes', 'scriptText'], detects: usesHeadingParameters, message: '此作品使用了目录自定义参数，需要工程格式37。请使用支持该格式的编辑器。' },
+  { id: 'format.36.sceneInteraction', format: sceneInteractionProjectFormat, includeInWorkflow: true, branches: ['gamePresets', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesSceneInteractionCalls, message: '此作品使用了场景交互操作或剧情位置参数，需要工程格式 36。请使用支持该格式的编辑器。' },
+  { id: 'format.35.editorPages', format: editorPageProjectFormat, includeInWorkflow: false, branches: ['editorPages', 'gamePresets', 'extensions'], detects: usesEditorPages, message: '此作品使用了具名编辑页，需要工程格式 35。请使用支持该格式的编辑器。' },
+  { id: 'format.34.flowInvestigation', format: flowInvestigationAuthoringFormat, includeInWorkflow: true, branches: ['gamePresets', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesFlowInvestigationAuthoring, message: '此作品使用了调查场景编辑或独立滚动条组件，需要工程格式 34。请使用支持该格式的编辑器。' },
+  { id: 'format.33.uiComponentRegion', format: uiComponentRegionFormat, includeInWorkflow: true, branches: ['ui', 'extensions'], detects: project => uiContentMatches(project, component => component.region !== undefined), message: '此作品使用了组件自定义区域，需要工程格式 33。请使用支持该格式的编辑器。' },
+  { id: 'format.32.managedUiList', format: managedUiListFormat, includeInWorkflow: true, branches: ['ui', 'extensions'], detects: usesManagedListsOrImageMode, message: '此作品使用了列表功能组件、新版图像配置或下拉选项外观，需要工程格式 32。请使用支持该格式的编辑器。' },
+  { id: 'format.31.actorShowRotation', format: actorShowRotationFormat, includeInWorkflow: true, branches: ['nodes', 'scenes', 'characters', 'effects', 'scriptText', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesActorShowRotation, message: '此作品使用了显示角色的旋转，需要工程格式 31。请使用支持该格式的编辑器。' },
+  { id: 'format.30.actorMotionComposition', format: actorMotionCompositionFormat, includeInWorkflow: true, branches: ['characters'], detects: usesActorMotionComposition, message: '此作品使用了角色动画的多对象编排，需要工程格式 30。请使用支持该格式的编辑器。' },
+  { id: 'format.29.lineAuthoring', format: lineAuthoringProjectFormat, includeInWorkflow: true, branches: ['characters', 'nodes', 'scenes', 'effects', 'scriptText', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesLineAuthoring, message: '此作品使用了本句演出、角色构图、非发言外观或新版动画绑定，需要工程格式 29。请使用支持该格式的编辑器。' },
+  { id: 'format.28.systemPages', format: systemPagesProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesSystemPageFeatures, message: '此作品使用了系统界面名称、默认页面、系统呈现组件或播放剧情，需要工程格式 28。请使用支持该格式的编辑器。' },
+  { id: 'format.26.creatorWorkflow', format: creatorWorkflowProjectFormat, includeInWorkflow: true, branches: ['ui', 'nodes', 'scenes', 'characters', 'effects', 'textPresets', 'blueprints', 'timelinePresets', 'extensions'], detects: usesCreatorWorkflow, message: '此作品使用了对象的组件引用、动态整组界面变换或瞬切关键帧，需要工程格式 26。请使用支持该格式的编辑器。' },
+  { id: 'format.25.uiInteraction', format: uiInteractionProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesUiInteractionFeatures, message: '此作品使用了按钮步骤、动态属性来源、动作模块或多结果弹窗，需要工程格式 25。请使用支持该格式的编辑器。' },
+  { id: 'format.24.uiAnimationPreset', format: uiAnimationPresetProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesUiAnimationPresetFeatures, message: '此作品使用了通用界面动画预设或页面取消方式覆盖，需要工程格式 24。请使用支持该格式的编辑器。' },
+  { id: 'format.23.componentV2', format: componentV2ProjectFormat, includeInWorkflow: true, branches: ['minigames', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesComponentV2Features, message: '此作品使用了第二版组件、多事件、实例状态或舞台对象试点，需要工程格式 23。请使用支持该格式的编辑器。' },
+  { id: 'format.22.uiConfirmation', format: uiConfirmationProjectFormat, includeInWorkflow: true, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions', 'gameFlow', 'nodes', 'scenes', 'effects', 'characters'], detects: usesUiConfirmationIncremental, message: '此作品使用了自定义确认框、界面变换或组件显隐与启停，需要工程格式 22。请使用支持该格式的编辑器。' },
+  { id: 'format.21.uiPolish', format: uiPolishProjectFormat, includeInWorkflow: false, branches: ['gamePresets', 'nodes', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesUiPolishFeatures, message: '此作品使用了可视化页面接线节点或扩展玩法填写页，需要工程格式 21。请使用支持该格式的编辑器。' },
+  { id: 'format.20.uiPageMedia', format: uiPageMediaProjectFormat, includeInWorkflow: false, branches: ['ui', 'extensions'], detects: project => uiContentMatches(project, component => component.dialogueIndicator !== undefined), message: '此作品使用了页面音乐或对白继续提示组件，需要工程格式 20。请使用支持该格式的编辑器。' },
+  { id: 'format.19.authorWorkflow', format: authorWorkflowProjectFormat, includeInWorkflow: true, branches: ['gamePresets', 'nodes', 'characters', 'scenes', 'effects', 'extensions', 'blueprints', 'timelinePresets', 'ui'], detects: usesAuthorWorkflows, message: '此作品使用了玩法预设、角色动画或独立音乐轨，需要工程格式 19。请使用支持该格式的编辑器。' },
+  { id: 'format.18.uiBehavior', format: uiBehaviorProjectFormat, includeInWorkflow: false, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: project => uiContentMatches(project, component => !!component.scriptBehaviors?.some(instance => instance.definition || instance.sourceId !== undefined || instance.name !== undefined), { graph: graph => !!graph.componentDefinition }), message: '此作品使用了可挂载的组件（脚本实现或蓝图实现），需要工程格式 18。请使用支持该格式的编辑器。' },
+  { id: 'format.17.uiCaption', format: uiCaptionProjectFormat, includeInWorkflow: false, branches: ['ui', 'extensions'], detects: project => uiContentMatches(project, component => component.style?.textBox === 'caption'), message: '此作品使用了文字组件的标题排版，需要工程格式 17。请使用支持该格式的编辑器。' },
+  { id: 'format.16.uiStageDisplay', format: uiStageDisplayProjectFormat, includeInWorkflow: false, branches: ['ui', 'extensions'], detects: project => uiContentMatches(project, component => component.stageDisplay !== undefined || !!component.controller?.routes.some(route => route.kind === 'stageDisplay') || !!component.controller?.openSlots?.some(slot => slot.kind === 'stageDisplay')), message: uiStageDisplayVersionMessage },
+  { id: 'format.15.uiControllerReuse', format: uiControllerReuseProjectFormat, includeInWorkflow: false, branches: ['variables', 'ui', 'extensions'], detects: project => !!project.variables?.some(variable => systemRowData.some(key => key === variable.source)) || uiContentMatches(project, component => component.controller?.openSlots !== undefined || component.action === 'advanceDialogue' || component.recordImage !== undefined || component.repeat?.pageSize !== undefined || systemRowLists.some(key => key === component.repeat?.source) || !!component.controller?.routes.some(route => route.kind === 'pageInput' || route.kind === 'pageOutput' || route.kind === 'action' && route.action === 'advanceDialogue'), { prefab: prefab => !!prefab.controllerOnly }), message: uiControllerReuseVersionMessage },
+  { id: 'format.14.uiController', format: uiControllerProjectFormat, includeInWorkflow: false, branches: ['ui', 'extensions'], detects: project => uiContentMatches(project, component => component.controller !== undefined || !!component.objectId && (component.kind === 'preference' || component.kind === 'preferenceChoice') && !component.parameterId && !component.preference), message: uiControllerVersionMessage },
+  { id: 'format.13.uiObjects', format: 13, includeInWorkflow: false, branches: ['ui', 'extensions'], detects: project => !!(project.ui.pages?.say?.stageViewport?.objectId || project.ui.instances?.some(instance => instance.pages?.say?.stageViewport?.objectId) || uiContentMatches(project, component => !!(component.objectRoot || component.objectId), { includeStage: true })), message: '此作品使用了空对象与同对象组件，需要工程格式 13。请使用支持该格式的编辑器。' },
+  { id: 'format.12.localGeneralization', format: 12, includeInWorkflow: false, branches: ['variables', 'ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesLocalGeneralization, message: localGeneralizationVersionMessage },
+  { id: 'format.11.prefabsAndScripts', format: 11, includeInWorkflow: false, branches: ['ui', 'blueprints', 'timelinePresets', 'extensions'], detects: usesFormat11, message: '此作品使用了通用预制体、组件的脚本实现或开发包，需要工程格式 11。请使用支持该格式的编辑器。' },
+  { id: 'format.9.extensionProvenance', format: 9, includeInWorkflow: false, branches: ['extensions'], detects: project => !!project.extensions && (project.extensions.installed.some(item => item.resources.some(resource => 'sources' in resource)) || !!project.extensions.credits?.some(credit => 'pages' in credit || 'themes' in credit)), message: extensionProvenanceVersionMessage },
+  { id: 'format.8.extensionFlowStyle', format: 8, includeInWorkflow: false, branches: ['extensions'], detects: project => !!project.extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'flowStyle' || resource.kind === 'theme' && (resource.slot === 'dialogueHeight' || resource.slot === 'dialogueOpacity'))), message: '此作品保存了扩展的对白框外观或节点外观预设，需要工程格式 8。请使用支持该格式的编辑器。' },
+  { id: 'format.7.extensionTheme', format: 7, includeInWorkflow: false, branches: ['extensions'], detects: project => !!project.extensions?.installed.some(item => item.resources.some(resource => resource.kind === 'theme')), message: '此作品保存了扩展主题的音乐或图标设置，需要工程格式 7。请使用支持该格式的编辑器。' },
+  { id: 'format.6.extensionInterface', format: 6, includeInWorkflow: false, branches: ['extensions'], detects: project => !!project.extensions && (project.extensions.installed.some(item => item.resources.some(resource => resource.kind === 'page' && !!(resource.baseline.pageInterface || resource.local?.pageInterface))) || project.extensions.adoptions.some(item => !!(item.interfaceChanges || item.previous.effective?.pageInterface))), message: extensionInterfaceVersionMessage },
+  { id: 'format.5.stageBinding', format: 5, includeInWorkflow: false, branches: ['ui', 'extensions'], detects: usesFormat5, message: stageBindingVersionMessage },
+  { id: 'format.4.extensions', format: 4, includeInWorkflow: false, branches: ['extensions'], detects: project => project.extensions !== undefined, message: '此作品使用了项目扩展，需要工程格式 4。' },
+]);
+
+export function pageAndBindingFormat(project: ProjectContent): ProjectFormatVersion {
+  return evaluateProjectFormatRules(PROJECT_FORMAT_RULES, project, 1);
 }
 
 export function projectContentVersionProblem(project: ProjectContent & { schemaVersion: ProjectFormatVersion }): string | undefined {
   const minimum = pageAndBindingFormat(project);
   if (project.schemaVersion >= minimum) return;
-  if (minimum === directGameDataProjectFormat) return '此作品直接读取游戏运行数据，需要工程格式49。请使用支持该格式的编辑器。';
-  if (minimum === audioSourceProjectFormat) return '此作品使用了通用音频播放组件，需要工程格式48。请使用支持该格式的编辑器。';
-  if (minimum === pageCallableProjectFormat) return '此作品使用了界面调用信息或动作分类，需要工程格式47。请使用支持该格式的编辑器。';
-  if (minimum === uiActionSlotsProjectFormat) return '此作品使用了嵌套点击动作、单次操作确认或保留本局参数的新游戏，需要工程格式46。请使用支持该格式的编辑器。';
-  if (minimum === storyEntryProjectFormat) return '此作品使用了统一剧情入口或可配置的新游戏初始化，需要工程格式45。请使用支持该格式的编辑器。';
-  if (minimum === editableDialogProjectFormat) return '此作品使用了可编辑弹窗接口与确认调用映射，需要工程格式44。请使用支持该格式的编辑器。';
-  if (minimum === uiComponentContextProjectFormat) return '此作品使用了可跨页面组合的界面组件，需要工程格式43。请使用支持该格式的编辑器。';
-  if (minimum === localComponentSourcesProjectFormat) return '此作品使用了组件自身的动态文字或演出来源，需要工程格式42。请使用支持该格式的编辑器。';
-  if (minimum === structuredStoryProjectFormat) return '此作品使用了有范围的剧本调用或结构化分支，需要工程格式41。请使用支持该格式的编辑器。';
-  if (minimum === characterVolumeListProjectFormat) return '此作品使用了角色音量管理列表，需要工程格式40。请使用支持该格式的编辑器。';
-  if (minimum === persistentUiProjectFormat) return '此作品使用了常驻界面对象，需要工程格式39。请使用支持该格式的编辑器。';
-  if (minimum === gameRuntimeProjectFormat) return '此作品使用了游戏运行组件或参数化对白提示，需要工程格式38。请使用支持该格式的编辑器。';
-  if (minimum === headingParametersProjectFormat) return '此作品使用了目录自定义参数，需要工程格式37。请使用支持该格式的编辑器。';
-  if (minimum === sceneInteractionProjectFormat) return '此作品使用了场景交互操作或剧情位置参数，需要工程格式 36。请使用支持该格式的编辑器。';
-  if (minimum === editorPageProjectFormat) return '此作品使用了具名编辑页，需要工程格式 35。请使用支持该格式的编辑器。';
-  if (minimum === flowInvestigationAuthoringFormat) return '此作品使用了调查场景编辑或独立滚动条组件，需要工程格式 34。请使用支持该格式的编辑器。';
-  if (minimum === uiComponentRegionFormat) return '此作品使用了组件自定义区域，需要工程格式 33。请使用支持该格式的编辑器。';
-  if (minimum === actorShowRotationFormat) return '此作品使用了显示角色的旋转，需要工程格式 31。请使用支持该格式的编辑器。';
-  if (minimum === managedUiListFormat) return '此作品使用了列表功能组件、新版图像配置或下拉选项外观，需要工程格式 32。请使用支持该格式的编辑器。';
-  if (minimum === actorMotionCompositionFormat) return '此作品使用了角色动画的多对象编排，需要工程格式 30。请使用支持该格式的编辑器。';
-  if (minimum === lineAuthoringProjectFormat) return '此作品使用了本句演出、角色构图、非发言外观或新版动画绑定，需要工程格式 29。请使用支持该格式的编辑器。';
-  if (minimum === systemPagesProjectFormat) return '此作品使用了系统界面名称、默认页面、系统呈现组件或播放剧情，需要工程格式 28。请使用支持该格式的编辑器。';
-  if (minimum === creatorWorkflowProjectFormat) return '此作品使用了对象的组件引用、动态整组界面变换或瞬切关键帧，需要工程格式 26。请使用支持该格式的编辑器。';
-  if (minimum === uiInteractionProjectFormat) return '此作品使用了按钮步骤、动态属性来源、动作模块或多结果弹窗，需要工程格式 25。请使用支持该格式的编辑器。';
-  if (minimum === uiAnimationPresetProjectFormat) return '此作品使用了通用界面动画预设或页面取消方式覆盖，需要工程格式 24。请使用支持该格式的编辑器。';
-  if (minimum === componentV2ProjectFormat) return '此作品使用了第二版组件、多事件、实例状态或舞台对象试点，需要工程格式 23。请使用支持该格式的编辑器。';
-  if (minimum === uiConfirmationProjectFormat) return '此作品使用了自定义确认框、界面变换或组件显隐与启停，需要工程格式 22。请使用支持该格式的编辑器。';
-  if (minimum === uiPolishProjectFormat) return '此作品使用了可视化页面接线节点或扩展玩法填写页，需要工程格式 21。请使用支持该格式的编辑器。';
-  if (minimum === uiPageMediaProjectFormat) return '此作品使用了页面音乐或对白继续提示组件，需要工程格式 20。请使用支持该格式的编辑器。';
-  if (minimum === authorWorkflowProjectFormat) return '此作品使用了玩法预设、角色动画或独立音乐轨，需要工程格式 19。请使用支持该格式的编辑器。';
-  if (minimum === uiBehaviorProjectFormat) return '此作品使用了可挂载的组件（脚本实现或蓝图实现），需要工程格式 18。请使用支持该格式的编辑器。';
-  if (minimum === uiCaptionProjectFormat) return '此作品使用了文字组件的标题排版，需要工程格式 17。请使用支持该格式的编辑器。';
-  if (minimum === uiStageDisplayProjectFormat) return uiStageDisplayVersionMessage;
-  if (minimum === uiControllerReuseProjectFormat) return uiControllerReuseVersionMessage;
-  if (minimum === uiControllerProjectFormat) return uiControllerVersionMessage;
-  if (minimum === 13) return '此作品使用了空对象与同对象组件，需要工程格式 13。请使用支持该格式的编辑器。';
-  if (minimum === 12) return localGeneralizationVersionMessage;
-  if (minimum === 11) return '此作品使用了通用预制体、组件的脚本实现或开发包，需要工程格式 11。请使用支持该格式的编辑器。';
-  if (minimum === 9) return extensionProvenanceVersionMessage;
-  if (minimum === 8) return '此作品保存了扩展的对白框外观或节点外观预设，需要工程格式 8。请使用支持该格式的编辑器。';
-  if (minimum === 7) return '此作品保存了扩展主题的音乐或图标设置，需要工程格式 7。请使用支持该格式的编辑器。';
-  if (minimum === 6) return extensionInterfaceVersionMessage;
-  if (minimum === 5) return stageBindingVersionMessage;
-  return '此作品使用了项目扩展，需要工程格式 4。';
+  return projectFormatRuleMessage(PROJECT_FORMAT_RULES, minimum) ?? '此作品使用了项目扩展，需要工程格式 4。';
 }
 
 export function requireProjectFormat(project: { schemaVersion: ProjectFormatVersion }, minimum: ProjectFormatVersion) {
@@ -753,7 +775,7 @@ export function iconScaleFormat(settings?: ExportSettings): ProjectFormatVersion
 }
 
 export function uiComponentRequiresFormat2(component: UiComponent): boolean {
-  return component.template !== undefined || component.templatePart !== undefined || component.templateFontSize !== undefined || component.buttonBehaviors !== undefined || component.slider?.showPercentage !== undefined || component.nativeSlot === extraPreferenceSlot;
+  return component.buttonBehaviors !== undefined || component.slider?.showPercentage !== undefined || component.nativeSlot === extraPreferenceSlot;
 }
 
 export function canStoreUiTemplates(project: { schemaVersion: number; ui: UiTheme }): boolean {
@@ -769,35 +791,42 @@ export class UnsupportedProjectFormatError extends Error {
   constructor(message: string) { super(message); this.name = 'UnsupportedProjectFormatError'; }
 }
 
+const ZOD_FORMAT_ISSUE_RULES: readonly ZodFormatIssueRule[] = deepFreezeCatalog([
+  { id: 'issue.exploration', matches: path => path[0] === 'nodes' && path[2] === 'exits',
+    message: path => `自由探索出口配置无效（${path.join('.')}），请检查后重新打开。` },
+  { id: 'issue.sceneWorld', matches: path => path[0] === 'scenePrefabs' || path[0] === 'scenes' && (path[2] === 'objects' || path[2] === 'movement'),
+    message: (path, issue) => issue.code === 'custom' ? issue.message : `场景对象或预制体的字段无效（${path.join('.')}），请检查后重新打开。` },
+  { id: 'issue.storyObjects', keywords: ['storyObjects'], message: path => `在场组件的目标、定义或参数无效（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.objectEventInputs', keywords: ['afterBlueprintInputs'], message: path => `对象事件的本次参数无效（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.objectActionEvent', keywords: ['afterBlueprintId'], message: path => `对象事件的蓝图引用无效（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.requiredFeatures', keywords: ['requiredFeatures'], message: path => `工程能力声明无效或与正文不匹配（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.interactionObject', matches: path => path[0] === 'nodes' && path[2] === 'hotspots' && path[4] === 'objectTarget', message: path => `互动区域的舞台对象绑定无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.editorPages', keywords: ['editorPages', 'editorPageId'], message: path => `编辑页配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.lineAuthoring', keywords: ['cues', 'framingPresets', 'defaultFramingId', 'framingId', 'nonSpeakerAppearance', 'variableModes'], message: path => `本句演出、角色或时间轴配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiInteraction', matches: path => path.some(key => ['clickPlans', 'stack', 'dialogActions', 'actionModule', 'acceptActionId'].includes(String(key))) || path.includes('confirmation') && path.some(key => key === 'inputs' || key === 'when'), message: path => `按钮步骤、属性来源或弹窗接口无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiAnimationPreset', keywords: ['animationPresets', 'cancellation'], message: path => `通用界面动画预设或页面取消配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiConfirmation', matches: path => path.some(key => ['confirmBeforeClick', 'confirmation', 'dialogMotion', 'transformInput'].includes(String(key))) || path.includes('pageInterfaces') && path.includes('defaultValue') || path.includes('components') && ['active', 'visible'].includes(String(path.at(-1))) && typeof path.at(-2) === 'number', message: path => `确认框、界面变换或组件状态配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiPageMedia', keywords: ['pageAudio', 'dialogueIndicator', 'pageSound'], message: path => `页面媒体组件配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.authorWorkflow', keywords: ['gamePresets', 'presetInputs', 'presetOutputs', 'actorMotion', 'actorExitMotion', 'actorMotions', 'defaultActorMotions'], message: path => `玩法预设或角色动画记录无效或暂不兼容（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.componentDefinition', keywords: ['componentDefinition'], message: path => `自定义组件定义无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiCaption', matches: path => path.at(-1) === 'textBox', message: path => `文字排版配置暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiController', keywords: ['controller'], message: path => `页面控制器配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiStageDisplay', keywords: ['stageDisplay'], message: path => `演出显示组件配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiObjects', keywords: ['objectRoot', 'objectId'], message: path => `界面对象与组件配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.uiAction', matches: path => path.includes('components') && path.at(-1) === 'action', message: path => `界面操作无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.localGeneralization', matches: path => path.includes('runtimeExtensions') || path.includes('native') || path.includes('recordAction') || path.includes('recordImage') || path.includes('propertyControls') || path.includes('repeat') && (path.at(-1) === 'source' || path.at(-1) === 'pageSize') || path.includes('variables') && path.at(-1) === 'source', message: path => `本地扩展、显示绑定或列表配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.prefabsAndScripts', keywords: ['prefabs', 'prefabInstances', 'script', 'scriptBehaviors'], message: path => `预制体或组件的脚本实现记录无效或版本暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.extensions', matches: path => path[0] === 'extensions', message: path => `项目扩展记录不完整或暂不支持（${path.join('.')}），原文件保持不变，不会自动用旧备份替换。` },
+  { id: 'issue.stageViewport', keywords: ['stageViewport'], message: path => `此演出区域配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。` },
+  { id: 'issue.schemaVersion', matches: path => path.at(-1) === 'schemaVersion' && path.length === 1, message: (_path, issue) => issue.code === 'custom' ? issue.message : '此工程格式不兼容，请使用支持该格式的编辑器。' },
+  { id: 'issue.templatePart', matches: path => path.includes('components') && ['template', 'templatePart', 'templateFontSize'].includes(String(path.at(-1))), message: path => `旧控件模板已停用（${path.join('.')}）。请先转换为对象和组件，原文件和备份保持不变。` },
+]);
+
 export function checkProjectFormatError(error: unknown) {
   if (error instanceof UnsupportedProjectFormatError) throw error;
   if (!(error instanceof z.ZodError)) return;
   for (const issue of error.issues) {
-    const path = issue.path;
-    if (path.includes('editorPages') || path.includes('editorPageId')) throw new UnsupportedProjectFormatError(`编辑页配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.some(key => ['cues', 'framingPresets', 'defaultFramingId', 'framingId', 'nonSpeakerAppearance', 'variableModes'].includes(String(key)))) throw new UnsupportedProjectFormatError(`本句演出、角色或时间轴配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.some(key => ['clickPlans', 'stack', 'dialogActions', 'actionModule', 'acceptActionId'].includes(String(key))) || path.includes('confirmation') && path.some(key => key === 'inputs' || key === 'when')) throw new UnsupportedProjectFormatError(`按钮步骤、属性来源或弹窗接口无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.some(key => key === 'animationPresets' || key === 'cancellation')) throw new UnsupportedProjectFormatError(`通用界面动画预设或页面取消配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.some(key => ['confirmBeforeClick', 'confirmation', 'dialogMotion', 'transformInput'].includes(String(key))) || path.includes('pageInterfaces') && path.includes('defaultValue') || path.includes('components') && ['active', 'visible'].includes(String(path.at(-1))) && typeof path.at(-2) === 'number') throw new UnsupportedProjectFormatError(`确认框、界面变换或组件状态配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('pageAudio') || path.includes('dialogueIndicator') || path.includes('pageSound')) throw new UnsupportedProjectFormatError(`页面媒体组件配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.some(key => ['gamePresets', 'presetInputs', 'presetOutputs', 'actorMotion', 'actorExitMotion', 'actorMotions', 'defaultActorMotions'].includes(String(key)))) throw new UnsupportedProjectFormatError(`玩法预设或角色动画记录无效或暂不兼容（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('componentDefinition')) throw new UnsupportedProjectFormatError(`自定义组件定义无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.at(-1) === 'textBox') throw new UnsupportedProjectFormatError(`文字排版配置暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('controller')) throw new UnsupportedProjectFormatError(`页面控制器配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('stageDisplay')) throw new UnsupportedProjectFormatError(`演出显示组件配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('objectRoot') || path.includes('objectId')) throw new UnsupportedProjectFormatError(`界面对象与组件配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('components') && path.at(-1) === 'action') throw new UnsupportedProjectFormatError(`界面操作无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('runtimeExtensions') || path.includes('native') || path.includes('recordAction') || path.includes('recordImage') || path.includes('propertyControls')
-      || path.includes('repeat') && (path.at(-1) === 'source' || path.at(-1) === 'pageSize')
-      || path.includes('variables') && path.at(-1) === 'source') throw new UnsupportedProjectFormatError(`本地扩展、显示绑定或列表配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.includes('prefabs') || path.includes('prefabInstances') || path.includes('script') || path.includes('scriptBehaviors')) throw new UnsupportedProjectFormatError(`预制体或组件的脚本实现记录无效或版本暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path[0] === 'extensions') throw new UnsupportedProjectFormatError(`项目扩展记录不完整或暂不支持（${path.join('.')}），原文件保持不变，不会自动用旧备份替换。`);
-    if (path.includes('stageViewport')) throw new UnsupportedProjectFormatError(`此演出区域配置无效或暂不支持（${path.join('.')}），原文件和备份保持不变。`);
-    if (path.at(-1) === 'schemaVersion' && path.length === 1) {
-      throw new UnsupportedProjectFormatError(issue.code === 'custom' ? issue.message : '此工程格式不兼容，请使用支持该格式的编辑器。');
-    }
-    if (issue.code === 'invalid_value' && path.includes('components') && (path.at(-1) === 'templatePart' || path.at(-2) === 'template' && path.at(-1) === 'kind')) {
-      throw new UnsupportedProjectFormatError(`此工程包含暂不支持的控件模板或部件（${path.join('.')}）。请使用支持该模板的编辑器，原文件保持不变。`);
-    }
+    const message = matchZodFormatIssue(ZOD_FORMAT_ISSUE_RULES, issue);
+    if (message) throw new UnsupportedProjectFormatError(message);
   }
 }

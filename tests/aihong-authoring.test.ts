@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { projectGraphs } from '../src/core/project-resources';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -6,7 +7,6 @@ import { projectSchema } from '../src/core/model';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { performanceWorkspaceDraft } from '../src/core/performance-workspace';
 import { performanceTimeline } from '../src/core/performance-timeline';
-import { compileProject } from '../src/runtime/compiler';
 import { parseProject } from '../src/desktop/project-store';
 import { endingPerformanceId } from '../src/core/builtin-performances';
 import { prepareAihongAuthoring } from '../scripts/lib/aihong-authoring';
@@ -53,7 +53,7 @@ test('the bundled template opens on current syntax and remains unchanged when ti
   assert.deepEqual(project, before);
   const saved = parseProject(JSON.parse(JSON.stringify(project)));
   assert.equal(saved.project.scriptText!.content, source);
-  assert.deepEqual(compileProject(saved.project).diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(saved.project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('sample gallery follows displayed backgrounds while ending parameters preserve higher progress', async () => {

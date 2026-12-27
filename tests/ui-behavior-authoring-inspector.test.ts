@@ -95,8 +95,8 @@ test('only declared resources can be added; duplicate instances and graph resour
   assert.equal(inventory().entries.find(item => item.id === two)?.type, '脚本实现');
 });
 
-test('同名组件通过安装后的资源标识分组；说明、实现方式、包名及旧控件的菜单均可用', async () => {
-  const { project, owner, blueprint, script } = fixture();
+test('同名组件通过安装后的资源标识分组；选中对象或按钮组件均可按说明、实现方式和包名查找', async () => {
+  const { project, owner, button, blueprint, script } = fixture();
   const localId = blueprint.id, installedId = script.id;
   blueprint.name = script.name = '同名组件'; blueprint.description = '只用于作品内演出。'; script.description = '叠层背包专用：切换物品格子的高亮。';
   project.extensions = { formatVersion: 2, adoptions: [], installed: [{ id: 'studio.items', name: '格子工具', version: '1.0.0', bindings: {}, idMap: { [localId]: installedId },
@@ -110,10 +110,11 @@ test('同名组件通过安装后的资源标识分组；说明、实现方式�
   }
   assert.deepEqual(filterUiComponentMenuOptions(options, '我的组件 蓝图实现').flatMap(group => group.options.map(item => item.id)), [localId]);
   assert.deepEqual(filterUiComponentMenuOptions(options, '找不到的来源'), []);
-  const flat = component('flat_control', { kind: 'button' }); project.ui.components.push(flat);
   const { ThemeInspector } = await renderer(), before = structuredClone(project);
-  for (const selected of [owner, flat]) {
+  for (const selected of [owner, button]) {
     const html = renderToStaticMarkup(createElement(ThemeInspector, { project, id: selected.id, commit: readonly, assetUrl: () => undefined, selectUi: readonly }));
+    assert.ok(html.includes(`data-ui-object-components="${owner.id}"`));
+    if (selected === button) assert.ok(html.includes(`data-ui-focused-member="${button.id}"`));
     assert.equal((html.match(/class="[^"]*ui-component-add-menu[^"]*"/g) ?? []).length, 1);
     for (const [group, id, description] of [['local', localId, blueprint.description], ['extension', installedId, script.description]] as const) {
       const section = html.match(new RegExp(`<section[^>]*data-ui-add-group="${group}"[^>]*>([\\s\\S]*?)</section>`))?.[1];

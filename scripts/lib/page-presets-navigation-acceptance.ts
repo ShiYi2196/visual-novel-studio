@@ -171,11 +171,11 @@ export const pagePresetsNavigationAcceptance: PagePresetsDesktopModule = {
       await context.restoreWidth();
     });
 
-    await context.check('从页面使用位置跳到精确台词；确认删除、撤销与重做后保存', async () => {
+    await context.check('从页面入口跳到精确台词；确认删除、撤销与重做后保存', async () => {
       const page = context.page;
       await context.design(firstPage.id);
       await openUiPageUsage(page);
-      const usage = page.getByRole('dialog', { name: '页面使用位置', exact: true });
+      const usage = page.getByRole('dialog', { name: '页面入口', exact: true });
       await usage.getByRole('button', { name: new RegExp(`^剧情 · .+ / ${usageLine.text}$`, 'u') }).click();
       await expect(usage).toBeHidden();
       await expect(page.locator('[data-workspace-tab="script"]')).toHaveAttribute('aria-pressed', 'true');

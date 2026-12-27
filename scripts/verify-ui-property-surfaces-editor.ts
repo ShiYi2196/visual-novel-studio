@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { projectSchema, type BlueprintNode } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { createUiPropertyFixture, uiPropertyFixtureTone, uiPropertyFixturePng } from './lib/ui-property-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
@@ -147,7 +147,7 @@ try {
   await expect(target('caption')).toHaveCSS('color', 'rgb(221, 238, 255)');
   assert.equal(await fs.readFile(projectFile, 'utf8'), beforeView);
   checks.push('真实页面预演消费样式覆盖；同一坐标先命中上层、交换后命中下层，单项重置与恢复测试值不改工程。');
-  await close(); saved = await read(); assert.deepEqual(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error'), []);
+  await close(); saved = await read(); assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
   assert.deepEqual(errors, []); report.status = 'passed';
 } catch (error) {
   report.status = 'failed'; report.error = error instanceof Error ? error.stack : String(error);

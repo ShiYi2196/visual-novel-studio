@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, type BlueprintGraph, type StageAction } from '../src/core/model';
@@ -12,8 +13,6 @@ import { BlueprintTraceRecorder } from '../src/core/blueprint-trace';
 import { blueprintTraceView } from '../src/core/blueprint-trace-view';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { checkedBlueprintDebugRequest, parseBlueprintDebugPacket } from '../src/core/blueprint-debug';
-import { compileProject } from '../src/runtime/compiler';
-import { pythonBlockLiteral, pythonLiteral } from '../src/runtime/literals';
 
 function fixture(delayed = false) {
   const project = createProject();
@@ -79,16 +78,7 @@ test('native debug compilation keeps private execution addresses and emits autho
   assert.deepEqual(origins.location(privateChild.id, privateVisual.id, privatePin), { graphId: f.child.id, nodeId: f.childVisual.id, pinId: f.textPin });
   const breakpoint = { graphId: f.child.id, nodeId: f.childVisual.id };
   assert.deepEqual(checkedBlueprintDebugRequest(f.project, { sessionId: 'session', action: 'breakpoints', breakpoints: [breakpoint] }, 'session').breakpoints, [breakpoint]);
-  const compiled = compileProject(f.project, { development: true, blueprintDebug: true });
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const code = compiled.files['game/story.rpy'], runtime = compiled.files['game/98-blueprint-debug.rpy'];
-  assert.ok(code.includes('vn_bp_debug_origins = ' + pythonBlockLiteral({ graphs: origins.graphs, nodes: origins.nodes }, 1)));
-  assert.ok(code.includes('vn_bp_debug_checkpoint(' + pythonLiteral(privateChild.id) + ', ' + pythonLiteral(privateVisual.id)));
-  assert.ok(code.includes('vn_bp_enter_frame(' + pythonLiteral(privateChild.id)));
-  assert.ok(runtime.includes('return (authored[0], authored[1]) in self.points'));
-  assert.ok(runtime.includes('breakpoint = self.has_breakpoint(graph, node)'));
-  assert.ok(runtime.includes('data["site"] = self.authored_site(self.site)'));
-  assert.ok(runtime.includes('debugger.values.setdefault(frame["id"], {})[(graph, node, pin)] = value'));
+  assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('debug packets keep authored cross-graph input sources and reject invalid source coordinates', () => {

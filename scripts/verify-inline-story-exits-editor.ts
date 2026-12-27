@@ -4,9 +4,11 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { projectSchema, type PassageNode, type Project, type StoryNode } from '../src/core/model';
+import { projectSchema, targets, type PassageNode, type Project, type StoryNode } from '../src/core/model';
+import { storyTransition } from '../src/core/flow-transitions';
+import { previewLocation } from '../src/core/preview-origin';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { inlineStoryEditedWords, inlineStoryExitsFixture, inlineStoryIds as ids } from '../tests/fixtures/inline-story-exits';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories, type VerificationCleanup } from './lib/verification-cleanup';
@@ -158,12 +160,6 @@ async function setTarget(target: Locator, id: string) {
   await target.focus();
   await target.selectOption(id);
   await expect(target).toHaveValue(id);
-}
-function nodeProgram(source: string, id: string) {
-  const start = source.indexOf(`label vn_node_${id}:`);
-  assert.ok(start >= 0, `编译脚本缺少原节点标签：${id}`);
-  const next = source.indexOf('\nlabel vn_node_', start + 1);
-  return source.slice(start, next < 0 ? undefined : next);
 }
 
 await fs.mkdir(output, { recursive: true });
@@ -338,27 +334,29 @@ try {
     await screenshot('04-reopened-inline-story');
   });
 
-  await check('最终保存数据生成真实剧情路线，旧跳转标签及场景参数保留', async () => {
-    const saved = await read(), actual = compileProject(saved), wanted = compileProject(expected);
-    assert.deepEqual(actual.diagnostics.filter(issue => issue.severity === 'error'), []);
-    assert.deepEqual(wanted.diagnostics.filter(issue => issue.severity === 'error'), []);
-    assert.deepEqual(actual.files, wanted.files);
-    const story = actual.files['game/story.rpy'];
-    assert.ok(story);
-    assert.ok(nodeProgram(story, ids.entryJump).includes(`jump vn_node_${ids.plain}`));
-    assert.ok(nodeProgram(story, ids.plain).includes(`jump vn_node_${ids.destination}`));
-    assert.ok(nodeProgram(story, ids.plain).includes('vn_flow_transition_queue({"mode": "dissolve", "duration": 0.35}'));
-    assert.ok(nodeProgram(story, ids.legacy).includes(`jump vn_node_${ids.legacyJump}`));
-    assert.ok(nodeProgram(story, ids.legacyJump).includes(`jump vn_node_${ids.alternate}`));
-    assert.ok(nodeProgram(story, ids.legacyJump).includes('"parameters": {"direction": "海边", "count": 3}'));
-    assert.ok(nodeProgram(story, ids.shared).includes(`jump vn_node_${ids.sharedJump}`));
-    assert.ok(nodeProgram(story, ids.sharedReader).includes(`jump vn_node_${ids.sharedJump}`));
-    assert.ok(nodeProgram(story, ids.sharedJump).includes(`jump vn_node_${ids.destination}`));
-    for (const node of baseline.nodes) assert.ok(story.includes(`label vn_node_${node.id}:`), `编译时丢失原节点 ${node.id}`);
-    for (const line of passage(baseline, ids.plain).lines) assert.ok(Object.values(actual.sourceMap).some(location => location.nodeId === ids.plain && location.lineId === line.id));
-    await fs.writeFile(path.join(output, 'generated-story.rpy'), story);
-    report.evidence.compilation = { storySha256: digest(story), files: Object.keys(actual.files).length, unchangedNodeIds: baseline.nodes.map(node => node.id), exactExpectedFiles: true,
-      routes: [[ids.entryJump, ids.plain, ids.destination], [ids.legacy, ids.legacyJump, ids.alternate], [ids.shared, ids.sharedJump, ids.destination], [ids.sharedReader, ids.sharedJump, ids.destination]] };
+  await check('保存重开保留剧情路线、对白定位、转场及场景参数', async () => {
+    const saved = await read();
+    assertPreserved(saved);
+    assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
+    const routes = [[ids.entryJump, ids.plain, ids.destination], [ids.legacy, ids.legacyJump, ids.alternate],
+      [ids.shared, ids.sharedJump, ids.destination], [ids.sharedReader, ids.sharedJump, ids.destination]];
+    assert.equal(saved.entryId, ids.entryJump);
+    for (const [source, via, destination] of routes) {
+      assert.ok(targets(storyNode(saved, source)).some(exit => exit.target === via), `未保留剧情连接 ${source} → ${via}`);
+      assert.ok(targets(storyNode(saved, via)).some(exit => exit.target === destination), `未保留剧情连接 ${via} → ${destination}`);
+    }
+    assert.deepEqual(storyTransition(passage(saved, ids.plain), 'next'), { mode: 'dissolve', duration: .35 });
+    const transition = jump(saved, ids.legacyJump).sceneTransition;
+    assert.equal(transition?.toSceneId, ids.alternateScene);
+    assert.deepEqual(transition?.parameters, { direction: '海边', count: 3 });
+    const unchangedNodeIds = baseline.nodes.map(node => node.id);
+    assert.deepEqual(saved.nodes.map(node => node.id), unchangedNodeIds);
+    for (const [index, line] of passage(baseline, ids.plain).lines.entries()) {
+      const location = previewLocation(saved, { nodeId: ids.plain, lineId: line.id });
+      assert.equal(location?.index, index);
+      assert.equal(location?.text, passage(expected, ids.plain).lines[index].text);
+    }
+    report.evidence.story = { unchangedNodeIds, routes, transition };
   });
   assert.deepEqual(report.pageErrors, []);
   report.status = 'passed';

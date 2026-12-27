@@ -1,0 +1,8 @@
+.interaction-reply { margin-block: 3px 8px; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.interaction-reply summary { cursor: pointer; padding-block: 4px; color: var(--editor-text); }
+.interaction-reply-fields, .interaction-reply-fields label { display: grid; min-width: 0; gap: 5px; }
+.interaction-reply-fields { gap: 8px; padding: 9px; border: 1px solid var(--editor-border); border-radius: 6px; }
+.interaction-reply-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 8px; }
+.interaction-reply-fields :is(select, input) { width: 100%; min-width: 0; }
+.interaction-reply p { margin: 3px 0; line-height: 1.55; color: var(--editor-panel-muted); }
+.interaction-reply p[role=alert] { color: light-dark(#a43526, #ffac9f); }

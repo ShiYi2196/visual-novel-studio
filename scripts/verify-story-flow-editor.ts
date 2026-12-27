@@ -9,7 +9,7 @@ import { defaultStoryPassageCardSize, minStoryPassageCardSize } from '../src/cor
 import { storyChapterNodeId } from '../src/core/story-graph';
 import { storySceneNodeId } from '../src/core/story-groups';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { storyFlowEditorFixture, storyFlowVoicePath, storyFlowVoiceWav } from '../tests/fixtures/story-flow-editor';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories, type VerificationCleanup } from './lib/verification-cleanup';
@@ -583,7 +583,7 @@ try {
     await expect(node('ferry_story')).toHaveClass(/selected/);
   });
 
-  await check('真实拖动段落只修改位置，剧情脚本和连线语义不变', async () => {
+  await check('真实拖动段落只修改位置，剧情数据和连线语义不变', async () => {
     await locateOpening();
     const before = await read();
     const rect = await opening().locator('.graph-node-title strong').boundingBox();
@@ -597,12 +597,10 @@ try {
     assert.notDeepEqual({ x: moved.x, y: moved.y }, { x: initialPosition.x, y: initialPosition.y });
     assert.deepEqual(after.nodes.map(item => item.id === openingId ? { ...item, x: initialPosition.x, y: initialPosition.y } : item), before.nodes);
     assert.equal(after.entryId, before.entryId);
-    const storyBefore = compileProject(before).files['game/story.rpy'];
-    const storyAfter = compileProject(after).files['game/story.rpy'];
-    assert.ok(storyBefore, '未生成运行时剧情脚本。');
-    assert.equal(storyAfter, storyBefore);
-    report.evidence.movedPassage = { from: { x: initialPosition.x, y: initialPosition.y }, to: { x: moved.x, y: moved.y }, compiledStoryUnchanged: true };
-    await fs.writeFile(path.join(output, 'generated-story.rpy'), storyAfter);
+    const diagnostics = validateProject(after);
+    assert.deepEqual(diagnostics.filter(issue => issue.severity === 'error'), []);
+    assert.deepEqual(diagnostics, validateProject(before));
+    report.evidence.movedPassage = { from: { x: initialPosition.x, y: initialPosition.y }, to: { x: moved.x, y: moved.y }, storyDataUnchanged: true };
     await screenshot('06-moved-passage');
   });
 

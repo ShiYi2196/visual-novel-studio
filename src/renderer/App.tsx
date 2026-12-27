@@ -1,13 +1,19 @@
-import { mergeBlueprintDebugPacket, type BlueprintBreakpoint, type BlueprintDebugSnapshot } from '../core/blueprint-debug';
+import { BlueprintDebugContext } from './BlueprintDebugContext';
+import { PreviewToolbar } from './PreviewToolbar';
+import { usePlaySession } from './usePlaySession';
 import { OfficialBaseContext, type OfficialBaseFocus } from './OfficialBaseContext';
 import { ContentNavigation, type ContentFocus } from './ContentNavigation';
 import { UiPageNavigation } from './UiPageNavigation';
 import { copyOfficialBaseResource } from '../core/official-base-resources';
 import { gameRuntimeDisplayName, gameRuntimeResourceName } from '../core/game-runtime-schema';
 import { mutateProject, projectEditSnapshot, projectReadSnapshot } from '../core/project-mutation';
-import { parameterSuits } from '../core/game-data';
+import { createStoryNode, gameCallResource, type GameCallTarget, type StoryNodeCreation } from '../core/story-node-creation';
 import { resolveUiPreviewAction, type UiPreviewAction, type UiPreviewActionResult } from '../core/ui-preview-actions';
 import type { BlueprintUsage } from '../core/blueprint-usages';
+import type { BlueprintTraceFrame } from '../core/blueprint-trace';
+import { currentObjectEventLocation } from '../core/object-event-trace';
+import { currentInteractionLocation, type InteractionLocation } from '../core/interaction-location';
+import type { ObjectEventReveal } from './ObjectEventFields';
 import { blueprintResourceEditedProject } from '../core/blueprint-resource-edit';
 import { graphResourceKey, projectGraphs, addProjectGraphs } from '../core/project-resources';
 import { createTimelinePreset, isTimelineComponent } from '../core/timeline-component';
@@ -25,7 +31,6 @@ import { isBlueprintEditorCommand, runBlueprintEditorAction } from './blueprint-
 import { updateEditorLayout, editorLayoutEvent, editorLayoutNames } from '../core/editor-layout';
 import { resolveAiEditorTarget } from '../core/ai-editor-targets';
 import { blueprintContext } from '../core/blueprint-context';
-import { controlAiPreview } from './ai-preview-control';
 import { aiActivityFor } from './ai-activity';
 import type { UiPreviewWindowControls } from './useUiPreviewWindow';
 import { availableBlueprintName } from '../core/blueprint-names';
@@ -34,12 +39,15 @@ import { sameProjectValue } from '../core/project-history';
 import type { ResourceShareOptions } from '../core/resource-sharing-bridge';
 import { useProjectRecovery } from './useProjectRecovery';
 import { useProjectDiagnostics } from './useProjectDiagnostics';
+import { GodotCompatibilityStatus, godotCheckScope, useGodotCompatibility } from './GodotCompatibility';
 import { historyShortcut } from './history-shortcut';
 import type { ExportSettingsEdits } from './ExportSettingsPanel';
 import { NumericEditContext } from './NumericEditContext';
 import { EditorPageMenu } from './EditorPageMenu';
 import { EditorPageNavigationContext, fallbackEditorPageId } from './editor-page-navigation';
+import { GamePresetLibrary } from './lazy-preset-editors';
 import { useWorkspaceNavigation } from './useWorkspaceNavigation';
+import { availableEditorPageIds } from './workspace-navigation-state';
 import { findEditorPageForPreset } from '../core/editor-pages';
 import { moduleLineSelection } from './module-line-selection';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -68,9 +76,7 @@ import {
   PanelLeftOpen,
   PanelBottom,
   Package,
-  Pause,
   Play,
-  Square,
   Redo2,
   Save,
   Settings2,
@@ -88,18 +94,16 @@ import {
   makeId,
   newNode,
   connectNode,
-  variableValueType,
   type Diagnostic,
-  type NodeKind,
   type Project,
-  type VariableValue,
 } from "../core/model";
-import type { AiEditorAction, AiWorkspaceContext, AssetImportOptions, PreviewMode, PreviewPhase, PreviewOptions, ProjectSession, RunResult, RuntimeEvent } from "../core/bridge";
+import type { AiEditorAction, AiWorkspaceContext, AssetImportOptions, ProjectSession, RunResult } from "../core/bridge";
+import { previewLocation } from '../core/preview-origin';
 import { addNodeToStoryGroup, pruneStoryGroups } from '../core/story-groups';
 import { diagnosticLocation, diagnosticSourceLine, uniqueDiagnostics } from '../core/diagnostic-location';
 import { createBlueprintGraph, synchronizeBlueprintSignatures } from "../core/blueprint";
 import { moveContent, type ContentItem, type UiPageContentView } from '../core/content-browser';
-import { applyTextScript, createProjectTextWriter, projectToText, type TextIssue, type TextParseResult } from "../core/text-script";
+import { applyTextScript, createProjectTextWriter, prepareStoryForPlayback, projectToText, type TextIssue, type TextParseResult } from "../core/text-script";
 import { preserveTextComments } from '../core/text-comments';
 import { createTextScriptReader, type TextScriptReader } from '../core/text-script-cache';
 import { refreshTextReferenceNames, textDocument } from '../core/text-document';
@@ -110,12 +114,9 @@ import type { ExtensionCommand, ExtensionManifest } from '../core/extensions';
 import { isExtensionMediaPath } from '../core/extension-package';
 import type { ExtensionWindowAction, ExtensionWindowContext, ExtensionWindowResult } from '../core/extension-window';
 import type { ExtensionMountRequest } from '../core/extension-mount';
-import { canonicalRuntimeManifest, installRuntimeExtension, removeRuntimeExtension } from '../core/runtime-extensions';
-import type { RuntimeExtensionEdit } from './RuntimeExtensionBrowser';
 import { ProjectBrowser, type ProjectBrowserSection } from './ProjectBrowser';
 import { browserBridge } from "./browserBridge";
 import {
-  nodeNames,
   useProjectHistory,
   type Commit,
   type EditorView,
@@ -133,7 +134,7 @@ import type { PerformanceTarget } from '../core/performance-workspace';
 import type { BlueprintFocus } from "./BlueprintGraphEditor";
 import { BlueprintNavigationBar } from "./BlueprintNavigationBar";
 import { enterBlueprintVisit, resolveBlueprintReturn, type BlueprintReturnPoint, type BlueprintVisit, type OpenBlueprintGraph } from "./blueprint-navigation";
-import { stageEditedProject, type StageCommit } from '../core/stage-edit';
+import { stageEditedProject, synchronizedStageSource, type StageCommit } from '../core/stage-edit';
 import type { UiFocus } from './UiEditor';
 import { UiFontFaces } from './UiAppearance';
 import type { UiAuthoringSession } from './ui-authoring-session';
@@ -163,12 +164,14 @@ const UiEditor = lazyWorkspace('界面设计', () => import('./UiEditor').then(m
 const StoryFlowEditor = lazyWorkspace('剧本流程', () => import('./StoryFlowEditor').then(module => module.StoryFlowEditor));
 const Library = lazyWorkspace('资源设置', () => import('./Library').then(module => module.Library));
 const ContentBrowser = lazyWorkspace('资源管理器', () => import('./ContentBrowser').then(module => module.ContentBrowser));
-const PlayWorkspace = lazyWorkspace('试玩画面', () => import('./PlayWorkspace').then(module => module.PlayWorkspace), 'panel', props => props.onBack());
+const PlayWorkspace = lazyWorkspace('试玩画面', () => import('./PlayWorkspace').then(module => module.PlayWorkspace), 'panel', props => props.play.back());
 const ProjectSettings = lazyWorkspace('作品设置', () => import('./ProjectSettings').then(module => module.ProjectSettings), 'overlay', props => props.onClose());
 const AiAssistant = lazyWorkspace('AI 助手', () => import('./AiAssistant').then(module => module.AiAssistant), 'overlay', props => props.onClose());
 const ExtensionManager = lazyWorkspace('扩展', () => import('./ExtensionManager').then(module => module.ExtensionManager), 'overlay', props => props.onClose());
 const EditorPageWorkspace = lazyWorkspace('扩展编辑页', () => import('./EditorPageWorkspace').then(module => module.EditorPageWorkspace));
 const GameRuntimeEditor = lazyWorkspace(gameRuntimeResourceName, () => import('./GameRuntimeEditor').then(module => module.GameRuntimeEditor));
+const StoryObjectDialog = lazyWorkspace('在场组件', () => import('./StoryObjectDialog').then(module => module.StoryObjectDialog), 'overlay', props => props.close());
+const SceneWorldDialog = lazyWorkspace('场景布置', () => import('./SceneWorldDialog').then(module => module.SceneWorldDialog), 'overlay', props => props.close());
 const EditorPageCreate = lazyWorkspace('新建编辑页', () => import('./EditorPageCreate').then(module => module.EditorPageCreate), 'overlay', props => props.onClose());
 const TextExchange = lazyWorkspace('文本导入导出', () => import('./TextExchange').then(module => module.TextExchange), 'overlay', props => props.onClose());
 
@@ -211,9 +214,9 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const [officialFocus, setOfficialFocus] = useState<OfficialBaseFocus>();
   const projectTransition = useRef(false);
   const [leavePrompt, setLeavePrompt] = useState<{ name: string; action: string; browsing: boolean; respond: (choice: ProjectLeaveChoice) => void }>();
-  const workspaceNavigation = useWorkspaceNavigation(project.id);
-  const { editorPageTabs, closedWorkspaces, workspaceEmpty, runtimeWorkspaceOpen, editorPageId, editorPageCreate, editorPageFocus, setEditorPageCreate, revealWorkspace } = workspaceNavigation;
   const [gameRuntimeTarget, setGameRuntimeTarget] = useState<GameRuntimeTarget>();
+  const [storyObjectTarget, setStoryObjectTarget] = useState<{ objectId: string; componentId?: string }>();
+  const [sceneTriggerTarget, setSceneTriggerTarget] = useState<{ projectId: string; sceneId: string; objectId?: string; prefabId?: string }>();
   const [extensionDialog, setExtensionDialog] = useState(false);
   const [initialExtensionId, setInitialExtensionId] = useState<string>();
   const extensionLock = useRef(false);
@@ -256,6 +259,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const textDraft = useMemo(() => view === 'text' ? true : hasTextDraft(project, readTextScript), [view, project, readTextScript]);
   const [textFocusLine, setTextFocusLine] = useState<{ line: number; request: number }>();
   const [moduleRevealRequest, setModuleRevealRequest] = useState(0);
+  const [objectEventReveal, setObjectEventReveal] = useState<ObjectEventReveal>();
+  const [interactionReveal, setInteractionReveal] = useState<InteractionLocation & { consumed: () => void }>();
   const commit: Commit = useCallback((label, edit, options) => {
     if (extensionLock.current || closingRef.current) return false;
     let regenerated = false;
@@ -265,7 +270,13 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         if (draft.nodes !== before.nodes || draft.scenes !== before.scenes) pruneStoryGroups(draft);
       });
       const edited = mutateProject(changes, draft => synchronizeBlueprintSignatures(draft, before));
-      if (edited === before || !edited.scriptText || hasTextDraft(before, readTextScript)) return edited;
+      if (edited === before || !edited.scriptText) return edited;
+      if (options?.storyEdit === 'performance') {
+        const content = synchronizedStageSource(before, edited, readTextScript);
+        regenerated = true;
+        return { ...edited, scriptText: { ...edited.scriptText, content } };
+      }
+      if (hasTextDraft(before, readTextScript)) return edited;
       const generated = writeProjectText(edited);
       if (generated === writeProjectText(before)) return edited;
       regenerated = true;
@@ -281,6 +292,10 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     return history.commitPrepared(label, before => blueprintResourceEditedProject(before, edit, readTextScript), options);
   }, [history.commitPrepared, readTextScript]);
   const [library, setLibrary] = useState<LibraryKind>("scenes");
+  const workspaceNavigation = useWorkspaceNavigation(project, extensionSession.current, library === 'editorPages', history.dirty);
+  const { editorPageTabs, closedWorkspaces, missingEditorPage, runtimeWorkspaceOpen, editorPageId, editorPageCreate, editorPageFocus, setEditorPageCreate, revealWorkspace } = workspaceNavigation;
+  const workspaceEmpty = workspaceNavigation.workspaceEmpty || missingEditorPage;
+  const removedEditorPage = workspaceNavigation.activeExtensionPageId && !missingEditorPage ? history.undoRestoresEditorPage(editorPageId) : undefined;
   const [resource, setResource] = useState<ResourceSelection>();
   const [uiId, setUiId] = useState<string>();
   const [activeUiPage,setActiveUiPage] = useState<UiPageSelection>();
@@ -314,14 +329,18 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       edit(draft);
       if (uiPreviewInstance !== undefined && label !== '切换界面实例') draft.ui.activeInstanceId = draft.ui.instances?.some(instance => instance.id === active) ? active : undefined;
       const selectedName = (p: Project) => p.ui.instances?.find(instance => instance.id === p.ui.activeInstanceId)?.name;
-      if (draft.scriptText && (label === storyFlowContentEdit || label === '流程图节点文字' || draft.ui.activeInstanceId !== before.ui.activeInstanceId || selectedName(draft) !== selectedName(before)) && !hasTextDraft(before)) {
+      if (draft.scriptText && options?.storyEdit === 'performance') {
+        const content = synchronizedStageSource(before, projectReadSnapshot(draft), readTextScript);
+        draft.scriptText = { ...draft.scriptText, content };
+        regenerated = true;
+      } else if (draft.scriptText && (label === storyFlowContentEdit || label === '流程图节点文字' || draft.ui.activeInstanceId !== before.ui.activeInstanceId || selectedName(draft) !== selectedName(before)) && !hasTextDraft(before, readTextScript)) {
         draft.scriptText = { ...draft.scriptText, content: preserveTextComments(draft.scriptText.content, projectToText(projectReadSnapshot(draft))) };
         regenerated = true;
       }
     }, options);
     if (regenerated && next) verifiedTextProjects.add(next);
     return next;
-  }, [history.commitUi, uiPreviewInstance]);
+  }, [history.commitUi, uiPreviewInstance, readTextScript]);
   const undo = () => { if (!extensionLock.current && !closingRef.current) history.undo(); };
   const redo = () => { if (!extensionLock.current && !closingRef.current) history.redo(); };
   const exportEdits = useMemo<ExportSettingsEdits>(() => {
@@ -359,12 +378,11 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const [busyNotice, setBusyNotice] = useState("");
   const [status, setStatus] = useState("正在打开工程…");
   const [problemsOpen, setProblemsOpen] = useState(false);
+  const problemsContent = useRef<HTMLDivElement>(null);
   const [log, setLog] = useState("");
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<Diagnostic[]>(
     [],
   );
-  const [runtimePosition, setRuntimePosition] = useState<RuntimeEvent>();
-  const [runtimeSampleTime, setRuntimeSampleTime] = useState<number>();
   const [newDialog, setNewDialog] = useState(false);
   const [newName, setNewName] = useState("我的视觉小说");
   const [newTemplate, setNewTemplate] = useState<ProjectTemplate>('blank');
@@ -385,28 +403,6 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     value: string;
     submit: (value: string) => void;
   }>();
-  const [playOpen, setPlayOpen] = useState(false);
-  const [playPhase, setPlayPhase] = useState<PreviewPhase>('idle');
-  const [playMessage, setPlayMessage] = useState('');
-  const [playProject, setPlayProject] = useState(project);
-  const [playMode, setPlayMode] = useState<PreviewMode>('embedded');
-  const [liveMode, setLiveMode] = useState<PreviewMode>('embedded');
-  const lastPreview = useRef<PreviewOptions>({});
-  const [playDebug, setPlayDebug] = useState<BlueprintDebugSnapshot>();
-  const playDebugRef = useRef<BlueprintDebugSnapshot | undefined>(undefined);
-  const playSessionRef = useRef<string | undefined>(undefined);
-  const [firstFramePending, setFirstFramePending] = useState(false);
-  const [debugEnabled, setDebugEnabled] = useState(true), [debugPoints, setDebugPoints] = useState<BlueprintBreakpoint[]>([]);
-  const setDebugSettings = (enabled: boolean, points: BlueprintBreakpoint[]) => {
-    setDebugEnabled(enabled); setDebugPoints(points);
-    lastPreview.current = { ...lastPreview.current, blueprintDebug: enabled, blueprintBreakpoints: points };
-    try { localStorage.setItem('vns:preview-settings:' + project.id, JSON.stringify(lastPreview.current)); } catch { /* Optional local settings, never project data. */ }
-  };
-  const playActive = ['compiling', 'starting', 'running', 'paused'].includes(playPhase);
-  const [testEntry, setTestEntry] = useState<string>();
-  const [testVariables, setTestVariables] = useState<
-    Record<string, VariableValue>
-  >({});
   const [ready, setReady] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -445,10 +441,16 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     sessionKey: extensionSession.current,
     verifiedText: verifiedTextProjects.has(project),
   });
-  const diagnosticsPending = !checked.error && (!ready || !checked.initialized || checked.source !== project);
+  const godot = useGodotCompatibility(history, extensionSession.current);
+  const godotIssues = godot.status && 'issues' in godot.status ? godot.status.issues : noDiagnostics;
+  const godotDraft = godotIssues.length > 0 && textDraft && !!project.scriptText;
+  const godotChecking = godot.status?.kind === 'checking';
+  const godotStale = godot.status?.kind === 'stale';
+  const checkFailure = checked.error ? '检查暂不可用' : godot.status?.kind === 'failed' ? 'Godot 检查失败' : '';
+  const diagnosticsPending = !checkFailure && (godotChecking || !ready || !checked.initialized || checked.source !== project);
   const diagnostics = checked.initialized && checked.source === project ? checked.issues : noDiagnostics;
   const diagnosticProject = project;
-  const allDiagnostics = useMemo(() => uniqueDiagnostics([...diagnostics, ...runtimeDiagnostics]), [diagnostics, runtimeDiagnostics]);
+  const allDiagnostics = useMemo(() => uniqueDiagnostics([...godotIssues, ...diagnostics, ...runtimeDiagnostics]), [godotIssues, diagnostics, runtimeDiagnostics]);
   const errorCount = useMemo(() => allDiagnostics.filter(issue => issue.severity === 'error').length, [allDiagnostics]);
 
   const notify = useCallback((message: string) => {
@@ -456,6 +458,12 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     clearTimeout(statusTimer.current);
     statusTimer.current = setTimeout(() => setStatus("就绪"), 6000);
   }, []);
+  const play = usePlaySession({
+    studio, getProject: history.getProject, flush: flushActiveEdit, prepare: playableProject, run, notify,
+    handleResult, setRuntimeDiagnostics, setLog, setProblemsOpen,
+  });
+  const { adopt: adoptPreview, start: preview, back: backFromPreview, location: playLocation } = play;
+  const { open: playOpen, project: playProject, position: runtimePosition, editRequested, restartRequested } = play.state;
   useEffect(() => studio.onCloseRequested?.(() => ({ project: history.getProject(), dirty: history.isDirty() }), async () => {
     if (operation.current || extensionLock.current || projectBrowserBusy.current || !closeReady.current) {
       const message = `正在${operation.current || (extensionLock.current ? '处理扩展' : projectBrowserBusy.current ? '处理项目' : '打开工程')}，请等待完成后再关闭。`;
@@ -497,6 +505,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       extensionSession.current += 1;
       extensionLock.current = false; setExtensionDialog(false);
       setBlueprintVisits([]);
+      setStoryObjectTarget(undefined);
+      setSceneTriggerTarget(undefined);
       setUiPreviewInstance(undefined); setUiId(undefined); setUiFocus(undefined); setUiAdvanced(false);
       setActiveUiPage(undefined); setActiveUiAnimation(undefined); setActiveBlueprint(undefined);
       setUiBlueprintFocus(undefined); setUiAnimationFocus(undefined); setBlueprintFocus(undefined); setPerformanceTarget(undefined);
@@ -529,29 +539,14 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       setResource(undefined);
       setNavigation([]);setContentFocus(undefined);setOfficialFocus(undefined);
       setSettings(false);
-      let previewSettings: PreviewOptions = {};
-      try { previewSettings = JSON.parse(localStorage.getItem(`vns:preview-settings:${session.project.id}`) ?? '{}') ?? {}; } catch { /* Optional local playtest settings. */ }
-      setPlayMode(previewSettings.mode === 'window' ? 'window' : 'embedded');
-      lastPreview.current = previewSettings;
-      setDebugEnabled(previewSettings.blueprintDebug !== false);
-      setDebugPoints(Array.isArray(previewSettings.blueprintBreakpoints) ? previewSettings.blueprintBreakpoints.filter(point => point && typeof point.graphId === 'string' && typeof point.nodeId === 'string').slice(0, 512) : []);
-      setPlayDebug(undefined); playDebugRef.current = undefined; playSessionRef.current = undefined; setFirstFramePending(false);
-      setTestEntry(session.project.nodes.some(node => node.id === previewSettings.entryId) ? previewSettings.entryId : undefined);
-      setTestVariables(Object.fromEntries(session.project.variables.flatMap(variable => {
-        const value = previewSettings.variables?.[variable.id];
-        return typeof value === variableValueType(variable) ? [[variable.id, value as VariableValue]] : [];
-      })));
+      adoptPreview(session.project);
       setLibrary("scenes");
       setRuntimeDiagnostics([]);
-      setRuntimePosition(undefined);
-      setRuntimeSampleTime(undefined);
-      setPlayProject(session.project);
-      setPlayOpen(false); setPlayPhase('idle');
       setLog("");
       if (session.compatibilityNotice) { setLog(session.compatibilityNotice); setProblemsOpen(true); }
       notify(session.compatibilityNotice ?? (session.recovered ? "已恢复上次未保存的内容" : "工程已打开"));
     },
-    [history, notify, resetRecovery],
+    [history, notify, resetRecovery, adoptPreview],
   );
   useEffect(() => {
     let active = true;
@@ -570,36 +565,6 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       active = false;
     };
   }, [adopt, notify, initialSession]);
-  useEffect(
-    () =>
-      studio.onRuntimeEvent((event) => {
-        if (event.kind === 'preview' && event.phase === 'compiling') { playSessionRef.current = event.sessionId; playDebugRef.current = undefined; setPlayDebug(undefined); setRuntimePosition(undefined); setRuntimeSampleTime(undefined); setFirstFramePending(true); }
-        if (event.sessionId && event.sessionId !== playSessionRef.current) return;
-        if (event.kind === 'blueprintDebug') {
-          if (event.blueprintDebug) { const snapshot = mergeBlueprintDebugPacket(playDebugRef.current, event.blueprintDebug); playDebugRef.current = snapshot; setPlayDebug(snapshot); }
-          return;
-        }
-        if (event.kind === 'preview') {
-          if (event.firstFramePending !== undefined) setFirstFramePending(event.firstFramePending);
-          if (event.phase) setPlayPhase(event.phase);
-          if (event.phase === 'idle') setPlayOpen(false);
-          setPlayMessage(event.message);
-          if (event.phase === 'running' || event.phase === 'paused' || event.phase === 'idle') notify(event.message);
-          return;
-        }
-        if (event.kind === "position") { if (event.sessionId && event.sessionId === playSessionRef.current) { setRuntimePosition(event); setRuntimeSampleTime(Date.now()); } return; }
-        if (event.kind === "diagnostics") {
-          setRuntimeDiagnostics(previous => uniqueDiagnostics([...previous, ...(event.diagnostics ?? [])]));
-          setProblemsOpen(true);
-        }
-        if (event.message.trim()) setLog((previous) => `${previous}\n${event.message}`.trim());
-        if (event.kind === "exit")
-          notify(
-            event.code ? `试玩已结束，退出代码 ${event.code}` : "试玩已结束",
-          );
-      }),
-    [notify],
-  );
   useEffect(() => {
     if (!ready || !studio.checkProjectLocation) return;
     let active = true;
@@ -717,7 +682,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     return true;
   };
   const endOperation = () => { operation.current = ""; setBusyNotice(""); setBusy(""); };
-  const run = async (label: string, task: () => Promise<void>, report?: AiEditorReporter) => {
+  async function run(label: string, task: () => Promise<void>, report?: AiEditorReporter) {
     if (!beginOperation(label, report)) return;
     try {
       await task();
@@ -730,7 +695,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     } finally {
       endOperation();
     }
-  };
+  }
   const persistCurrent = async (saveAs = false) => {
     flushActiveEdit();
     history.checkpoint();
@@ -798,20 +763,6 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       return message;
     } finally { endOperation(); }
   };
-  const editRuntimeExtension = async (action: RuntimeExtensionEdit) => {
-    if (editingTemplate || locationMissing) throw new Error('请从普通作品调整高级代码扩展，并确认工程目录可用。');
-    if (operation.current || closingRef.current || history.getProject() !== project) throw new Error('作品已变化，请重新核对高级代码扩展。');
-    const accepted = history.commitPrepared(action.kind === 'install' ? '添加高级代码扩展' : '移除高级代码扩展', before => {
-      const candidate = structuredClone(before);
-      if (action.kind === 'install') installRuntimeExtension(candidate, action.manifest);
-      else removeRuntimeExtension(candidate, action.packageId);
-      synchronizeBlueprintSignatures(candidate, before);
-      return candidate;
-    }, { separate: true });
-    if (!accepted) throw new Error('已取消，作品保持不变。');
-    const message = '高级代码扩展已调整，可在主编辑器撤销。';
-    notify(message); return message;
-  };
   const extensionAction = useRef<(action: ExtensionWindowAction, requestId: number) => Promise<ExtensionWindowResult>>(async () => ({ status: 'failed', message: '编辑器尚未准备就绪。' }));
   extensionAction.current = async (action, requestId) => {
     const context = extensionContextRef.current;
@@ -865,30 +816,6 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           if (!processPlugin) throw new Error('此环境不能读取或制作编辑器工具。');
           const editorPluginInfo = await processPlugin();
           return editorPluginInfo ? { status: 'completed', editorPluginInfo } : { status: 'cancelled' };
-        } finally { endOperation(); }
-      }
-      if (action.kind === 'runtime-install' || action.kind === 'runtime-remove') {
-        const message = await editRuntimeExtension(action.kind === 'runtime-install' ? { kind: 'install', manifest: action.manifest } : { kind: 'remove', packageId: action.packageId });
-        return { status: 'completed', message };
-      }
-      if (action.kind === 'runtime-trust') {
-        if (!studio.setRuntimeExtensionTrust) throw new Error('此环境不能确认高级代码信任。');
-        const installed = history.getProject().runtimeExtensions?.find(item => item.id === action.manifest.id);
-        if (!installed || canonicalRuntimeManifest(installed) !== canonicalRuntimeManifest(action.manifest)) throw new Error('作品使用的代码版本已变化，请重新核对。');
-        return { status: 'completed', runtimeInfo: await studio.setRuntimeExtensionTrust(action.manifest, action.trusted) };
-      }
-      if (action.kind === 'runtime-import' || action.kind === 'runtime-create' || action.kind === 'runtime-publish') {
-        if (!beginOperation('处理本地代码包')) throw new Error('请等待主编辑器完成当前操作。');
-        try {
-          if (action.kind === 'runtime-create') {
-            if (!studio.createRuntimeExtension) throw new Error('此环境不能创建代码包源。');
-            const directory = await studio.createRuntimeExtension();
-            return { status: directory ? 'completed' : 'cancelled', directory };
-          }
-          const operation = action.kind === 'runtime-import' ? studio.addRuntimeExtensionSource : studio.publishRuntimeExtension;
-          if (!operation) throw new Error('此环境不能读取或制作高级代码扩展。');
-          const runtimeInfo = await operation();
-          return runtimeInfo ? { status: 'completed', runtimeInfo } : { status: 'cancelled' };
         } finally { endOperation(); }
       }
       if (!beginOperation(action.kind === 'export' ? '制作扩展' : action.kind === 'development-settings' ? '保存开发配置' : '补齐扩展素材')) throw new Error('请等待主编辑器完成当前操作。');
@@ -950,10 +877,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const openProjectBrowser = (section: ProjectBrowserSection) => {
     const action = section === 'templates' ? '返回模板库' : '打开项目窗口';
     return void run(action, () => withProjectLeave(action, async () => {
-      setPlayOpen(false);
-      await studio.setPreviewViewport?.({ x: 0, y: 0, width: 0, height: 0, visible: false });
-      await studio.controlPreview?.('stop');
-      setPlayPhase('idle');
+      if (!await play.leaveProject()) return;
       setProjectBrowser(section);
     }, true));
   };
@@ -1125,7 +1049,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     setSettings(false);
     return true;
   };
-  const handleResult = (result: RunResult, success: string) => {
+  function handleResult(result: RunResult, success: string) {
     setRuntimeDiagnostics(result.diagnostics);
     setLog(result.log);
     setProblemsOpen(!result.ok);
@@ -1136,7 +1060,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           : success
         : "存在问题，请查看下方结果",
     );
-  };
+  }
   const reportTextErrors = (issues: TextIssue[]) => {
     setRuntimeDiagnostics(issues);
     setProblemsOpen(true);
@@ -1147,58 +1071,20 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     if (first) setTextFocusLine((previous) => ({ line: first.sourceLine, request: (previous?.request ?? 0) + 1 }));
     notify("文本存在错误，请修正后再继续");
   };
-  const playableProject = (snapshot = history.getProject()): Project | undefined => {
-    if (!snapshot.scriptText) return snapshot;
-    const parsed = applyTextScript(snapshot, snapshot.scriptText.content, snapshot.scriptText.sourceName);
+  function playableProject(snapshot = history.getProject()): Project | undefined {
+    const parsed = prepareStoryForPlayback(snapshot);
     if (parsed.issues.some((issue) => issue.severity === "error")) {
       reportTextErrors(parsed.issues);
       return;
     }
     return parsed.project;
-  };
-  const preview = (options?: PreviewOptions, report?: AiEditorReporter) => {
-    return run("启动试玩", async () => {
-      flushActiveEdit();
-      const snapshot = history.getProject();
-      const selected = { entryId: testEntry, variables: testVariables, blueprintDebug: debugEnabled, blueprintBreakpoints: debugPoints, ...options, mode: options?.mode ?? playMode };
-      try { localStorage.setItem(`vns:preview-settings:${snapshot.id}`, JSON.stringify(selected)); } catch { /* Optional local playtest settings. */ }
-      const current = playableProject(snapshot);
-      if (!current) { report?.({status:'failed',message:'文本存在错误，无法继续试玩。'}); return; }
-      setLiveMode(selected.mode);
-      lastPreview.current = selected;
-      setPlayProject(current); setPlayOpen(true); setPlayPhase('compiling'); setPlayMessage('正在编译当前编辑内容并准备素材…');
-      setRuntimePosition(undefined); setRuntimeSampleTime(undefined); setRuntimeDiagnostics([]); setLog(''); setProblemsOpen(false);
-      try {
-        const result = await studio.preview(current, selected);
-        if (result.cancelled) { report?.({status:'cancelled',message:'试玩启动已取消。'}); return; }
-        if (result.ok) { setPlayPhase(previous => previous === 'paused' ? previous : 'running'); notify(playDebugRef.current?.phase === 'paused' ? '蓝图已暂停，可单步或继续。' : '试玩已启动'); }
-        else { setPlayPhase('failed'); setPlayMessage(result.diagnostics.find(d => d.severity === 'error')?.message ?? result.log ?? '试玩未能启动'); handleResult(result, '试玩已启动'); }
-        report?.({status:result.ok?'completed':'failed',message:result.ok?'试玩已启动。':(result.diagnostics.filter(d=>d.severity==='error').map(d=>d.message).join('；')||result.log||'试玩启动失败。').slice(0,6000)});
-      } catch (error) { setPlayPhase('failed'); setPlayMessage(error instanceof Error ? error.message : String(error)); throw error; }
-    }, report);
-  };
-  const stopPreview = async () => { setPlayOpen(false); await studio.controlPreview?.('stop'); setPlayPhase('idle'); notify('试玩已停止，已返回编辑'); };
-  const resumePreview = async () => {
-    setPlayOpen(true);
-    try {
-      const debug = playDebugRef.current;
-      if (debug?.phase === 'paused') await studio.controlBlueprintDebug?.({ sessionId: debug.sessionId, action: 'continue' });
-      await studio.controlPreview?.('resume'); await studio.controlPreview?.('focus');
-    } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
-  };
-  const pausePreview = () => playPhase === 'paused' ? resumePreview() : studio.controlPreview?.('pause');
-  const backFromPreview = () => {
-    setPlayOpen(false);
-    void studio.setPreviewViewport?.({ x: 0, y: 0, width: 0, height: 0, visible: false });
-    if (playPhase === 'running') void studio.controlPreview?.('pause');
-    else if (playPhase === 'starting' || playPhase === 'compiling') void studio.controlPreview?.('stop');
-  };
-  const exportGame = (report?: AiEditorReporter) => {
+  }
+  const exportGame = (report?: AiEditorReporter, signingId?: string) => {
     return run("导出游戏", async () => {
       flushActiveEdit();
       const current = playableProject();
       if (!current) { report?.({status:'failed',message:'文本存在错误，无法导出。'}); return; }
-      const result = await studio.exportGame(current);
+      const result = await studio.exportGame(current, signingId);
       if (result) { handleResult(result, "游戏已导出"); report?.({status:result.ok?'completed':'failed',message:(result.ok?'游戏已导出：'+(result.outputPath??''):result.diagnostics.filter(d=>d.severity==='error').map(d=>d.message).join('；')||result.log||'导出失败。').slice(0,6000)}); } else report?.({status:'cancelled',message:'已取消导出游戏。'});
     }, report);
   };
@@ -1209,8 +1095,12 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         if (event.key === 'F5' || event.key === 'F6' || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault();
         return;
       }
-      if (event.key === 'F5') { event.preventDefault(); if (event.shiftKey) void stopPreview(); else void preview(); return; }
-      if (event.key === 'F6' && playActive) { event.preventDefault(); void pausePreview(); return; }
+      if (event.key === 'F5' || event.key === 'F6') {
+        event.preventDefault();
+        if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || previewBlocked) return;
+        play.shortcut(event.key, event.shiftKey);
+        return;
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       if (event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -1305,6 +1195,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   };
   const openEditorPage = (id: string, presetId?: string) => {
     flushActiveEdit();
+    if (workspaceNavigation.session !== extensionSession.current || !availableEditorPageIds(history.getProject()).has(id)) return false;
     if (playOpen) backFromPreview();
     workspaceNavigation.openEditorPage(id, presetId);
     setLibrary('editorPages'); setView('script'); setSettings(false); setResource(undefined);
@@ -1324,9 +1215,10 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const closeEditorPage = (id: string) => {
     closeWorkspace(`editor-page:${id}`);
   };
-  const addNode = (kind: NodeKind) => {
+  const addNode = (choice: StoryNodeCreation) => {
+    if (typeof choice === 'object') { insertGameCall(choice); return; }
     setGameFlowFocus(undefined);
-    const node = kind === 'chapterTitle' ? { ...newNode('passage', sceneId), kind: 'passage' as const, name: '独立演出', lines: [{ id: makeId('line'), text: '', silent: true, actions: [] }] } : newNode(kind, sceneId, project.variables.find(variable => parameterSuits(variable, kind === 'set' ? 'write' : 'read'))?.id);
+    const node = createStoryNode(project, sceneId, choice);
     node.x =
       80 +
       (project.nodes.filter((n) => n.sceneId === sceneId).length % 3) * 290;
@@ -1349,16 +1241,18 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     setLibrary("scenes");
     setView("flowchart");
   };
-  const useGamePreset = (presetId: string) => {
+  const useGamePreset = (presetId: string) => insertGameCall({ template: 'preset', id: presetId });
+  const insertGameCall = (choice: GameCallTarget) => {
     if (!synchronizeText()) return false;
-    const current = history.getProject(), preset = current.gamePresets?.find(item => item.id === presetId);
-    if (!preset) { notify('此玩法预设已不存在。'); return false; }
+    const current = history.getProject();
+    if (!gameCallResource(current, choice)) { notify('此玩法已不存在，请重新选择。'); return false; }
     const source = current.nodes.find(item => item.id === nodeId);
     const targetScene = source?.sceneId ?? current.scenes.find(item => item.id === sceneId)?.id ?? current.scenes[0]?.id;
     if (!targetScene) { notify('先添加一个小章节，再放入玩法。'); return false; }
-    const node = newNode('minigame', targetScene);
+    const node = createStoryNode(current, targetScene, choice);
     if (node.kind !== 'minigame') return false;
-    Object.assign(node, { template: 'preset', presetId, title: preset.name, name: preset.name, x: (source?.x ?? 40) + 380, y: source?.y ?? 100 });
+    node.x = (source?.x ?? 40) + 380;
+    node.y = source?.y ?? 100;
     const neighbors = current.nodes.filter(item => item.sceneId === targetScene && Math.abs(item.x - node.x) < 380).sort((left, right) => left.y - right.y);
     for (const neighbor of neighbors) if (Math.abs(neighbor.y - node.y) < 320) node.y = neighbor.y + 320;
     const connected = source && ['start', 'passage', 'set', 'call'].includes(source.kind) && 'next' in source;
@@ -1478,9 +1372,33 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     const url = studio.assetUrl(asset.path);
     return url.startsWith('studio-asset:') ? `${url}?project=${encodeURIComponent(projectPath ?? project.id)}` : url;
   };
-  const locate = (diagnostic: Diagnostic) => {
+  const openStoryObject = (target: { objectId: string; componentId?: string }) => {
+    if (!history.getProject().storyObjects?.some(object => object.id === target.objectId)) { notify('在场组件已移除。'); return; }
+    if (playOpen) backFromPreview();
+    setStoryObjectTarget(target);
+  };
+  const locate = (diagnostic: Diagnostic, fromPreview = false, eventFrame?: BlueprintTraceFrame, hotspotId?: string) => {
+    if (diagnostic.storyObjectId) { openStoryObject({ objectId: diagnostic.storyObjectId }); return; }
     const parsed = applyTextScript(history.getProject(), readTextSource());
+    const region = hotspotId && currentInteractionLocation(playProject, parsed.project, runtimePosition, hotspotId);
+    if (hotspotId && (!region || region.nodeId !== diagnostic.nodeId)) {
+      notify('互动区域或条件已改变，请重新试玩后定位。');
+      return;
+    }
+    const eventLocation = eventFrame && currentObjectEventLocation(playProject, parsed.project, eventFrame);
+    if (eventFrame && !eventLocation) {
+      notify('对象指令或蓝图参数已改变，请重新试玩后定位。');
+      return;
+    }
     const { destination, label } = diagnosticLocation(parsed.project, diagnostic, parsed);
+    if (fromPreview && destination?.kind !== 'gameFlow') {
+      const current = previewLocation(parsed.project, diagnostic);
+      if (!current || diagnostic.lineId && !current.line) {
+        if (playOpen) backFromPreview();
+        notify('这句剧情已经修改或删除，请重新运行以查看最新内容。');
+        return;
+      }
+    }
     if (!destination && diagnostic.ui) { notify(label); return; }
     const sourceLine = diagnosticSourceLine(diagnostic, parsed);
     if (destination && playOpen) backFromPreview();
@@ -1491,13 +1409,14 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     } else if (destination?.kind === 'ui') {
       if (openPersistentUiTarget(destination.target)) return;
       revealWorkspace('ui');
+      if (diagnostic.code?.startsWith('preview.godot.')) setUiAdvanced(false);
       setLibrary('scenes'); setView('ui'); setResource(undefined); setSettings(false); setInspectorVisible(true);
       setUiPreviewInstance(destination.target.instanceId ?? ''); setUiId(destination.target.componentId);
       setUiFocus(previous => ({ target: destination.target, request: (previous?.request ?? 0) + 1, field: diagnostic.code === 'ui.button.unbound' ? 'action' : undefined }));
       notify('已定位：' + diagnosticLocation(parsed.project, diagnostic, parsed).label + ' · 在右侧属性中调整');
     } else if (destination?.kind === 'blueprint') {
       openBlueprint(destination.graphId, destination.nodeId);
-    } else if (sourceLine && (view === 'text' || !!diagnostic.sourceLine || destination?.kind === 'text')) {
+    } else if (!eventLocation && sourceLine && (view === 'text' || !!diagnostic.sourceLine || destination?.kind === 'text')) {
       revealWorkspace('script');
       setView("text");
       setLibrary("scenes");
@@ -1514,12 +1433,16 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       if (!synchronizeText()) return;
       const node = parsed.project.nodes.find(node => node.id === destination.nodeId);
       if (!node) return;
-      revealWorkspace(view === 'flowchart' ? 'flowchart' : 'script');
+      revealWorkspace(!fromPreview && view === 'flowchart' ? 'flowchart' : 'script');
       setLibrary("scenes"); setResource(undefined); setSettings(false);
-      setView(view === 'storyFlow' ? 'storyFlow' : view === 'flowchart' ? 'flowchart' : 'script');
-      if (view === 'flowchart' || view === 'storyFlow') setStoryFlowFocus(previous => ({ nodeId: node.id, request: (previous?.request ?? 0) + 1 }));
+      setView(fromPreview ? 'script' : view === 'storyFlow' ? 'storyFlow' : view === 'flowchart' ? 'flowchart' : 'script');
+      if (fromPreview) setModuleRevealRequest(request => request + 1);
+      else if (view === 'flowchart' || view === 'storyFlow') setStoryFlowFocus(previous => ({ nodeId: node.id, request: (previous?.request ?? 0) + 1 }));
       setSceneId(node.sceneId); setNodeId(node.id);
       setLineId(destination.lineId ?? (node.kind === 'passage' ? node.lines[0]?.id : undefined));
+      setObjectEventReveal(eventLocation && { ...eventLocation, consumed: () => setObjectEventReveal(undefined) });
+      setInteractionReveal(region ? { ...region, consumed: () => setInteractionReveal(undefined) } : undefined);
+      if (fromPreview) return;
       setTimeout(
         () =>
           document
@@ -1533,6 +1456,31 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       );
     }
   };
+  const previewBlocked = !!projectBrowser || !!leavePrompt || newDialog || !!nameDialog || settings || helpOpen || !!textExchange
+    || !!editorPageCreate || extensionDialog || extensionProcessing || closing || aiOpen && !studio.openAiWindow;
+  const locatePreview = () => {
+    if (playLocation) locate({ severity: 'warning', message: '', nodeId: playLocation.node.id, lineId: runtimePosition?.lineId }, true);
+    else if (playOpen) backFromPreview();
+  };
+  const editInteractionArea = (nodeId: string, hotspotId: string) => {
+    selectNode(nodeId);
+    setInteractionReveal({ nodeId, hotspotId, field: 'area', consumed: () => setInteractionReveal(undefined) });
+  };
+  const locateObjectEvent = (frame: BlueprintTraceFrame) => {
+    const debug = play.state.debug;
+    if (previewBlocked || !debug || !play.isCurrent(debug.sessionId) || !frame.objectEvent) return;
+    const { nodeId, lineId } = frame.objectEvent;
+    locate({ severity: 'warning', message: '', nodeId, lineId }, true, frame);
+  };
+  useEffect(() => {
+    if (!editRequested || !play.takeEditRequest(editRequested) || previewBlocked || closingRef.current || projectTransition.current) return;
+    locatePreview();
+  }, [editRequested]);
+  useEffect(() => {
+    if (!restartRequested || !play.takeRestartRequest(restartRequested) || previewBlocked || closingRef.current || projectTransition.current
+      || extensionLock.current || operation.current || document.hidden || document.querySelector('dialog:modal, [aria-modal="true"]')) return;
+    void play.restart();
+  }, [restartRequested]);
   const openGameFlow = (phase: GameFlowPhase = 'beforeTitle', stepId?: string) => {
     if (!synchronizeText()) return;
     revealWorkspace('flowchart');
@@ -1551,6 +1499,18 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   };
   const locateBlueprintUsage = (usage: BlueprintUsage) => {
     const target = usage.location;
+    if (target.kind === 'sceneTrigger') {
+      const current = history.getProject();
+      const scene = target.prefabId ? current.scenes.find(item => item.objects?.some(object => object.prefabId === target.prefabId)) ?? current.scenes[0]
+        : current.scenes.find(item => item.id === target.sceneId && item.objects?.some(object => object.id === target.objectId));
+      if (!scene || target.prefabId && !current.scenePrefabs?.some(prefab => prefab.id === target.prefabId)) {
+        notify('找不到触发区，请检查场景对象和预制体。');
+        return;
+      }
+      setSceneTriggerTarget({ projectId: current.id, sceneId: scene.id, objectId: target.objectId, prefabId: target.prefabId });
+      return;
+    }
+    if (target.kind === 'storyObject') { openStoryObject(target); return; }
     if (target.kind === 'gameRuntime') { openGameRuntime(target); return; }
     if (target.kind === 'blueprint') { openBlueprint(target.graphId, target.nodeId); return; }
     if (target.kind === 'story') { locate({ severity: 'warning', message: '', nodeId: target.nodeId, lineId: target.lineId }); return; }
@@ -1564,6 +1524,9 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   };
   const locateParameterUsage = (usage: ParameterUsage) => {
     const target = usage.location;
+    if (target.kind === 'story' && target.lineId && !hasTextDraft(history.getProject())) { locate({ severity: 'warning', message: '', nodeId: target.nodeId, lineId: target.lineId }); return; }
+    if (target.kind === 'gameFlow') { openGameFlow(target.phase, target.stepId); return; }
+    if (target.kind === 'storyObject') { openStoryObject(target); return; }
     if (target.kind === 'gameRuntime') { openGameRuntime(target); return; }
     if (target.kind === 'blueprint') { openBlueprint(target.graphId, target.nodeId); return; }
     if (target.kind === 'ui') { locate({ severity: 'warning', message: '', ui: target.target }); return; }
@@ -1588,7 +1551,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       if (hasTextDraft(current)) {
         revealWorkspace('script');
         const parsed = readTextScript(current, current.scriptText!.content);
-        const line = parsed.nodeLocations.find(location => location.nodeId === node.id)?.sourceLine;
+        const line = (target.lineId && parsed.sourceMap.find(location => location.nodeId === node.id && location.lineId === target.lineId)?.sourceLine)
+          || parsed.nodeLocations.find(location => location.nodeId === node.id)?.sourceLine;
         setView('text');
         if (line) setTextFocusLine(previous => ({ line, request: (previous?.request ?? 0) + 1 }));
         else notify('这处结构化引用在未应用的文本中已改变，请先处理文本草稿。');
@@ -1612,13 +1576,38 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     { id: 'variables' as const, label: '参数集', Icon: SlidersHorizontal },
   ];
   const activeWorkspaceId = library === 'scenes' ? ['text', 'storyFlow'].includes(view) ? 'script' : view : library === 'editorPages' ? `editor-page:${editorPageId}` : library;
-  useEffect(() => { revealWorkspace(activeWorkspaceId); if (activeWorkspaceId === 'gameRuntime') workspaceNavigation.openRuntime(); }, [project.id, activeWorkspaceId]);
+  useEffect(() => {
+    if (workspaceNavigation.workspaceEmpty && library === 'editorPages' || missingEditorPage) return;
+    revealWorkspace(activeWorkspaceId);
+    if (activeWorkspaceId === 'gameRuntime') workspaceNavigation.openRuntime();
+  }, [workspaceNavigation.session, activeWorkspaceId]);
   const workspaceTabs = [
     ...tabs.map(tab => ({ ...tab, active: activeWorkspaceId === tab.id, select: () => changeView(tab.id === 'script' ? storyMode : tab.id) })),
     ...resourceTabs.map(tab => ({ ...tab, active: activeWorkspaceId === tab.id, select: () => changeLibrary(tab.id) })),
     ...(runtimeWorkspaceOpen || library === 'gameRuntime' && !workspaceEmpty ? [{ id: 'gameRuntime', label: gameRuntimeDisplayName(project.gameRuntime), Icon: Settings2, active: library === 'gameRuntime', select: () => openGameRuntime() }] : []),
-    ...editorPageTabs.map(id => ({ id: `editor-page:${id}`, label: id === fallbackEditorPageId ? '全部玩法' : project.editorPages?.find(page => page.id === id)?.name ?? '暂不可用的页面', Icon: LayoutTemplate, active: library === 'editorPages' && editorPageId === id, select: () => openEditorPage(id) })),
+    ...editorPageTabs.map(id => ({ id: `editor-page:${id}`, label: id === fallbackEditorPageId ? '全部玩法' : project.editorPages?.find(page => page.id === id)?.name ?? (removedEditorPage?.id === id ? removedEditorPage.name + '（已移除）' : '已移除的编辑页'), Icon: LayoutTemplate, active: library === 'editorPages' && editorPageId === id, select: () => openEditorPage(id) })),
   ].filter(tab => !closedWorkspaces.includes(tab.id));
+  const previousWorkspaceIds = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const ids = workspaceTabs.map(tab => tab.id);
+    if (!missingEditorPage) {
+      previousWorkspaceIds.current = ids;
+      return;
+    }
+    const order = previousWorkspaceIds.current.filter(id => id === activeWorkspaceId || ids.includes(id));
+    const nextId = workspaceCloseNeighbor(readWorkspaceOrder(order), activeWorkspaceId) ?? ids[0];
+    const editor = editorPageTabs.find(id => `editor-page:${id}` === nextId);
+    const resource = resourceTabs.find(tab => tab.id === nextId);
+    const viewTab = tabs.find(tab => tab.id === nextId);
+    if (editor) workspaceNavigation.openEditorPage(editor);
+    else if (resource) setLibrary(resource.id);
+    else if (nextId === 'gameRuntime') setLibrary('gameRuntime');
+    else if (viewTab) {
+      setLibrary('scenes');
+      setView(viewTab.id === 'script' ? storyMode : viewTab.id);
+    }
+    workspaceNavigation.closeWorkspace(activeWorkspaceId, !nextId);
+  });
   const closeWorkspace = (id: string) => {
     flushActiveEdit();
     if (!workspaceTabs.some(tab => tab.id === id)) return;
@@ -1639,7 +1628,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const directoryParse = useMemo(() => hasStoryDirectory && view === 'text' ? readTextScript(project, readTextSource()) : undefined, [hasStoryDirectory, view, project, readTextSource, readTextScript]);
   // Module rows and their directory already have structured data. Source maps
   // are only needed by the text surface or an opened diagnostic panel.
-  const diagnosticParse = useMemo(() => directoryParse ?? (problemsOpen && view === 'script' ? readTextScript(diagnosticProject, diagnosticProject.scriptText?.content ?? projectToText(diagnosticProject)) : undefined), [directoryParse, problemsOpen, view, diagnosticProject, readTextScript]);
+  const diagnosticParse = useMemo(() => directoryParse ?? (problemsOpen && (view === 'script' || godotDraft) ? readTextScript(diagnosticProject, readTextSource()) : undefined), [directoryParse, problemsOpen, view, godotDraft, diagnosticProject, readTextScript, readTextSource]);
   const diagnosticDocument = useMemo(() => problemsOpen && diagnosticParse ? textDocument(diagnosticParse.project.scriptText?.content ?? readTextSource(), diagnosticParse.sourceMap) : undefined, [problemsOpen, diagnosticParse, readTextSource]);
   const selectDirectoryNode = (id: string, selectedLine?: string) => {
     setGameFlowFocus(undefined);
@@ -1705,7 +1694,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   uiPreviewAction.current = async (raw, requestedEpoch = uiPreviewEpoch.current, nativeSession) => {
     if (extensionLock.current) return { status: 'cancelled', message: '请先关闭主编辑器中的扩展窗口。' };
     if (closingRef.current) return { status: 'cancelled', message: '主编辑器正在关闭，请等待关闭完成或取消后再试。' };
-    if (nativeSession && nativeSession !== playSessionRef.current) return { status: 'cancelled', message: '试玩会话已改变，旧记录定位请求已取消。' };
+    if (nativeSession && !play.isCurrent(nativeSession)) return { status: 'cancelled', message: '试玩会话已改变，旧记录定位请求已取消。' };
     if (requestedEpoch !== uiPreviewEpoch.current) return { status: 'cancelled', message: '预览已关闭，本次定位或试玩请求已取消。' };
     if (!ready) throw new Error('编辑器尚未准备就绪，请稍后重试。');
     if (operation.current || projectBrowser) throw new Error('主编辑器正在处理操作，请稍后重试。');
@@ -1713,7 +1702,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     const { action, ui } = resolveUiPreviewAction(snapshot, raw);
     if (action.kind === 'play') {
       let result: UiPreviewActionResult = { status: 'failed', message: '试玩没有启动，请检查主编辑器中的提示。' };
-      await preview({ flowStart: 'launch', entryId: snapshot.entryId, variables: {} }, value => {
+      await preview({ flowStart: 'launch', variables: {} }, value => {
         result = { status: value.status === 'completed' ? 'completed' : value.status === 'cancelled' ? 'cancelled' : 'failed', message: value.message };
       });
       return result;
@@ -2006,8 +1995,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           report({status:'completed',message:`检查完成：${issues.filter(issue=>issue.severity==='error').length} 个错误，${issues.filter(issue=>issue.severity==='warning').length} 个警告。`+issues.slice(0,12).map(issue=>issue.message).join('；')}); break;
         }
         case 'preview': await preview(undefined,report); break;
-        case 'pausePreview': case 'resumePreview': report(await controlAiPreview(studio, playPhase, action.command === 'pausePreview' ? 'pause' : 'resume')); break;
-        case 'stopPreview': await stopPreview(); report({status:'completed',message:'试玩已停止。'}); break;
+        case 'pausePreview': case 'resumePreview': report(await play.controlAi(action.command === 'pausePreview' ? 'pause' : 'resume')); break;
+        case 'stopPreview': report(await play.stop()); break;
         case 'openUiPreview': case 'closeUiPreview': {
           if (!(view === 'ui' && library === 'scenes' || library === 'gameRuntime') || settings || playOpen || !uiPreviewControls.current) {
             report({status:'cancelled',message:action.command === 'openUiPreview' ? '请先打开要预览的界面页面，可使用打开界面编辑或打开高级界面编辑。' : 'UI 预览窗口尚未打开。'}); break;
@@ -2043,16 +2032,22 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
   const hasSavedLocation = !!projectPath || studio === browserBridge && history.hasSavePoint;
   const saveState = !ready ? '正在打开' : busy.startsWith('保存') ? '正在保存' : locationMissing ? '工程位置不可用' : !hasSavedLocation ? '尚未保存' : unsavedWork ? '未保存' : projectPath ? '已保存' : '已导出工程';
   const validNewTemplate = newTemplate === 'blank' || !templateLoad.pending && !templateLoad.error && availableTemplates.some(template => template.id === newTemplate && template.available);
+  const renderDiagnostics = (issues: Diagnostic[], draft = false) => <DiagnosticList issues={issues} project={diagnosticParse?.project ?? diagnosticProject}
+    parsed={diagnosticParse} document={diagnosticDocument} mode={view === 'text' || draft ? 'text' : view === 'script' ? 'script' : 'other'}
+    onLocate={issue => {
+      const sourceLine = draft && diagnosticSourceLine(issue, diagnosticParse);
+      locate(sourceLine ? { ...issue, sourceLine } : issue);
+    }} />;
   return (
-    <UiPageNavigation.Provider value={(projectId, pageId) => { if (history.getProject().id === projectId) openUiPageContent(pageId, 'events'); }}><ContentNavigation.Provider value={(projectId, key) => { if (history.getProject().id !== projectId) return; changeLibrary('assets'); setContentOpen(false); setOfficialFocus(undefined); setContentFocus(previous => ({ key, request: (previous?.request ?? 0) + 1 })); }}>
-    <OfficialBaseContext.Provider value={request => { changeLibrary('assets'); setContentOpen(false); setContentFocus(undefined); setOfficialFocus(previous => ({ ...request, request: (previous?.request ?? 0) + 1 })); }}><ParameterNavigation.Provider value={id => id ? locateUiParameter(id) : changeLibrary('variables')}><RuntimeParameterObservation.Provider value={{ projectId: playProject.id, active: playPhase === 'running' || playPhase === 'paused', receivedAt: runtimeSampleTime, values: runtimePosition?.variables }}><GameRuntimeNavigation.Provider value={openGameRuntime}>
+    <BlueprintDebugContext.Provider value={play.controller}><UiPageNavigation.Provider value={(projectId, pageId) => { if (history.getProject().id === projectId) openUiPageContent(pageId, 'events'); }}><ContentNavigation.Provider value={(projectId, key) => { if (history.getProject().id !== projectId) return; changeLibrary('assets'); setContentOpen(false); setOfficialFocus(undefined); setContentFocus(previous => ({ key, request: (previous?.request ?? 0) + 1 })); }}>
+    <OfficialBaseContext.Provider value={request => { changeLibrary('assets'); setContentOpen(false); setContentFocus(undefined); setOfficialFocus(previous => ({ ...request, request: (previous?.request ?? 0) + 1 })); }}><ParameterNavigation.Provider value={id => id ? locateUiParameter(id) : changeLibrary('variables')}><RuntimeParameterObservation.Provider value={play.observation}><GameRuntimeNavigation.Provider value={openGameRuntime}>
     <StoryAssetSessionContext.Provider value={storyAssetSession}><AssetImportContext.Provider value={importPickerAsset}><StoryPlaybackLocateContext.Provider value={(nodeId, lineId) => locate({ severity: 'warning', message: '', nodeId, lineId })}><EditorPageNavigationContext.Provider value={presetId => openEditorPage(findEditorPageForPreset(project, presetId ?? '')?.id ?? fallbackEditorPageId, presetId)}><div className={`app-shell ${problemsOpen ? "has-problems" : ""}`} inert={!!projectBrowser || !!extensionDialog || closing || extensionProcessing} aria-busy={closing || extensionProcessing}>
       {ready && <UiFontFaces project={project} assetUrl={assetUrl} warmDialogue />}
       <header className="app-header">
         <nav className="view-tabs" aria-label="工作区">
             {navigation.length > 0 && <IconButton title="返回调用处" onClick={() => { const previous = navigation.at(-1); if (previous && synchronizeText()) { selectNode(previous); setNavigation(stack => stack.slice(0, -1)); setView("flowchart"); } }}><ArrowLeft size={16} /></IconButton>}
             <WorkspaceTabs items={workspaceTabs.map(tab => ({ ...tab, active: !workspaceEmpty && tab.active, close: () => closeWorkspace(tab.id) }))} />
-            <EditorPageMenu project={project} disabled={!ready || !!busy} workspaces={[...tabs.map(tab => ({ id: tab.id, name: tab.label, open: !closedWorkspaces.includes(tab.id), select: () => changeView(tab.id === 'script' ? storyMode : tab.id) })), ...resourceTabs.map(tab => ({ id: tab.id, name: tab.label, open: !closedWorkspaces.includes(tab.id), select: () => changeLibrary(tab.id) })), { id: 'gameRuntime', name: gameRuntimeResourceName, open: runtimeWorkspaceOpen, select: () => openGameRuntime() }]} openPageIds={editorPageTabs} onClose={closeWorkspace} onOpen={openEditorPage} onCreate={() => setEditorPageCreate(true)} onExtensions={() => openExtensions()} />
+            <EditorPageMenu key={workspaceNavigation.session} project={project} disabled={!ready || !!busy} workspaces={[...tabs.map(tab => ({ id: tab.id, name: tab.label, open: !closedWorkspaces.includes(tab.id), select: () => changeView(tab.id === 'script' ? storyMode : tab.id) })), ...resourceTabs.map(tab => ({ id: tab.id, name: tab.label, open: !closedWorkspaces.includes(tab.id), select: () => changeLibrary(tab.id) })), { id: 'gameRuntime', name: gameRuntimeResourceName, open: runtimeWorkspaceOpen, select: () => openGameRuntime() }]} openPageIds={editorPageTabs} onClose={closeWorkspace} onOpen={openEditorPage} onCreate={() => setEditorPageCreate(true)} onCreatePreset={() => setEditorPageCreate('preset')} onExtensions={() => openExtensions()} />
             <div className="spacer" />
             {hasAppInspector && <IconButton
               title={inspectorVisible ? "收起属性" : "展开属性"}
@@ -2100,24 +2095,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           </IconButton>
           <span className="toolbar-divider" />
           <IconButton title="AI 助手" disabled={!ready || !!busy} onClick={() => void openAiAssistant()}><Sparkles size={18} /></IconButton>
-          <button
-            className="primary preview-button"
-            title="运行最新内容（F5）"
-            disabled={!!busy}
-            onClick={() => preview()}
-          >
-            {busy === "启动试玩" ? (
-              <LoaderCircle size={16} className="spin" />
-            ) : (
-              <Play size={16} />
-            )}
-            试玩
-          </button>
-          {playActive && <>
-            {!playOpen && <IconButton title="返回试玩画面" onClick={() => void resumePreview()}><Play size={15} /></IconButton>}
-            <IconButton title={playPhase === 'paused' ? '继续试玩（F6）' : '暂停试玩（F6）'} disabled={playPhase !== 'running' && playPhase !== 'paused'} onClick={() => void pausePreview()}>{playPhase === 'paused' ? <Play size={15} /> : <Pause size={15} />}</IconButton>
-            <IconButton title="停止试玩（Shift+F5）" onClick={() => void stopPreview()}><Square size={14} /></IconButton>
-          </>}
+          {!playOpen && <PreviewToolbar play={play} busy={busy} project={directoryParse?.project ?? project}
+            nodeId={!workspaceEmpty && (hasStoryDirectory || isStoryFlowchart) ? nodeId : undefined} lineId={lineId} />}
 
           <button
             className="small-button export-button"
@@ -2140,7 +2119,17 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           </IconButton>
         </div>
       </header>
-      {playOpen && <PlayWorkspace project={playProject} bridge={studio} phase={playPhase} message={playMessage} mode={playActive ? liveMode : playMode} setMode={setPlayMode} options={lastPreview.current} position={runtimePosition} blocked={!!projectBrowser || !!leavePrompt || newDialog || !!nameDialog || settings || helpOpen || !!textExchange || aiOpen && !studio.openAiWindow} onBack={backFromPreview} debug={playDebug} firstFramePending={firstFramePending} debugEnabled={debugEnabled} onDebugEnabled={value => setDebugSettings(value, debugPoints)} debugPoints={debugPoints} onDebugPoints={value => setDebugSettings(debugEnabled, value)} onDebugAction={action => uiPreviewAction.current(action, undefined, playDebug?.sessionId)} onRestart={() => void preview({ ...lastPreview.current, blueprintDebug: debugEnabled, blueprintBreakpoints: debugPoints, mode: playMode })} onPause={() => void pausePreview()} onStop={() => void stopPreview()} onFocus={() => void (playPhase === 'paused' && playDebug?.phase !== 'paused' ? resumePreview() : studio.controlPreview?.('focus'))} onLocate={() => { backFromPreview(); if (runtimePosition?.nodeId) locate({ severity: 'warning', message: '', nodeId: runtimePosition.nodeId, lineId: runtimePosition.lineId }); }} />}
+      {playOpen && <PlayWorkspace play={play} blocked={previewBlocked} onLocate={locatePreview} onLocateObjectEvent={locateObjectEvent}
+        diagnostics={runtimeDiagnostics} onLocateIssue={issue => locate(issue, true)} onShowProblems={() => { backFromPreview(); setProblemsOpen(true); }}
+        onLocateInteraction={hotspotId => {
+          if (!previewBlocked && runtimePosition?.nodeId && play.state.sessionId && play.isCurrent(play.state.sessionId)) {
+            locate({ severity: 'warning', message: '', nodeId: runtimePosition.nodeId }, true, undefined, hotspotId);
+          }
+        }}
+        onLocateChange={({ nodeId, lineId }) => {
+          if (!previewBlocked && play.state.sessionId && play.isCurrent(play.state.sessionId)) locate({ severity: 'warning', message: '', nodeId, lineId }, true);
+        }}
+        onDebugAction={action => uiPreviewAction.current(action, undefined, play.state.debug?.sessionId)} />}
       <div
         inert={!!projectBrowser || busy === '启动试玩'}
         className={`editor-layout sidebar-hidden ${showInspector ? "" : "inspector-hidden"} ${playOpen ? 'play-covered' : ''}`}
@@ -2159,7 +2148,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
               activeChapterId={view === 'storyFlow' ? storyEditorScope?.kind === 'chapter' ? storyEditorScope.chapterId : storyEditorScope?.kind === 'scene' ? project.scenes.find(scene => scene.id === storyEditorScope.sceneId)?.chapterId : undefined : undefined}
               addScene={addScene} addChapter={addChapter} renameScene={renameScene} removeScene={removeScene} removeChapter={removeChapter} />}
             <div className="workspace-editor">
-            {library === 'gameRuntime' ? <NumericEditContext.Provider value={history.numericEdit}><GameRuntimeEditor project={project} commit={commit} assetUrl={assetUrl} target={gameRuntimeTarget} onOpenDefinition={openCanvasBlueprint} onOpenParameters={locateUiParameter} navigation={blueprintNavigation} authoringSessions={uiAuthoringSessions} saving={!!busy} textPending={hasTextDraft(project, readTextScript)} onLocateUsage={locateBlueprintUsage} onActiveBlueprint={setActiveBlueprint} onActiveAnimation={setActiveUiAnimation} onPreviewControls={captureUiPreviewControls} onPreviewAction={action => uiPreviewAction.current(action)} onPreviewClosed={() => { uiPreviewEpoch.current++; }} /></NumericEditContext.Provider> : library === 'editorPages' ? <NumericEditContext.Provider value={history.numericEdit}><EditorPageWorkspace key={`${project.id}:${editorPageId}`} project={project} pageId={editorPageId} commit={commitUi} focus={editorPageFocus} onUse={useGamePreset} onOpenPage={openUiPageContent} onOpenDefinition={openBlueprint} onClose={() => closeEditorPage(editorPageId)} onExtensions={() => openExtensions()} onEditEnd={history.checkpoint} /></NumericEditContext.Provider> : <>
+            {library === 'gameRuntime' ? <NumericEditContext.Provider value={history.numericEdit}><GameRuntimeEditor project={project} commit={commit} assetUrl={assetUrl} target={gameRuntimeTarget} onOpenDefinition={openCanvasBlueprint} onOpenParameters={locateUiParameter} navigation={blueprintNavigation} authoringSessions={uiAuthoringSessions} saving={!!busy} textPending={hasTextDraft(project, readTextScript)} onLocateUsage={locateBlueprintUsage} onActiveBlueprint={setActiveBlueprint} onActiveAnimation={setActiveUiAnimation} onPreviewControls={captureUiPreviewControls} onPreviewAction={action => uiPreviewAction.current(action)} onPreviewClosed={() => { uiPreviewEpoch.current++; }} /></NumericEditContext.Provider> : library === 'editorPages' ? <NumericEditContext.Provider value={history.numericEdit}><EditorPageWorkspace key={`${project.id}:${editorPageId}`} project={project} pageId={editorPageId} commit={commitUi} focus={editorPageFocus} onUse={useGamePreset} onOpenPage={openUiPageContent} onOpenDefinition={openBlueprint} onClose={() => closeEditorPage(editorPageId)} onRestore={removedEditorPage ? () => { if (history.undoRestoresEditorPage(editorPageId)) undo(); } : undefined} onEditEnd={history.checkpoint} /></NumericEditContext.Provider> : <>
             {library === 'assets' ? <ContentBrowser {...resourceFileActions} onOpenWindow={studio.openContentWindow ? resourceWindow.openWindow : undefined} onOpenExtension={id => openExtensions(id)} onRevealAsset={studio.revealAsset ? id => studio.revealAsset!(project, id) : undefined} focus={contentFocus} onActiveSelection={setContentSelection} variant="workspace" project={project} commit={commit} open onClose={() => changeView('script')} assetUrl={assetUrl} onOpen={openContent} onDuplicateUiPage={duplicateResourceUiPage} onImport={(options, spine) => importAssets(spine, true, options)} onDropFiles={dropResourceFiles} onCreateBlueprint={createResourceBlueprint} busy={!!busy} /> : library !== "scenes" ? (
               <Library key={resourceFocus} initialSetId={parameterSetFocus}
                 onParameterSelection={setActiveParameter}
@@ -2200,8 +2189,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
                 onNotice={notify}
                 preview={() => preview()}
                 previewBusy={busy === '启动试玩'}
-                errors={runtimeDiagnostics}
-                checkedDiagnostics={checked.initialized && checked.source === project ? checked.issues : noDiagnostics}
+                checkedDiagnostics={allDiagnostics}
                 onLocateDiagnostic={locate}
                 onOpenEntrySettings={() => locate({ severity: 'warning', message: '', setting: 'entry' })}
                 assetUrl={assetUrl}
@@ -2213,8 +2201,9 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
                 modeControls={storyModeControls}
                 onSelectionChange={selectTextLocation}
                 previewSuspended={playOpen || settings}
-                moduleEditor={view === 'script' ? <ScriptEditor project={project} sceneId={sceneId} selectedNodeId={nodeId} selectedLineId={lineId} revealRequest={moduleRevealRequest} commit={commit} playbackCommit={(label, edit) => commitStage(label, edit) ? undefined : false} select={selectNode} addNode={addNode} assetUrl={assetUrl} openBlueprint={openBlueprint} openPerformance={openPerformance} embedded /> : undefined}
+                moduleEditor={view === 'script' ? <ScriptEditor project={project} sceneId={sceneId} selectedNodeId={nodeId} selectedLineId={lineId} revealRequest={moduleRevealRequest} objectEventReveal={objectEventReveal} editInteractionArea={editInteractionArea} commit={commit} playbackCommit={(label, edit) => commitStage(label, edit) ? undefined : false} select={selectNode} addNode={addNode} assetUrl={assetUrl} openBlueprint={openBlueprint} openPerformance={openPerformance} embedded /> : undefined}
                 moduleToolbar={view === 'script' ? <ScriptEditorActions project={project} sceneId={sceneId} addNode={addNode} /> : undefined}
+                moduleStage={view === 'script' ? { commit, busy: !!busy, selectNode, openBlueprint, revealInteraction: interactionReveal?.nodeId === nodeId ? interactionReveal : undefined, play: entryId => void preview({ entryId, variables: {} }) } : undefined}
                 moduleSelection={view === 'script' ? { nodeId: nodeId ?? '', lineId: lineId ?? '' } : undefined}
               />
             ) : view === 'storyFlow' ? (
@@ -2326,7 +2315,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         <section className="problems-panel" id="workbench-problems" aria-label="问题与运行结果">
           <div className="problems-header">
             <strong>问题与运行结果</strong>
-            <span>{checked.error ? '检查暂不可用' : diagnosticsPending ? '正在更新' : `${allDiagnostics.length} 项`}</span>
+            <span>{checkFailure || (diagnosticsPending ? '正在更新' : `${allDiagnostics.length} 项`)}</span>
             <div className="spacer" />
             <IconButton
               title="关闭问题面板"
@@ -2335,11 +2324,16 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
               <X size={15} />
             </IconButton>
           </div>
-          <div className="problems-content">
+          <div className="problems-content" ref={problemsContent}>
+            {godot.status && <GodotCompatibilityStatus status={godot.status} />}
+            {godotIssues.length > 0 && <div role="group" aria-label="Godot 兼容性问题">
+              {renderDiagnostics(godotIssues, godotDraft)}
+            </div>}
+            {godot.status && 'issues' in godot.status && allDiagnostics.length > godotIssues.length && <div className="other-diagnostics">其他问题</div>}
             {checked.error && <div className="error-banner" role="alert"><span>自动检查未完成：{checked.error}</span><button type="button" className="small-button" onClick={checked.retry}>重新检查</button></div>}
-            {runtimePosition && <div className="runtime-position"><button className="runtime-location" onClick={() => { if (runtimePosition.nodeId) locate({ severity: "warning", message: "", nodeId: runtimePosition.nodeId, lineId: runtimePosition.lineId }); }}><Play size={13} /><strong>{project.nodes.find(node => node.id === runtimePosition.nodeId)?.name ?? "运行位置"}</strong>{runtimePosition.lineId && <span>第 {(() => { const node = project.nodes.find(node => node.id === runtimePosition.nodeId); return node?.kind === "passage" ? node.lines.findIndex(line => line.id === runtimePosition.lineId) + 1 : ""; })()} 行</span>}</button><div className="runtime-state">{Object.entries(runtimePosition.variables ?? {}).map(([id, value]) => <span key={id}><b>{project.variables.find(variable => variable.id === id)?.name ?? id}</b><output>{typeof value === "boolean" ? value ? "是" : "否" : String(value)}</output></span>)}</div></div>}
-            <DiagnosticList issues={allDiagnostics} project={diagnosticParse?.project ?? diagnosticProject} parsed={diagnosticParse} document={diagnosticDocument} mode={view === 'text' ? 'text' : view === 'script' ? 'script' : 'other'} onLocate={locate} />
-            {!allDiagnostics.length && !checked.error && (
+            {runtimePosition && <div className="runtime-position"><button className="runtime-location" disabled={!playLocation} onClick={locatePreview}><Play size={13} /><strong>{playLocation?.label ?? '尚未进入剧情'}</strong></button><div className="runtime-state">{Object.entries(runtimePosition.variables ?? {}).map(([id, value]) => <span key={id}><b>{playProject.variables.find(variable => variable.id === id)?.name ?? id}</b><output>{typeof value === "boolean" ? value ? "是" : "否" : String(value)}</output></span>)}</div></div>}
+            {renderDiagnostics(godotIssues.length ? allDiagnostics.slice(godotIssues.length) : allDiagnostics)}
+            {!allDiagnostics.length && !checked.error && !godot.status && (
               <div className="no-problems">
                 {diagnosticsPending ? <><LoaderCircle size={14} className="spin" />正在检查作品…</> : <><Check size={14} />未发现结构问题</>}
               </div>
@@ -2351,7 +2345,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       <footer className="status-bar">
         <button
           className={
-            checked.error || errorCount
+            checkFailure || errorCount
               ? "error-status"
               : allDiagnostics.length
                 ? "warning-status"
@@ -2359,20 +2353,29 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
           }
           aria-expanded={problemsOpen} aria-controls="workbench-problems" title="查看检查结果、定位问题或查看运行日志" onClick={() => setProblemsOpen(!problemsOpen)}
         >
-          {diagnosticsPending ? <LoaderCircle size={13} className="spin" /> : checked.error || errorCount || allDiagnostics.length ? (
+          {diagnosticsPending ? <LoaderCircle size={13} className="spin" /> : checkFailure || errorCount || allDiagnostics.length ? (
             <AlertCircle size={13} />
+          ) : godotStale ? (
+            <CircleHelp size={13} />
           ) : (
             <Check size={13} />
           )}
           <span>
-            {checked.error ? '检查暂不可用' : diagnosticsPending ? '正在检查' : errorCount
+            {checkFailure ? checkFailure : diagnosticsPending ? '正在检查' : errorCount
               ? `${errorCount} 个错误`
               : allDiagnostics.length
                 ? `${allDiagnostics.length} 个提示`
-                : '检查通过'}
+                : godotStale ? 'Godot 待复查' : '检查通过'}
           </span>
           {problemsOpen ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
         </button>
+        <button type="button" className="godot-check-button" title={godotCheckScope} aria-busy={godotChecking}
+          disabled={!ready || !!busy || playOpen || godotChecking} onClick={event => {
+            if (document.activeElement !== event.currentTarget) flushActiveEdit();
+            setProblemsOpen(true);
+            problemsContent.current?.scrollTo(0, 0);
+            godot.start();
+          }}>检查 Godot 兼容性</button>
         <button className={`content-toggle ${resourcesVisible ? 'active' : ''}`} aria-expanded={resourcesVisible} title="资源管理器（Ctrl+空格）" onClick={() => void resourceWindow.toggle()}><PanelBottom size={14} /><span>资源管理器</span><kbd>Ctrl+空格</kbd></button>
         {studio.applyExtension && <button ref={extensionButton} className="content-toggle" type="button" title="在独立窗口中管理扩展，可与编辑器并排使用" disabled={!ready || !!busy || playOpen} onClick={() => openExtensions()}><Package size={14} />扩展</button>}
         <span className="status-message" role="status" title={busy ? busyNotice || `${busy}…` : status}>
@@ -2385,7 +2388,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
             status
           )}
         </span>
-        {runtimePosition && <button className="runtime-status" onClick={() => setProblemsOpen(true)}><Play size={11} /><span>{project.nodes.find(node => node.id === runtimePosition.nodeId)?.name ?? "试玩位置"}</span></button>}
+        {playLocation && <button className="runtime-status" title="定位到试玩中的剧情" onClick={locatePreview}><Play size={11} /><span>{playLocation.label}</span></button>}
         <div className="spacer" />
         <span>
           {project.scenes.length} 小章节 · {project.nodes.length} 节点
@@ -2395,7 +2398,14 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         </IconButton>
       </footer>
       {projectBrowser && <ProjectBrowser bridge={studio} initialSection={projectBrowser} closing={closing} onBusyChange={value => { projectBrowserBusy.current = value; }} onReturn={() => setProjectBrowser(undefined)} onOpen={session => { adopt(session); setProjectBrowser(undefined); }} />}
-      {editorPageCreate && <EditorPageCreate project={project} commit={commit} onClose={() => setEditorPageCreate(false)} onCreated={id => { setEditorPageCreate(false); openEditorPage(id); }} />}
+      {editorPageCreate === 'preset' && <GamePresetLibrary project={project} commit={commitUi} onUse={useGamePreset} onClose={() => setEditorPageCreate(false)} />}
+      {editorPageCreate === true && <EditorPageCreate project={project} commit={commit} onClose={() => setEditorPageCreate(false)}
+        onOpenUi={() => changeView('ui')} onExtensions={() => openExtensions()}
+        onCreated={id => { setEditorPageCreate(false); openEditorPage(id); }} />}
+      {storyObjectTarget && <StoryObjectDialog project={project} commit={commit} {...storyObjectTarget} close={() => setStoryObjectTarget(undefined)} openBlueprint={id => { setStoryObjectTarget(undefined); openBlueprint(id); }} />}
+      {sceneTriggerTarget?.projectId === project.id && <SceneWorldDialog project={project} commit={commit} busy={!!busy} assetUrl={assetUrl}
+        sceneId={sceneTriggerTarget.sceneId} initialObjectId={sceneTriggerTarget.objectId} initialPrefabId={sceneTriggerTarget.prefabId}
+        close={() => setSceneTriggerTarget(undefined)} openBlueprint={id => { setSceneTriggerTarget(undefined); openBlueprint(id); }} />}
       {newDialog && (
         <WorkbenchDialog label="新建作品" busy={!!busy} onCancel={() => setNewDialog(false)}>
           <form
@@ -2504,7 +2514,9 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
       )}
       {aiOpen && !studio.openAiWindow && <AiAssistant {...aiContext} bridge={studio} assetUrl={assetUrl} onApply={applyAiProposal} onApplyWorkflow={applyAiWorkflowProposal} onLayout={layout=>aiEditorAction.current({projectId:project.id,kind:'layout',layout})} onNavigate={target=>aiEditorAction.current({projectId:project.id,kind:'navigate',target})} onCommand={command=>aiEditorAction.current({projectId:project.id,kind:'command',command})} onUndo={undo} onClose={() => setAiOpen(false)} onLocate={locateAiLine} />}
       {textExchange && <TextExchange project={project} imported={textExchange.imported} bridge={studio} onClose={() => {textExchange.complete?.({status:'cancelled',message:'已取消导入，工程没有修改。'});setTextExchange(undefined);}} onNotice={notify} onApply={(next, label) => { history.checkpoint(); const accepted = history.commit(label, draft => Object.assign(draft, next)); history.checkpoint(); if (accepted === false) return false; setSceneId(next.scenes[0]?.id ?? ''); setNodeId(next.nodes.find(node => node.kind === 'passage')?.id); setLineId(undefined); setView('text'); setLibrary('scenes'); setResource(undefined); notify(`${label}，可撤销`);textExchange.complete?.({status:'completed',message:`${label}已应用，可撤销；工程尚未保存。`}); }} />}
-      {settings && <ProjectSettings themeProject={uiProject} commitTheme={view === 'ui' ? commitUi : commit} project={project} commit={commit} playMode={playMode} setPlayMode={setPlayMode} testEntry={testEntry} setTestEntry={setTestEntry} testVariables={testVariables} setTestVariables={setTestVariables} selectedNodeId={nodeId} busy={!!busy} initialSection={settingsSection} bridge={studio} assetUrl={assetUrl} exportEdits={exportEdits} onOpenGameRuntime={openGameRuntime} onExport={() => { setSettings(false); void exportGame(); }} onClose={() => setSettings(false)} onPreview={() => { setSettings(false); void preview(); }} />}
+      {settings && <ProjectSettings themeProject={uiProject} commitTheme={view === 'ui' ? commitUi : commit} project={project} commit={commit}
+        previewSettings={play.settings} playActive={play.active} selectedNodeId={nodeId} busy={!!busy} initialSection={settingsSection}
+        bridge={studio} assetUrl={assetUrl} exportEdits={exportEdits} onOpenGameRuntime={openGameRuntime} onExport={signingId => { void exportGame(undefined, signingId); setSettings(false); }} onClose={() => setSettings(false)} onPreview={() => { setSettings(false); void preview(); }} />}
       {helpOpen && (
         <WorkbenchDialog label="关于叙事工坊" onCancel={() => setHelpOpen(false)}>
           <div className="dialog">
@@ -2518,7 +2530,7 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
             <p className="muted">
               版本 {studioVersion} · {window.studio ? import.meta.env.DEV ? "Windows 桌面开发版" : "Windows 桌面版" : "浏览器编辑模式"}
             </p>
-            <p className="muted">Ren'Py 游戏运行时</p>
+            <p className="muted">Godot 4 游戏运行时</p>
             <details className="workbench-shortcuts"><summary>常用快捷键</summary><dl>
               <dt>保存作品／另存为</dt><dd><kbd>Ctrl+S</kbd>／<kbd>Ctrl+Shift+S</kbd></dd>
               <dt>打开资源管理器</dt><dd><kbd>Ctrl+空格</kbd></dd>
@@ -2542,10 +2554,10 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         </div>
       </section>
     </WorkbenchDialog>}
-    {extensionDialog && <ExtensionManager project={extensionProject} studio={studio} onApply={applyExtension} onRuntimeEdit={editRuntimeExtension} onClose={closeExtensions} initialPackageId={initialExtensionId} />}
+    {extensionDialog && <ExtensionManager project={extensionProject} studio={studio} onApply={applyExtension} onClose={closeExtensions} initialPackageId={initialExtensionId} />}
     </EditorPageNavigationContext.Provider></StoryPlaybackLocateContext.Provider></AssetImportContext.Provider></StoryAssetSessionContext.Provider>
     </GameRuntimeNavigation.Provider></RuntimeParameterObservation.Provider></ParameterNavigation.Provider>
     </OfficialBaseContext.Provider>
-    </ContentNavigation.Provider></UiPageNavigation.Provider>
+    </ContentNavigation.Provider></UiPageNavigation.Provider></BlueprintDebugContext.Provider>
   );
 }

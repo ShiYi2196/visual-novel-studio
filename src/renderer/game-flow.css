@@ -10,6 +10,13 @@
 .game-flow-inspector p { font-size: 12px; line-height: 1.6; }
 .game-flow-inspector .text-button { text-align: left; white-space: normal; }
 .game-flow-inspector .small-button { white-space: normal; }
+.game-flow-inspector .field:has(> .field-trailing-action > .blueprint-input-source) { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(78px, 1fr); align-items: end; }
+.game-flow-inspector .field-trailing-action:has(> .blueprint-input-source) { min-width: 0; }
+.blueprint-call-results { min-width: 0; margin: 14px 0; padding: 12px 0; border-block: 1px solid var(--border); }
+.blueprint-call-results h4 { margin: 0 0 10px; font-size: 13px; }
+.blueprint-call-results .field { margin-block: 8px; overflow-wrap: anywhere; }
+.blueprint-call-results p { margin: 6px 0 0; }
+.blueprint-call-results select { min-width: 0; width: 100%; text-overflow: ellipsis; }
 .game-flow-node { border-color: #b7c4df; }
 .game-flow-node .graph-node-title { background: #eef1fa; color: #576a98; }
 .game-flow-node .graph-node-detail { color: #72829e; }
@@ -17,7 +24,7 @@
 .game-flow-node.blueprint .graph-node-title, .game-flow-node.video .graph-node-title { background: #f3eef8; color: #866597; }
 .game-flow-node.invalid { border-color: #c76565; }
 .game-flow-node .react-flow__handle { background: #8198cb; }
-.flow-edit-error { padding: 8px 14px; margin: 0; background: #fcf0e9; color: #a34c38; font-size: 12px; }
+.flow-edit-error { padding: 8px 14px; margin: 0; background: var(--editor-panel); color: var(--danger); font-size: 12px; }
 .game-flow-add { display: flex; flex-wrap: wrap; gap: 7px; margin: 16px 0; }
 .game-flow-add .small-button { font-size: 11px; padding: 5px 7px; }
 .game-flow-transition-summary { display: flex; align-items: center; justify-content: space-between; gap: 9px; width: 100%; margin: 10px 0; padding: 9px 10px; border: 1px solid var(--editor-border, #ceddd0); border-radius: 5px; background: var(--editor-raised, #e8efea); text-align: left; font-size: 11px; }
@@ -27,20 +34,58 @@
 .game-flow-transition-summary:hover { border-color: var(--editor-accent, #1b8a78); }
 .game-flow-check { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 12px; }
 .game-flow-check input { width: auto; flex-shrink: 0; }
-.game-flow-error { color: var(--error, #ad4d44); }
+.game-flow-error { color: var(--danger); line-height: 1.6; overflow-wrap: anywhere; }
 @media (max-width: 1180px) { .unified-flow-body { grid-template-columns: minmax(0, 1fr) 252px; } }
 @media (max-width: 850px) { .unified-flow-body { grid-template-columns: minmax(0, 1fr) 228px; } }
-.page-connection-dialog { width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border, #37434a); border-radius: 10px; background: var(--panel, #20262b); color: inherit; }
+.page-connection-dialog { width: min(540px, calc(100vw - 40px)); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border, #37434a); border-radius: 10px; background: var(--panel, #20262b); color: inherit; }
 .page-connection-dialog::backdrop { background: #0008; }
 .page-connection-dialog > header, .page-connection-dialog > footer { display: flex; align-items: center; gap: 10px; padding: 16px 20px; }
-.page-connection-dialog h2 { font-size: 18px; margin: 0; }
-.page-connection-body { padding: 0 20px 16px; max-height: calc(100vh - 220px); overflow-y: auto; }
+.page-connection-dialog h2, .story-page-dialog h2 { font-size: 17px; margin: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.page-connection-body { padding: 0 20px 4px; max-height: calc(100vh - 220px); overflow-y: auto; }
+.page-connection-body > .field { margin: 0 0 12px; }
+.page-connection-body > p { margin: 6px 0; font-size: 12px; line-height: 1.6; }
+.page-entry-success { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.page-connection-dialog:has(.page-call-extra[open]) { width: min(610px, calc(100vw - 40px)); }
+dialog.author-dialog-host > .dialog.story-page-dialog { width: min(460px, 92vw); padding: 0; display: flex; flex-direction: column; max-height: 92vh; overflow: hidden; }
+dialog.author-dialog-host > .dialog.story-page-dialog:has(.page-call-extra[open]) { width: min(610px, 92vw); }
+.story-page-dialog .dialog-header, .story-page-dialog footer { display: flex; align-items: center; gap: 10px; margin: 0; padding: 16px 20px; }
+.story-page-dialog .dialog-header h2 { flex: 1; }
+.story-page-content { min-height: 0; overflow-y: auto; padding: 0 20px 2px; }
+.story-page-content > label { display: grid; gap: 7px; font-size: 13px; }
+.story-page-content > label + label { margin-top: 10px; }
+.story-page-content > label > :is(select, input) { min-width: 0; width: 100%; min-height: 34px; }
+.story-page-target { display: grid; gap: 5px; background: var(--editor-raised); padding: 10px 12px; border-radius: 5px; margin-bottom: 15px; }
+.story-page-target span, .story-page-content > p { font-size: 12px; color: var(--editor-muted); }
+.story-page-target strong { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.story-page-dialog footer button { flex-shrink: 0; }
+.story-page-dialog footer [role=alert] { overflow-wrap: anywhere; }
+.page-call-extra { margin-top: 12px; border-top: 1px solid var(--border); }
+.page-call-extra > summary { cursor: pointer; padding: 12px 0 4px; font-size: 13px; }
+.page-call-extra > summary small { float: right; color: var(--editor-muted); font-size: 12px; }
+.page-call-extra > summary:hover, .page-call-extra > summary:focus-visible { color: var(--editor-accent); }
 .page-connection-usage { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
-.page-connection-usage button { text-align: left; white-space: normal; }
+.page-connection-usage > summary { cursor: pointer; padding-block: 5px; }
+.page-connection-usage button.text-button { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 5px; text-align: left; white-space: normal; width: 100%; background: var(--editor-raised); color: var(--editor-raised-text); }
+.page-connection-usage button span { overflow-wrap: anywhere; }
+.page-connection-usage button svg { flex-shrink: 0; color: var(--editor-raised-muted); }
+.page-connection-usage button:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px var(--editor-accent); }
 .page-connection-usage p { margin: 4px 0; }
-.page-connection-bindings { border-left: 2px solid var(--border, #37434a); padding-left: 12px; margin: 12px 0; }
+.page-connection-body > .page-connection-bindings { color: var(--editor-muted); margin: -5px 0 12px; overflow-wrap: anywhere; }
+.page-connection-dialog > footer button { flex-shrink: 0; }
+.page-connection-dialog > footer .game-flow-error { max-height: 4.5em; overflow: auto; overflow-wrap: anywhere; }
+.page-call-input, .page-call-output { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 10px; align-items: center; }
+.page-call-input { grid-template-columns: minmax(0, 1fr) minmax(8.5em, .85fr) minmax(0, 1.5fr); }
+.page-call-input > *, .page-call-output > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.page-call-input select, .page-call-output select { width: 100%; text-overflow: ellipsis; }
+.page-call-input small, .page-call-output small { display: block; color: var(--muted); margin-top: 2px; }
+.page-call-receivers { min-width: 0; margin: 10px 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 5px; }
+.page-call-receivers p { margin: 3px 0 0; font-size: 12px; }
+.page-call-output { margin-top: 8px; }
+@media (max-width: 570px) {
+  .page-call-input, .page-call-output { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .page-call-input small, .page-call-output small { display: inline; margin-left: 6px; }
+}
 .ui-page-connection-actions { display: flex; align-items: center; gap: 8px; }
-.node-picker-description { flex: none; margin: 0; padding: 7px 11px; color: #9eafbe; font-size: 11px; line-height: 1.6; }
 
 /* Story navigation and group cards share the active editor palette. */
 .unified-flow-workspace { --flow-muted: var(--editor-node-muted, #7c9186); }

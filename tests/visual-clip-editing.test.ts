@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
 import { applyVisualInputs, createVisualObject, patchVisualClipNode, updateVisualNodeObject, videoFadeGain, visualInputFields, visualPose } from '../src/core/visual-object';
 import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs, rawSavedBlueprintAction } from '../src/core/blueprint-authoring';
 import { arrangePerformanceTimeline, editTimelineVisualLifetime, performanceLifetimes, performanceTimeline, timelineNodeActions } from '../src/core/performance-timeline';
-import { compileProject } from '../src/runtime/compiler';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { initialPreviewStage, linePlaybackPlan } from '../src/core/line-preview';
@@ -61,11 +61,8 @@ test('passed video trim values shorten the preview and native timeline to the sa
  const context=previewActionContext(project),actions=expandPreviewActions(project,[{kind:'blueprint',blueprintId:graph.id,inputs}],context);
  const resolved=actions.find(action=>action.kind==='visual')!;assert.equal(resolved.mediaOffset,4);assert.equal(resolved.duration,2);
  assert.equal(context.incomplete,false);assert.equal(linePlaybackPlan(initialPreviewStage(),actions).until,2000);
- const compiled=compileProject(project);assert.deepEqual(compiled.diagnostics.filter(d=>d.severity==='error'),[]);
+assert.deepEqual(validateProject(project).filter(d=>d.severity==='error'),[]);
  const node=graph.nodes.find(node=>rawSavedBlueprintAction(node)?.kind==='visual')!,data='vn_bp_visual_'+node.id,local='vn_bp_local("'+data+'")';
- const story=compiled.files['game/story.rpy'];assert.ok(story.includes(data+' = vn_visual_with_inputs('));
- assert.ok(story.includes('float('+local+'["duration"])'),'The timeline deadline must use the duration after source clipping');
- assert.ok(story.includes('vn_show_visual(dict('+local+',')||story.includes('vn_show_visual('+local+')'));
 });
 
 test('video fades follow the clip clock and multiply its authored opacity without changing source timing', () => {
@@ -101,7 +98,7 @@ test('basic visual edits preserve source clocks, nested literal inputs and bound
  node.properties.object_duration=9;
  assert.equal(resolve().children![0].duration,12);assert.equal(visualPose(resolve().children![0],6).x,.7);
  const saved=applyTextScript(projectSchema.parse(project),projectToText(project)).project;
- assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+ assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
  assert.equal(performanceTimeline(saved,saved.blueprints[0]).actionsByNode.get(node.id)?.find(a=>a.kind==='visual')?.children?.[0].assetId,'blue');
 });
 
@@ -138,7 +135,7 @@ test('nested lifetime edits use the parent clock and preserve all authored anima
  assert.deepEqual(raw,JSON.parse(JSON.stringify(expected)));assert.deepEqual({...node.properties,action:before.action,[field('children/0/children/0/duration')]:before[field('children/0/children/0/duration')]},before);
  node.properties.object_duration=30;assert.equal(row().at,6);assert.equal(row().until,10.5);
  const resolved=timelineNodeActions(project,graph,node).find(a=>a.kind==='visual')!.children![0].children![0];assert.equal(resolved.text,'Keep text');assert.equal(resolved.curves!.x![1].at,4.5);assert.equal(visualPose(resolved,2.25).x,.5);
- const saved=projectSchema.parse(JSON.parse(JSON.stringify(project)));assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+ const saved=projectSchema.parse(JSON.parse(JSON.stringify(project)));assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
 });
 
 test('nested lifetime trimming uses the visible interval, supports unscaled children and rejects invalid edits atomically', () => {

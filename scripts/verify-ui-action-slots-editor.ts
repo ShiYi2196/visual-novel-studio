@@ -1,29 +1,42 @@
 import assert from 'node:assert/strict';
 import { expect, type Locator } from '@playwright/test';
-import { projectSchema } from '../src/core/model';
+import { allUiComponents, projectSchema, type Project } from '../src/core/model';
 import { uiButtonClickPlan, uiClickPlanRows } from '../src/core/ui-click-steps';
 import { insertUiObjectRecipe } from '../src/core/ui-object-recipes';
-import { actionSlotsFixture, mountActionSlots } from '../tests/fixtures/ui-action-slots';
+import { uiObjectRoot } from '../src/core/ui-objects';
+import { actionSlotPage, actionSlotsFixture, addActionSlotButton, mountActionSlots } from '../tests/fixtures/ui-action-slots';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { expectWorkbenchSaved } from './lib/ui-design-controls';
 
+function buttonMember(project: Project, id: string) {
+  const components = allUiComponents(project);
+  const button = components.find(component => component.id === id);
+  assert.ok(button?.kind === 'button' && button.objectId, `缺少点击交互组件：${id}`);
+  const owner = uiObjectRoot(components, id);
+  assert.ok(owner && owner.id === button.objectId, `按钮所属对象无效：${id}`);
+  assert.equal(owner.action, undefined);
+  assert.equal(uiButtonClickPlan(project.ui, owner), undefined);
+  return { owner, button };
+}
+
 await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label: '统一点击动作', modules: { actions: {
   fixture: ({ name }) => {
     const project = actionSlotsFixture(name);
     insertUiObjectRecipe(project, 'ui:main', 'button', { name: '对象按钮', text: '对象按钮', action: undefined, x: .62, y: .2, width: .24, height: .085 });
-    const legacy = { ...project.ui.components.find(component => component.id === 'slot_blank')!, id: 'slot_inactive', name: '旧停用项', text: '旧停用项', y: .32 };
-    project.ui.components.push(legacy);
-    mountActionSlots(project, legacy, [{ id: 'old_sequence', kind: 'sequence', steps: [{ id: 'old_inactive', kind: 'builtin', action: 'preferences', enabled: false }] }]);
+    const { button: inactive } = addActionSlotButton(project, 'ui:main', 'slot_inactive', '旧停用项', .1, .32);
+    mountActionSlots(project, inactive, [{ id: 'old_sequence', kind: 'sequence', steps: [{ id: 'old_inactive', kind: 'builtin', action: 'preferences', enabled: false }] }]);
     return project;
   },
   async run(context) {
     let page = context.page;
     let panel = page.locator('.ui-inspector-shell .inspector-scroll:visible');
     const reopen = async () => { await context.reopen(); page = context.page; panel = page.locator('.ui-inspector-shell .inspector-scroll:visible'); };
-    const operations = () => page.locator('[data-ui-click-steps="slot_blank"]');
-    const root = () => operations().locator('.ui-action-slot[data-depth="0"]');
+    const card = (ownerId: string, id: string) => panel.locator(`.ui-inspector-view:not([hidden]) [data-ui-object-components="${ownerId}"] [data-ui-object-component="${id}"] > details.ui-inline-component-card`);
+    const root = () => card('slot_blank_root', 'slot_blank').locator('[data-ui-click-steps="slot_blank"] .ui-action-slot[data-depth="0"]');
+    const sequenceItems = () => root().locator(':scope > .ui-action-slot-body > .ui-action-sequence > .ui-action-sequence-item');
+    const sequenceIds = () => sequenceItems().evaluateAll(items => items.map(item => item.getAttribute('data-sequence-id')));
     const menu = () => page.getByRole('dialog', { name: '可添加的点击步骤' });
     const choose = async (slot: Locator, label: string, target?: string) => {
       await slot.locator(':scope > .ui-action-slot-head .ui-action-slot-select').click();
@@ -32,11 +45,22 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
       await menu().getByRole('button', { name: label, exact: true }).click();
       if (target) { await menu().getByLabel('选择步骤目标').selectOption(target); await menu().getByRole('button', { name: '添加选定步骤', exact: true }).click(); }
     };
-    const inspect = async (pageId: string, id: string, receiverId = id) => {
-      await context.design(pageId); await context.selectObject(id);
-      const interaction = panel.locator('[data-ui-inspector-group="interaction"]');
-      if (await interaction.count() && await interaction.getAttribute('open') === null) await interaction.locator(':scope > summary').click();
-      const target = page.locator(`[data-ui-click-steps="${receiverId}"]`); await openDisclosureAncestors(target); await target.scrollIntoViewIfNeeded();
+    const inspect = async (pageId: string, receiverId: string) => {
+      const project = await context.read();
+      const { owner, button } = buttonMember(project, receiverId);
+      assert.equal('ui:' + owner.page, pageId);
+      await context.design(pageId);
+      await context.selectObject(owner.id);
+      const member = card(owner.id, receiverId);
+      await openDisclosureAncestors(member.locator(':scope > summary'));
+      const target = member.locator(`[data-ui-click-steps="${receiverId}"]`);
+      await expect(target).toBeVisible();
+      const attachment = uiButtonClickPlan(project.ui, button);
+      if (attachment) {
+        assert.ok(attachment.plan);
+        await expect(target).toHaveAttribute('data-ui-click-plan', attachment.plan.id);
+      }
+      await target.scrollIntoViewIfNeeded();
       return target;
     };
     const showHead = async (slot: Locator) => {
@@ -50,6 +74,8 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
       return opened;
     };
     await context.check('单一动作槽浏览不写入，改顺序保留原操作且一次撤销', async () => {
+      const initial = await context.read();
+      assert.equal(buttonMember(initial, 'slot_blank').button.action, 'preferences');
       await inspect('ui:main', 'slot_blank');
       await expect(root().locator(':scope > .ui-action-slot-head')).toContainText('设置'); await expectWorkbenchSaved(page);
       await showHead(root());
@@ -60,7 +86,7 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
       await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(root()).toHaveAttribute('data-action-kind', 'builtin');
       await expectWorkbenchSaved(page);
       await page.getByRole('button', { name: '重做', exact: true }).click();
-      const saved = await context.save(), button = saved.ui.components.find(component => component.id === 'slot_blank')!;
+      const saved = await context.save(), { button } = buttonMember(saved, 'slot_blank');
       const action = uiButtonClickPlan(saved.ui, button)!.plan!.steps[0];
       assert.ok(action.kind === 'sequence'); assert.deepEqual(action.steps[0], { id: 'primary_action', kind: 'builtin', action: 'preferences' });
     });
@@ -71,7 +97,7 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
       const yes = second.locator('[data-action-branch="true"] > .ui-action-slot');
       await choose(yes, '新建动作模块（蓝图实现）');
       const saved = await context.save(); projectSchema.parse(saved);
-      const plan = uiButtonClickPlan(saved.ui, saved.ui.components.find(component => component.id === 'slot_blank')!)!.plan!;
+      const plan = uiButtonClickPlan(saved.ui, buttonMember(saved, 'slot_blank').button)!.plan!;
       assert.ok([...uiClickPlanRows(plan)].some(step => step.kind === 'module' && saved.blueprints.some(graph => graph.id === step.graphId)));
       await choose(second, '无操作');
       await expect(second.getByRole('alertdialog', { name: '替换动作' })).toBeVisible();
@@ -93,13 +119,16 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
     await context.check('顺序无启用开关，复制排序删除与撤销后保存重开保留嵌套结构', async () => {
       await expect(root().getByLabel(/^启用第/)).toHaveCount(0);
       await (await itemMenu(root(), '第2项')).getByRole('menuitem', { name: '复制操作', exact: true }).click();
-      await expect(root().locator(':scope > .ui-action-slot-body > .ui-action-sequence > .ui-action-sequence-item')).toHaveCount(3);
+      await expect(sequenceItems()).toHaveCount(3);
+      const [first, original, copy] = await sequenceIds();
+      assert.ok(first && original && copy && original !== copy);
+      const ids = [first, copy, original];
       await root().getByRole('button', { name: '移动第3项', exact: true }).focus(); await page.keyboard.press('ArrowUp');
-      const ids = await root().locator(':scope > .ui-action-slot-body > .ui-action-sequence > .ui-action-sequence-item').evaluateAll(items => items.map(item => item.getAttribute('data-sequence-id')));
+      await expect.poll(sequenceIds).toEqual(ids);
       await (await itemMenu(root(), '第2项')).getByRole('menuitem', { name: '删除操作', exact: true }).click();
-      await expect(root().locator(':scope > .ui-action-slot-body > .ui-action-sequence > .ui-action-sequence-item')).toHaveCount(2);
+      await expect.poll(sequenceIds).toEqual([first, original]);
       await page.getByRole('button', { name: '撤销', exact: true }).click();
-      assert.deepEqual(await root().locator(':scope > .ui-action-slot-body > .ui-action-sequence > .ui-action-sequence-item').evaluateAll(items => items.map(item => item.getAttribute('data-sequence-id'))), ids);
+      await expect.poll(sequenceIds).toEqual(ids);
       await context.narrowTo199(panel);
       for (const theme of ['codexDark', 'codexLight'] as const) {
         await context.setTheme(theme); await root().getByRole('button', { name: '收起第2项', exact: true }).click();
@@ -118,18 +147,46 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
       await context.restoreWidth();
       const saved = await context.save(); await reopen(); await inspect('ui:main', 'slot_blank');
       assert.deepEqual(await context.read(), saved); await expect(root().getByLabel(/^启用第/)).toHaveCount(0);
+      await expect.poll(sequenceIds).toEqual(ids);
+      await expect(sequenceItems().locator('[data-action-branch="true"] > [data-action-kind="module"]')).toHaveCount(2);
     });
     await context.check('实际预览等待弹窗和动画，取消停止而其他结果继续', async () => {
+      const project = await context.read();
+      for (const id of ['slot_ask', 'slot_confirm', 'slot_yes', 'slot_other', 'slot_cancel']) {
+        const { button } = buttonMember(project, id);
+        const attachment = uiButtonClickPlan(project.ui, button);
+        assert.equal(attachment?.mount.id, 'mount_' + id);
+        assert.equal(attachment?.mount.event, 'click');
+        assert.equal(attachment?.plan?.id, 'plan_' + id);
+      }
       await inspect('ui:say', 'slot_ask');
       const preview = await openUiPreviewWindow(context.app, page), frame = preview.locator('.ui-logic-preview-frame');
-      await frame.getByRole('button', { name: '执行嵌套动作', exact: true }).click();
-      await frame.getByRole('button', { name: '稍后', exact: true }).click();
-      await expect(frame.getByText('已执行：1', { exact: true })).toBeVisible();
-      await frame.getByRole('button', { name: '执行嵌套动作', exact: true }).click(); await frame.getByRole('button', { name: '取消', exact: true }).click();
-      await expect(frame.getByText('已执行：1', { exact: true })).toBeVisible();
-      await frame.getByRole('button', { name: '执行嵌套动作', exact: true }).click(); await context.capture('03-dialog-preview', preview);
-      await frame.getByRole('button', { name: '同意', exact: true }).click();
-      await expect(frame.getByText('已执行：11', { exact: true })).toBeVisible(); await context.capture('04-resumed-preview', preview);
+      const previewButton = (id: string, name: string) => frame.getByRole('button', { name, exact: true }).and(frame.locator(`[data-preview-component="${id}"]`));
+      const ask = previewButton('slot_ask', '执行嵌套动作');
+      const dialog = frame.locator(`[data-preview-page="${actionSlotPage}"]`);
+      const expectTotal = async (value: number) => {
+        const counter = frame.locator('[data-preview-component="slot_total"]');
+        await expect(counter).toBeVisible();
+        await expect(counter).toHaveText(`已执行：${value}`);
+      };
+      await expectTotal(0);
+      await ask.click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('[data-preview-component="slot_prompt"]')).toHaveText('请选择处理方式');
+      await previewButton('slot_other', '稍后').click();
+      await expect(dialog).toHaveCount(0);
+      await expectTotal(1);
+      await ask.click();
+      await expect(dialog).toBeVisible();
+      await previewButton('slot_cancel', '取消').click();
+      await expect(dialog).toHaveCount(0);
+      await expectTotal(1);
+      await ask.click();
+      await expect(dialog).toBeVisible();
+      await context.capture('03-dialog-preview', preview);
+      await previewButton('slot_yes', '同意').click();
+      await expect(dialog).toHaveCount(0);
+      await expectTotal(11); await context.capture('04-resumed-preview', preview);
       await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
     });
     await context.check('新游戏开关可编辑且保存，深浅199px动作与参数完整', async () => {
@@ -138,7 +195,7 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
       await expect(root().getByLabel('重置本局参数', { exact: true })).toBeChecked();
       await root().getByLabel('重置本局参数', { exact: true }).uncheck();
       let saved = await context.save();
-      const plan = uiButtonClickPlan(saved.ui, saved.ui.components.find(component => component.id === 'slot_blank')!)!.plan!;
+      const plan = uiButtonClickPlan(saved.ui, buttonMember(saved, 'slot_blank').button)!.plan!;
       assert.ok(plan.steps[0].kind === 'builtin'); assert.equal(plan.steps[0].newGame?.resetParameters, false);
       for (const theme of ['codexDark', 'codexLight'] as const) {
         await context.setTheme(theme); await context.narrowTo199(panel); await root().scrollIntoViewIfNeeded();
@@ -171,7 +228,7 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
     await context.check('新版对象点击组件使用同一动作槽，修改可撤销且保存重开保留', async () => {
       const project = await context.read(), owner = project.ui.components.find(component => component.objectRoot && component.name === '对象按钮')!;
       const receiver = project.ui.components.find(component => component.objectId === owner.id && component.kind === 'button')!;
-      const target = await inspect('ui:main', owner.id, receiver.id), slot = target.locator('.ui-action-slot[data-depth="0"]');
+      const target = await inspect('ui:main', receiver.id), slot = target.locator('.ui-action-slot[data-depth="0"]');
       await expect(slot).toHaveAttribute('data-action-kind', 'noop'); await expectWorkbenchSaved(page);
       await choose(slot, '开始新游戏');
       await slot.getByLabel('重置本局参数', { exact: true }).uncheck();
@@ -179,7 +236,7 @@ await runDesktopAcceptance({ artifactFolder: 'ui-action-slots-2026-12-06', label
       await expect(slot.getByLabel('重置本局参数', { exact: true })).toBeChecked();
       await page.getByRole('button', { name: '重做', exact: true }).click();
       const saved = await context.save(); await reopen();
-      const restored = await inspect('ui:main', owner.id, receiver.id);
+      const restored = await inspect('ui:main', receiver.id);
       assert.deepEqual(await context.read(), saved);
       await expect(restored.getByLabel('重置本局参数', { exact: true })).not.toBeChecked();
       await restored.evaluate(element => element.scrollIntoView({ block: 'center' }));

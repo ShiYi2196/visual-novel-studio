@@ -6,7 +6,7 @@ import { assetCategorySchema, type Asset, type Project } from '../core/model';
 import { importedAssetPlacement, validateAssetImportDestination } from '../core/asset-library';
 import { assetKindForFile, ensureResourceDirectories, importAsset } from './project-store';
 
-const supported = /\.(png|jpe?g|webp|avif|gif|ogg|opus|wav|mp3|flac|webm|mp4|ogv|ttf|otf|rpy)$/i;
+const supported = /\.(png|jpe?g|webp|avif|gif|ogg|opus|wav|mp3|flac|webm|mp4|ogv|ttf|otf)$/i;
 const categoryRoots = /^(character|characters|portrait|portraits|立绘|配音|voice|voices|bgm|music|音乐|音效|sfx|场景|backgrounds?|ui素材|ui|字体|fonts?)$/i;
 
 export function parseAssetImportOptions(input: unknown): AssetImportOptions {

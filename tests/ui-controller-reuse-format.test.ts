@@ -18,6 +18,15 @@ function logicPrefab(): UiPrefab {
   return { version: 1, id: 'dialogue_logic', revision: 1, name: '对白逻辑', controllerOnly: true, rootId: root.id, components: [root], graphs: [], animations: [], bindings: [], exposed: [] };
 }
 
+function withOwners(controls: UiComponent[]): UiComponent[] {
+  return controls.flatMap((item): UiComponent[] => {
+    if (item.objectRoot) return [item];
+    if (item.kind === 'panel') return [{ ...item, objectRoot: true }];
+    const objectId = `owner_${item.id}`;
+    return [control(objectId, item.page, 'panel', { objectRoot: true }), { ...item, objectId, x: 0, y: 0, width: 1, height: 1 }];
+  });
+}
+
 function checkRoundTrip(project: Project) {
   const oldHeader = { ...project, schemaVersion: 14 as const }, before = JSON.stringify(oldHeader);
   assert.equal(pageAndBindingFormat(oldHeader), 15);
@@ -44,7 +53,7 @@ test('only new slot declarations, page ports, dialogue advance and system row da
     control('saved', 'save', 'panel', { repeat: { source: 'saveSlots' } }), control('gallery', 'gallery', 'panel', { repeat: { source: 'galleryEntries', pageSize: 4 } }),
   ] satisfies UiComponent[]) {
     const candidate = structuredClone(project);
-    candidate.ui.components = [...controls, component];
+    candidate.ui.components = withOwners([...controls, component]);
     checkRoundTrip(candidate);
   }
   for (const source of systemRowData) {
@@ -61,7 +70,7 @@ test('controller-only definitions, inactive instances and the restore snapshot o
   project.ui.prefabs = undefined;
   project.ui.prefabInstances = [{ id: 'instance', rootId: 'inactive_root', pageId: 'ui:say', uiInstanceId: 'night', prefabId: prefab.id, bindings: {}, ids: { [prefab.rootId]: 'inactive_root' }, baseline: prefab }];
   checkRoundTrip(project);
-  const source = packageSource('studio.sample-page', '1.0.0', pageProject(sayControls()), [sayPage()]);
+  const source = packageSource('studio.sample-page', '1.0.0', { ...pageProject(withOwners(sayControls())), schemaVersion: 13 }, [sayPage()]);
   const adopted = adopt(expectCandidate(install(createProject(), source)), source.manifest.id, 'say_page');
   const snapshot = adopted.extensions!.adoptions[0].previous;
   snapshot.effective = { settings: { layout: 'custom' }, components: [], prefabInstances: project.ui.prefabInstances };

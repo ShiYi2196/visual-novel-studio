@@ -13,13 +13,14 @@ import { captureUiSelection, pasteUiSelection, type UiSelectionClipboard } from 
 import type { Commit } from './editor';
 import type { useUiViewport } from './useUiViewport';
 
-export function useUiEditorCommands({ project, components, designComponents = components, page, customPageId, selectedId, selectedIds, select, selectMany, nudge, commit, canEdit, viewport, enabled, visible, partOwners, partEditing }: {
+export function useUiEditorCommands({ project, components, designComponents = components, page, customPageId, selectedId, selectedIds, select, selectMany, nudge, commit, canEdit, viewport, enabled, visible, partOwners, partEditing, makePrefab }: {
   project: Project; components: UiComponent[]; page: UiComponent['page']; customPageId?: string; selectedId?: string;
   designComponents?: UiComponent[];
   selectedIds: string[]; selectMany: (ids: readonly string[]) => void; nudge: (delta: { x: number; y: number }) => void; visible: (component: UiComponent) => boolean;
   select: (id?: string) => void; commit: Commit; canEdit: (id: string) => boolean; enabled: boolean;
   viewport: ReturnType<typeof useUiViewport>;
   partOwners: ReadonlyMap<string, string>;
+  makePrefab?: (rootId: string) => void;
   partEditing?: { componentId: string; onExit: () => void; label?: string; exitLabel?: string };
 }) {
   const [clipboard, setClipboard] = useState<UiSelectionClipboard>();
@@ -181,6 +182,7 @@ export function useUiEditorCommands({ project, components, designComponents = co
     {multiple && <div className="ui-context-selection">已选 {selectedIds.length} 项 · 操作包含子对象</div>}
     {c && <>{action('复制对象及子对象', () => copy(c.id), 'Ctrl+C')}{action('剪切对象及子对象', () => copy(c.id, true), 'Ctrl+X', lockedSelection(c.id))}{action('创建副本', () => duplicate(c.id), 'Ctrl+D', local.length + copiedCount(c.id) > uiComponentLimit)}</>}
     {action('粘贴对象', paste, 'Ctrl+V', !clipboard || !clipboard.cut && local.length + clipboard.components.length > uiComponentLimit)}
+    {c && !multiple && makePrefab && action('制成预制体…', () => makePrefab(c.objectId ?? c.id))}
     {c && !multiple && <><hr/>{action('置顶', () => depth(c.id, true), undefined, !canEdit(c.id))}{action('置底', () => depth(c.id, false), undefined, !canEdit(c.id))}
       {action(c.editor?.locked ? '解锁对象' : '锁定对象', () => edit(c.id, '切换对象锁定', c => { c.editor = { ...c.editor, locked: !c.editor?.locked }; }), undefined, !canEdit(c.id))}
       {action(c.editor?.hidden ? '在画布显示' : '在画布隐藏', () => edit(c.id, '切换画布可见性', c => { c.editor = { ...c.editor, hidden: !c.editor?.hidden }; }), undefined, !canEdit(c.id))}

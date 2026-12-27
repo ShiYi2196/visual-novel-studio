@@ -4,8 +4,8 @@ import { blueprintNodeCapabilitySummary, callableBlueprintCapabilities, type Cap
 export { blueprintCapabilityNames, blueprintEnvironments, blueprintNodeCapabilities, type BlueprintCapability, type BlueprintEnvironment } from './blueprint-capability-types';
 
 /** A callable summary starts at the call entry, never at unrelated UI events. */
-export function blueprintCapabilitySummary(project: Project, graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>) {
-  return callableBlueprintCapabilities(project, graph, inputs);
+export function blueprintCapabilitySummary(project: Project, graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>, inputBindings?: Record<string, string>) {
+  return callableBlueprintCapabilities(project, graph, inputs, inputBindings);
 }
 export function blueprintRequiredCapabilities(project: Project, graph: BlueprintGraph) {
   return blueprintCapabilitySummary(project, graph).required;

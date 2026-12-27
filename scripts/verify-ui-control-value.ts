@@ -3,7 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openUiPreviewForTest } from './lib/ui-preview-window';
 
@@ -52,9 +52,9 @@ try {
  await expect(preview.getByLabel('显示说明',{exact:true})).not.toBeChecked();await expect(preview.getByLabel('玩家姓名',{exact:true})).toHaveValue('新名字');await expect(preview.getByLabel('小雨音量',{exact:true})).toHaveValue('0.4');await expect(preview.getByLabel('另一角色音量',{exact:true})).toHaveValue('1');await expect(preview.locator('[data-preview-component="progress"] .ui-progress-preview span')).toHaveAttribute('style',/width: 25%/);
  assert.equal(await fs.readFile(projectFile,'utf8'),original);await page.screenshot({path:path.join(shots,'preview.png')});
  page=editor;await button('保存界面').click();await expect(page.locator('.workspace-toolbar').getByText('已保存',{exact:true})).toBeVisible();
- const saved=projectSchema.parse(JSON.parse(await fs.readFile(projectFile,'utf8')));assert.deepEqual(saved.variables,project.variables);assert.deepEqual(saved.ui.components,project.ui.components);assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);assert.equal(saved.blueprints[0].links.length,6);
+ const saved=projectSchema.parse(JSON.parse(await fs.readFile(projectFile,'utf8')));assert.deepEqual(saved.variables,project.variables);assert.deepEqual(saved.ui.components,project.ui.components);assert.deepEqual(validateProject(saved).filter(issue=>issue.severity==='error'),[]);assert.equal(saved.blueprints[0].links.length,6);
  await page.reload();await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});await page.locator('[data-workspace-tab="ui"]').click();await mode();await expect(page.locator('.react-flow__edge')).toHaveCount(6);await control('hero').click();await expect(page.getByLabel('控件值绑定')).toContainText('小雨 · 角色音量（玩家设置）');
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>!w.webContents.getURL().endsWith('#ui-preview'))!.setSize(1024,768));await page.getByLabel('控件值绑定').scrollIntoViewIfNeeded();await expect(button('读取绑定源')).toBeInViewport();await expect(button('设置绑定源')).toBeInViewport();assert.ok(await page.locator('.ui-event-library').evaluate(el=>el.scrollWidth<=el.clientWidth+1));await page.screenshot({path:path.join(shots,'narrow.png')});
- assert.deepEqual(errors,[]);await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',renderer:'dist',checks:['控件面板直接创建带绑定身份的读写节点','数值、开关、文字设置及按钮执行线','拖入控件选择读取或设置，角色身份保留','真实数据连线、撤销重做及进度更新','同源控件同步，其他角色音量不变','预演不写工程，显式保存重开与编译校验','1024宽度绑定信息展示']},null,2));
+ assert.deepEqual(errors,[]);await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',renderer:'dist',checks:['控件面板直接创建带绑定身份的读写节点','数值、开关、文字设置及按钮执行线','拖入控件选择读取或设置，角色身份保留','真实数据连线、撤销重做及进度更新','同源控件同步，其他角色音量不变','预演不写工程，显式保存重开与工程校验','1024宽度绑定信息展示']},null,2));
 } catch(error) {await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>undefined);await fs.writeFile(path.join(output,'failure.txt'),String(error)+'\n'+errors.join('\n'));throw error;}
 finally {await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();console.log(output);}

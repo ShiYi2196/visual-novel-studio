@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import { createUiControlPropertyFixture } from '../scripts/lib/ui-control-property-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { uiPropertyApplies, uiPropertyDefaults, uiPropertyDefault } from '../src/core/ui-properties';
@@ -9,8 +7,6 @@ import { uiControlDefinition, uiControlRatio, uiControlFromRatio } from '../src/
 import { projectSchema, type UiComponent } from '../src/core/model';
 import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { projectForExport } from '../src/core/export-assets';
-import { compileProject } from '../src/runtime/compiler';
 
 const click = (componentId: string): UiPreviewEvent => ({ kind: 'click', componentId });
 function sample(f: ReturnType<typeof createUiControlPropertyFixture>, events: UiPreviewEvent[]) {
@@ -112,43 +108,4 @@ test('text-speed normalization retains the native instant-at-right convention', 
   assert.equal(uiControlRatio(info, 1), 0); assert.equal(uiControlFromRatio(info, 0), 1);
   assert.equal(uiPropertyDefault(f.project, control, 'minimum'), 0);
   assert.equal(uiPropertyDefault(f.project, { ...control, preference: 'autoForwardTime' }, 'step'), .3);
-});
-
-test('new control properties are exported, typed and generated through the real runtime', () => {
-  const f = createUiControlPropertyFixture(), compiled = compileProject(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue=>issue.severity==='error'), []);
-  assert.ok(projectForExport(f.project).assets.some(asset=>asset.id==='control_track'));
-  assert.equal(f.editorSet.pins.find(pin=>pin.id==='value')?.dataType,'number'); assert.equal(f.editorGet.pins.find(pin=>pin.id==='value')?.dataType,'boolean');
-  const source = Object.values(compiled.files).join('\n');
-  assert.match(source,/vn_ui_control_assign/); assert.match(source,/vn_ui_slider_options/); assert.match(source,/vn_ui_set\("slider", "normalizedValue", 0.8, "source"\)/);
-  const inputClass = source.match(/^    class VnParameterInput\b[^\n]*\n(?:^ {8}[^\n]*\n|^\n)*/m)?.[0];
-  assert.ok(inputClass);
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { encoding: 'utf8', windowsHide: true, timeout: 15_000, input: `
-class InputValue: pass
-class VnParameterPageEquality: pass
-${inputClass.replace(/^    /gm, '')}
-overlay = ("component", ("page", "control_page", 17), ())
-dialog = ("component", ("native", "control_page", 18), ())
-limits = {overlay: 2, dialog: 4}
-writes = []
-vn_ui_control_key_owner = lambda key: key[1] if key else None
-def vn_ui_control_get(identity, owner=None): return "原值"
-def vn_ui_control_key_get(key):
-    def get(identity, prop):
-        assert (identity, prop) == ("input", "maxLength")
-        return limits[key]
-    return get if key else None
-def vn_ui_get(identity, prop):
-    assert (identity, prop) == ("input", "maxLength")
-    return 6
-def vn_ui_control_set(identity, value, key): writes.append((identity, value, key))
-for key in (overlay, dialog, None):
-    value = VnParameterInput("input_name", "input", key)
-    value.set_text("原值")
-    value.set_text("甲🦊乙丙丁戊己")
-assert writes == [("input", "甲🦊", overlay), ("input", "甲🦊乙丙", dialog), ("input", "甲🦊乙丙丁戊", None)]
-` });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
 });

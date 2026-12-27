@@ -16,6 +16,8 @@ import { uiComponentTargetLabels } from '../core/ui-component-targets';
 import { componentNames, uiStageDisplayName } from '../core/ui-names';
 import { componentMessageRemovalProblem, inspectComponentFieldRemoval, removeComponentEvent, removeComponentField, removeComponentMessage, removeComponentState, renameComponentEventId, renameComponentMessage, updateComponentEventKind } from '../core/component-v2-authoring';
 import { Field } from './components';
+import { componentEventLabels } from './component-event-labels';
+import { NumberInput } from './NumberInput';
 import { blueprintMemberNameProblem } from './BlueprintMembers';
 import { ComponentFieldValueEditor, componentAssetKinds, componentFieldInitialValue, componentFieldNames } from './ComponentFieldValueEditor';
 import type { Commit } from './editor';
@@ -43,6 +45,8 @@ export function ComponentDefinitionEditor({ project, graph, commit }: { project:
   const functions = useMemo(() => definition ? projectGraphs(project).filter(item => item.id !== graph.id && item.kind === 'function' && !item.native && !item.script && !item.componentDefinition && !item.uiPageId && !item.uiInstanceId && !item.performanceKind && !item.visualComposition && !item.compositionContainer && !isTimelineResource(item))
     .map(target => ({ target, problem: componentBlueprintTransactionProblem(project, target.id)?.message })) : [], [project, graph.id, definition]);
   if (!definition) return null;
+  const eventContext = componentEventLabels(project, graph.id);
+  const eventLabels = eventContext?.names;
 
   const mutate = (label: string, edit: (draft: Project, current: ComponentGraph) => void) => {
     try {
@@ -158,7 +162,7 @@ export function ComponentDefinitionEditor({ project, graph, commit }: { project:
   });
 
   return <section className="component-v2-definition" aria-label="第二版组件定义">
-    <header><strong>组件契约</strong><span>{fieldEntries.length} 个字段 · {events.length} 个事件</span></header>
+    <header><strong>{eventContext ? '组件设置' : '组件契约'}</strong><span>{fieldEntries.length} 个字段 · {events.length} 个事件</span></header>
     <section className="component-v2-section" aria-label="组件实例字段">
       <header><strong>实例字段</strong>{!scriptImplementation && <button type="button" className="text-button" onClick={addField}><Plus size={14} />添加字段</button>}</header>
       {scriptImplementation && <p className="field-hint">脚本字段的标识和底层类型来自公开函数参数。请在脚本源码中新增、删除或改型，再检查并应用字段变化；这里仅编辑不改底层类型的面板语义。</p>}
@@ -169,7 +173,7 @@ export function ComponentDefinitionEditor({ project, graph, commit }: { project:
             : valueFieldType === 'component' ? componentChoices.filter(item => project.ui.components.some(component => component.id === item.id && !component.objectRoot)) : [];
         const removal = removeFieldId === pin.id ? fieldRemoval?.plan : undefined;
         const isInstanceReference = ['object', 'component', 'variable'].includes(valueFieldType ?? '');
-        return <details className="component-v2-field" key={pin.id} data-component-definition-field={pin.id} open>
+        return <details className="component-v2-field" key={pin.id} data-component-definition-field={pin.id} open={!eventContext}>
           <summary>{pin.name} · {componentFieldNames[field.type]}</summary>
           {!scriptImplementation && <Field label="显示名称"><CommitName label="字段显示名称" value={pin.name} onCommit={value => mutate('修改组件字段名称', (_draft, current) => { const target = current.exposedInputs.find(item => item.id === pin.id); if (!target) throw new Error('组件字段已移除。'); const problem = blueprintMemberNameProblem(value, current.exposedInputs, pin.id); if (problem) throw new Error(problem); target.name = value; })} /></Field>}
           <Field label="字段类型"><select aria-label={`${pin.name}字段类型`} value={field.type} onChange={event => editField(pin.id, '修改组件字段类型', (_draft, current, target) => {
@@ -240,12 +244,13 @@ export function ComponentDefinitionEditor({ project, graph, commit }: { project:
       })}
     </section>
     <section className="component-v2-section" aria-label="组件多事件"><header><strong>事件</strong><button type="button" className="text-button" onClick={addEvent}><Plus size={14} />添加事件</button></header>
-      {events.map(event => <fieldset key={event.id} className="component-v2-event"><legend>{event.id}</legend>
+      {eventContext && events.some(event => event.event === 'show' || event.event === 'hide') && <small>{eventContext.hint}</small>}
+      {events.map(event => <fieldset key={event.id} className="component-v2-event"><legend>{eventLabels?.[event.event] ?? event.id}</legend>
+        {event.event === 'timer' && <Field label="间隔秒数"><NumberInput min="0.01" max="86400" step="0.01" value={event.intervalSeconds ?? 1} onChange={inputEvent => { const value = inputEvent.target.valueAsNumber; updateEvent(event.id, current => { current.intervalSeconds = value; }); }} /></Field>}
         <Field label="事件标识"><CommitName label={`${event.id}事件标识`} value={event.id} onCommit={value => mutate('重命名组件事件', (draft, current) => { renameComponentEventId(draft, current.id, event.id, value); })} /></Field>
-        <Field label="触发时机" hint={!subscribedMessages.length ? '要添加消息事件，先声明消息并勾选“允许订阅”。' : undefined}><select value={event.event} onChange={inputEvent => mutate('修改组件事件触发时机', (draft, current) => updateComponentEventKind(draft, current.id, event.id, inputEvent.target.value as ComponentEvent['event']))}>{componentEventTypes.map(type => <option key={type} value={type} disabled={type === 'message' && !subscribedMessages.length}>{componentBlueprintEventNames[type]}</option>)}</select></Field>
+        <Field label="触发时机" hint={!subscribedMessages.length ? '要添加消息事件，先声明消息并勾选“允许订阅”。' : undefined}><select value={event.event} onChange={inputEvent => mutate('修改组件事件触发时机', (draft, current) => updateComponentEventKind(draft, current.id, event.id, inputEvent.target.value as ComponentEvent['event']))}>{componentEventTypes.map(type => <option key={type} value={type} disabled={!!eventLabels && !eventLabels[type] || type === 'message' && !subscribedMessages.length}>{eventLabels?.[type] ?? componentBlueprintEventNames[type]}</option>)}</select></Field>
         {graph.script ? <Field label="执行函数"><select value={event.scriptFunction ?? ''} onChange={inputEvent => updateEvent(event.id, current => { current.scriptFunction = inputEvent.target.value || undefined; })}><option value="">选择脚本函数</option>{scriptFunctions.map(name => <option key={name} value={name}>{name}</option>)}</select></Field>
           : <Field label="蓝图入口"><select value={event.entryNodeId ?? ''} onChange={inputEvent => updateEvent(event.id, current => { current.entryNodeId = inputEvent.target.value || undefined; })}><option value="">选择事件开始节点</option>{graph.nodes.filter(node => node.type === 'event').map(node => <option key={node.id} value={node.id}>{node.name} · {node.id}</option>)}</select></Field>}
-        {event.event === 'timer' && <Field label="间隔秒数"><input type="number" min="0.01" max="86400" step="0.01" value={event.intervalSeconds ?? 1} onChange={inputEvent => { const value = inputEvent.target.valueAsNumber; if (Number.isFinite(value) && value >= .01 && value <= 86400) updateEvent(event.id, current => { current.intervalSeconds = value; }); }} /></Field>}
         {event.event === 'message' && <Field label="订阅消息"><select value={event.message ?? ''} onChange={inputEvent => updateEvent(event.id, current => { current.message = inputEvent.target.value; })}><option value="" disabled>选择消息</option>{event.message && !subscribedMessages.some(message => message.name === event.message) && <option value={event.message} disabled>{event.message}（未授权订阅）</option>}{subscribedMessages.map(message => <option key={message.name} value={message.name}>{message.name}</option>)}</select></Field>}
         <button type="button" className="text-button" disabled={events.length <= 1} title={events.length <= 1 ? '至少保留一个组件事件。' : undefined} onClick={() => mutate('删除组件事件', (draft, current) => removeComponentEvent(draft, current.id, event.id))}><Trash2 size={13} />删除事件</button>
       </fieldset>)}

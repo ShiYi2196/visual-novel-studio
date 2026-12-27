@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlueprintTaskOwnershipFixture } from '../scripts/lib/blueprint-task-ownership-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { blueprintTaskActiveLimit, blueprintTaskResultLimit } from '../src/core/blueprint-tasks';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { compileProject } from '../src/runtime/compiler';
 
 const click = (name: string): UiPreviewEvent => ({ kind: 'click', componentId: 'ownership_action_' + name.toLowerCase() });
 const advance = (seconds: number): UiPreviewEvent => ({ kind: 'advance', seconds });
@@ -97,6 +97,5 @@ test('failed tasks discard partial typed outputs just as the native task executo
 
 test('the complete ownership fixture is valid and both compiled cancellation paths share reason codes', () => {
   const f = createBlueprintTaskOwnershipFixture(); assert.deepEqual(validateBlueprints(f.project).filter(issue => issue.severity === 'error'), []);
-  const compiled = compileProject(f.project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const code = Object.values(compiled.files).join('\n'); assert.ok(code.includes('"failed", "dependencyCycle"')); assert.ok(code.includes('def vn_bp_require_frame'));
+ assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
 });

@@ -1,3 +1,4 @@
+import { uiRepeatSpec } from '../src/core/ui-repeat-spec';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createInteractiveListsFixture } from '../scripts/lib/interactive-lists-fixture';
@@ -10,7 +11,6 @@ import { uiHasSystemRepeat, uiRepeatProblem } from '../src/core/ui-repeat';
 import { addUiRepeatContent } from '../src/core/ui-repeat-authoring';
 import { indexUiRepeatPreviewRecord, uiChoicePreviewRecords, uiRepeatPreviewRows, uiRepeatRecordCanActivate } from '../src/core/ui-repeat-preview';
 import { validateProject } from '../src/core/validate';
-import { uiRepeatSpec } from '../src/runtime/ui-repeat-runtime';
 
 function list(page: 'gallery' | 'history' | 'save', source: GameListKey) {
   const project = createProject(), area: UiComponent = { id: 'area', kind: 'panel', page, text: '', x: .1, y: .1, width: .8, height: .8 };
@@ -28,7 +28,7 @@ test('choice captions belong to text, actions to click; equal captions keep sepa
   const label = members.find(component => component.kind === 'text')!, surface = members.find(component => component.kind === 'image')!;
   assert.ok(owner.objectRoot && owner.parentId === row.id);
   assert.deepEqual(members.map(member => member.kind).sort(), ['button', 'image', 'text']);
-  assert.ok(members.every(member => !member.parentId && !member.template && !member.templatePart));
+  assert.ok(members.every(member => !member.parentId && member.objectId === owner.id && !member.objectRoot));
   assert.deepEqual([click.text, click.skin?.hideText, click.recordAction, click.action, click.propertyControls?.text, label.recordAction], ['', true, 'activate', undefined, undefined, undefined]);
   assert.deepEqual([label.propertyControls?.text?.stack?.base, click.propertyControls?.enabled?.stack?.base], [{ kind: 'row', field: 'choiceText' }, { kind: 'row', field: 'choiceEnabled' }]);
   assert.equal(surface.imageMode, 'color');
@@ -62,12 +62,11 @@ test('choice captions belong to text, actions to click; equal captions keep sepa
 test('system-row images never pick the first project image; removing the click restores the native list', () => {
   const { project, row } = list('gallery', 'galleryEntries');
   project.assets.push({ id: 'secret', name: '尚未解锁', kind: 'image', path: 'secret.png' });
-  const parts = project.ui.components, [image, click, status] = addUiRepeatContent(project, row.id).map(id => parts.find(part => part.id === id)!);
+  const parts = project.ui.components, [image, click] = addUiRepeatContent(project, row.id).map(id => parts.find(part => part.id === id)!);
   assert.deepEqual([image.recordImage, image.imageMode, image.assetId, click.recordAction, project.schemaVersion], ['thumbnail', 'image', undefined, 'activate', managedUiListFormat]);
   assert.ok(parts.some(part => part.objectId === click.objectId && part.kind === 'text' && !!part.propertyControls?.text));
-  const lockedOwner = parts.find(part => part.id === status.objectId)!;
-  assert.deepEqual(lockedOwner.propertyControls?.visible?.stack?.base, { kind: 'row', field: 'galleryLocked' });
-  assert.equal(status.propertyControls?.visible, undefined);
+  assert.equal(parts.some(part => part.propertyControls?.visible?.stack?.base.kind === 'row'
+    && part.propertyControls.visible.stack.base.field === 'galleryLocked'), false);
   assert.equal(uiHasSystemRepeat(parts, 'galleryEntries'), true);
   removeUiObjectComponent(project, 'ui:gallery', click.id);
   assert.equal(uiHasSystemRepeat(parts, 'galleryEntries'), false);

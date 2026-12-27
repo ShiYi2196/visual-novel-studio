@@ -50,7 +50,6 @@ export function refineAihongFidelity({ project, ui, asset, skin, namedAsset }: {
     if (id === 'plotmap') button.shortcut = 'K_a';
   }
   const originalTip = ui.node('Canvas-AdvUI/MainGame/Buttons/ExplainImage'), tipRect = ui.rectangle(originalTip);
-  // The dialogue components are already reused by Ren'Py's choice interaction.
   const tip: UiComponent = { id: 'ai_dialogue_tooltip', page: 'say', kind: 'text', binding: 'tooltip', text: '', layer: 50,
     x: tipRect.x / ui.width, y: tipRect.y / ui.height, width: tipRect.width / ui.width, height: tipRect.height / ui.height,
     skin: { idle: asset(ui.localizedSprite(originalTip)), fit: 'stretch' }, style: { fontAssetId: boldFont, fontSize: 28, textColor: '#ffffff', align: 'center' } };

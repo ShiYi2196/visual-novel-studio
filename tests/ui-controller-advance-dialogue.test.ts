@@ -7,7 +7,6 @@ import { prepareUiComponentsForPaste } from '../src/core/ui-component-page';
 import { resolveUiControllerPage, uiControllerChoices } from '../src/core/ui-controller-routes';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { uiPageNames } from '../src/core/ui-names';
-import { createScreens } from '../src/runtime/screens';
 
 function part(id: string, kind: UiComponent['kind'], page: UiComponent['page'] = 'say'): UiComponent {
   return { id, kind, page, text: '', x: .1, y: .15, width: .4, height: .2 };
@@ -49,7 +48,6 @@ test('cross-page paste retains direct buttons, wired and unconnected slots witho
 });
 
 test('controller buttons project a native operation without rewriting authored text, adding controls or enabling auto-forward', () => {
-  assert.match(createScreens(createProject()), /class VnAdvanceDialogue/);
   const { project, words, owner, button } = fixture(), before = structuredClone(project);
   const page = resolveUiControllerPage(project, project.ui.components);
   assert.deepEqual(page.problems, []);
@@ -57,18 +55,11 @@ test('controller buttons project a native operation without rewriting authored t
   assert.equal(page.components.find(component => component.id === words.id)?.binding, 'dialogue');
   assert.equal(page.components.length, 3);
   assert.equal(pageAndBindingFormat(project), 15);
-  const source = createScreens(project);
-  assert.ok(source.includes('VnUiContextAction("ui:say", "advanceDialogue", _vn_context)'));
-  const implementation = source.slice(source.indexOf('    def vn_current_dialogue_entry()'), source.indexOf('    def vn_keep_dialogue()'));
-  assert.match(implementation, /renpy\.get_displayable\("say", "what"\)[\s\S]*text\.event\(event,[\s\S]*entry\.displayable\.event\(event,/);
-  assert.doesNotMatch(implementation, /Jump\(|Return\(|queue_event|end_interaction|afm_enable\s*=/);
   assert.deepEqual(project, before);
   project.ui.components = [{ ...button, action: 'advanceDialogue' }];
   assert.equal(pageAndBindingFormat(project), 15);
-  assert.match(createScreens(project), /class VnAdvanceDialogue/);
   project.ui.components = [{ ...owner, controller: { version: 1, routes: [], openSlots: [{ kind: 'action', action: 'advanceDialogue' }] } }];
   assert.equal(pageAndBindingFormat(project), 15);
-  assert.doesNotMatch(createScreens(project), /VnUiContextAction\("ui:say", "advanceDialogue", _vn_context\)/);
 });
 
 test('page preview acknowledges the sample without advancing story, enabling auto, navigating or accepting a title-host click', () => {

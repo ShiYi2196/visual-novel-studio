@@ -1,10 +1,13 @@
 import { blueprintCatalog, blueprintNodeDefaults } from './blueprint';
 import { prepareBlueprintInsertion, type BlueprintWireOrigin } from './blueprint-insertion';
 import { isUiObjectBlueprintNode } from './blueprint-ui-object-nodes';
+import { uiPlaybackActions } from './blueprint-ui-playback';
 import type { BlueprintGraph, BlueprintNode, BlueprintValue, Project, UiComponent } from './model';
 import { resolveUiBlueprintMember, uiBlueprintObjectPage, uiBlueprintObjectTarget } from './ui-blueprint-object-reference';
+import { uiOffersDisplayState } from './ui-author-state';
 import { uiControlDefinition } from './ui-control-properties';
 import { componentName, uiInstalledComponentType } from './ui-names';
+import { uiPlaybackRowProblem } from './ui-player-capabilities';
 import { uiProperties, uiPropertyApplies, type UiProperty } from './ui-properties';
 import { uiRepeatRow } from './ui-repeat';
 
@@ -13,14 +16,15 @@ export interface UiBlueprintMemberOperation { memberId: string; memberKind: UiCo
 interface MemberWireChoice extends ObjectWireChoice { via: UiBlueprintMemberOperation }
 interface MemberWireGroup { id: string; category: string; items(): MemberWireChoice[] }
 
-function objectOperations(project: Project, target: UiComponent): ObjectWireChoice[] {
+function objectOperations(project: Project, target: UiComponent, peers: UiComponent[]): ObjectWireChoice[] {
   const choices: ObjectWireChoice[] = [], targetName = componentName(target);
   const operation = (type: BlueprintNode['type'], properties: Record<string, BlueprintValue> = {}) => choices.push({ id: type, category: '可用操作', name: blueprintCatalog[type].name, hint: targetName, type, properties });
   const control = uiControlDefinition(project, target);
-  if (target.objectRoot) operation('playUiAnimationPreset');
-  if (target.audioSource) { operation('playAudio'); operation('pauseAudio'); operation('stopAudio'); }
-  if (target.kind === 'video') { operation('playUiVideo'); operation('pauseUiVideo'); operation('stopUiVideo'); }
-  if (target.kind === 'spine') { operation('playSpine', { animation: project.assets.find(asset => asset.id === target.assetId)?.spine?.animations[0]?.name ?? '' }); operation('pauseSpine'); operation('setSpineSpeed'); }
+  if (target.objectRoot && uiOffersDisplayState(project, peers)(target)) operation('playUiAnimationPreset');
+  const playback = uiPlaybackActions(project, target);
+  if (playback.length && !uiPlaybackRowProblem(project, peers, target)) {
+    for (const action of playback) choices.push({ ...action, category: '可用操作', hint: targetName });
+  }
   if (control?.textInput) operation('focusUiComponent');
   if (control?.range) { operation('setUiControlRange', { minimum: control.range.min, maximum: control.range.max, step: control.range.step }); operation('resetUiControlRange'); }
   if (control?.choice) { operation('getUiControlOption', { valueType: control.type }); operation('editUiControlOptions', { valueType: control.type, value: control.initial }); }
@@ -56,10 +60,10 @@ export function uiBlueprintObjectWireMenu(project: Project, graph: BlueprintGrap
       categories.add(category);
       choices.push({ id: 'member:' + member.id, category: '实挂组件', name: `获取组件 · ${name}`, hint: `${componentName(target)} · ${kind}`, type: 'getUiObjectComponent', properties: { pageId: graph.uiPageId, memberId: member.id, memberKind: member.kind } });
       let items: MemberWireChoice[] | undefined;
-      groups.push({ id: member.id, category, items: () => items ??= objectOperations(project, member).map(operation => ({ ...operation, id: `via:${member.id}:${operation.id}`, category, hint: `${name} · ${operation.category}`, via: { memberId: member.id, memberKind: member.kind, operationId: operation.id } })) });
+      groups.push({ id: member.id, category, items: () => items ??= objectOperations(project, member, peers).map(operation => ({ ...operation, id: `via:${member.id}:${operation.id}`, category, hint: `${name} · ${operation.category}`, via: { memberId: member.id, memberKind: member.kind, operationId: operation.id } })) });
     }
   }
-  choices.push(...objectOperations(project, target));
+  choices.push(...objectOperations(project, target, peers));
   return { choices, groups };
 }
 
@@ -69,7 +73,7 @@ export function prepareUiBlueprintMemberOperation(project: Project, graph: Bluep
   const root = origin.direction === 'output' && origin.pinId === 'object' && source?.type === 'getUiObject' ? uiBlueprintObjectTarget(project, graph, source, peers) : undefined;
   const member = root && resolveUiBlueprintMember(peers, root.id, choice.memberId, choice.memberKind);
   if (!member || !graph.uiPageId) throw new Error('对象或实挂组件已改变，请重新选择。');
-  const operation = objectOperations(project, member).find(item => item.id === choice.operationId);
+  const operation = objectOperations(project, member, peers).find(item => item.id === choice.operationId);
   if (!operation) throw new Error('当前组件不支持这项操作，请重新选择。');
   const get = blueprintNodeDefaults('getUiObjectComponent'), action = blueprintNodeDefaults(operation.type);
   Object.assign(get.properties, { pageId: graph.uiPageId, memberId: member.id, memberKind: member.kind });

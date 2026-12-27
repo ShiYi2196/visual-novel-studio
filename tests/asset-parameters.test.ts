@@ -8,7 +8,6 @@ import { validateBlueprints } from '../src/core/blueprint-validation';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { parseTextCondition, textCondition } from '../src/core/text-conditions';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { uiBoundAssetId } from '../src/core/ui-asset-binding';
 import { uiControlDefinition } from '../src/core/ui-control-properties';
@@ -98,9 +97,7 @@ test('blueprints read an audio parameter into music playback, and kind mismatche
   assert.equal(connectBlueprintPins(graph, graph.nodes[0].id, 'exec', play.id, 'exec_in'), undefined);
   assert.equal(connectBlueprintPins(graph, read.id, 'value', play.id, 'assetId'), undefined);
   assert.deepEqual(validateBlueprints(project).filter(item => item.severity === 'error').map(item => item.message), []);
-  const story = compileProject(project);
-  assert.deepEqual(story.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.ok(story.files['game/story.rpy'].includes(`default vn_var_${music.id} = "theme_song"`));
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
   read.properties.variableId = avatar.id; synchronizeBlueprintSignatures(project);
   assert.ok(validateBlueprints(project).some(item => item.message.includes('素材类型不匹配') && item.message.includes('头像')));
 });
@@ -118,11 +115,7 @@ test('an image component can follow an image parameter, falling back to its own 
   assert.equal(preview.components.find(row => row.component.id === 'portrait')?.component.assetId, 'avatar_a');
   const empty = previewUiLogic(project, [image], 'ui:main', { [avatar.id]: '' });
   assert.equal(empty.components.find(row => row.component.id === 'portrait')?.component.assetId, 'avatar_b');
-  const output = compileProject(project);
-  assert.deepEqual(output.diagnostics.filter(item => item.severity === 'error'), []);
-  const runtime = Object.values(output.files).join('\n');
-  assert.ok(runtime.includes(`"portrait": {"parameterId": "${avatar.id}", "kind": "image", "property": "image"}`));
-  assert.match(runtime, /binding = vn_ui_asset_bindings\.get\(component_id\)/);
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
   image.assetParameterId = project.variables.find(variable => variable.name === '当前音乐')!.id;
   assert.ok(errors(project).some(message => message.includes('请选择图片参数')));
 });
@@ -138,24 +131,7 @@ test('asset parameters have no player control, and repair stale saved assets at 
   project.ui.components.push(control);
   assert.ok(errors(project).some(message => message.includes('设置控件不能绑定图片参数')));
   project.ui.components.pop();
-  const output = compileProject(project);
-  assert.deepEqual(output.diagnostics.filter(item => item.severity === 'error'), []);
-  const runtime = output.files['game/00-vn-parameters.rpy'];
-  assert.doesNotMatch(runtime, /vn_parameter_groups|screen vn_parameter_settings\(/);
-  assert.ok(runtime.includes(`vn_parameter_reset_ids = ["${id}"]`));
-  assert.match(runtime, /isinstance\(value, str\) if kind in \("string", "asset"\)/);
-  assert.match(runtime, /config\.after_load_callbacks\.append\(vn_parameter_repair_assets\)/);
-});
-
-test('empty music parameters skip playback instead of raising', () => {
-  const { project, music } = fixture();
-  const graph = createBlueprintGraph('function', '播放'); project.blueprints.push(graph);
-  const read = blueprintNodeDefaults('getVariable', 1); read.properties.variableId = music.id; graph.nodes.push(read);
-  const play = blueprintNodeDefaults('playMusic', 2); graph.nodes.push(play);
-  synchronizeBlueprintSignatures(project);
-  connectBlueprintPins(graph, graph.nodes[0].id, 'exec', play.id, 'exec_in'); connectBlueprintPins(graph, read.id, 'value', play.id, 'assetId');
-  const output = Object.values(compileProject(project).files).join('\n');
-  assert.match(output, new RegExp(`if vn_var_${music.id}:\\n\\s+\\$ vn_audio_story_play\\("music", vn_bp_asset\\(vn_var_${music.id}, "audio"\\)`));
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
 });
 
 test('pasting an asset parameter into another project drops a missing asset', () => {

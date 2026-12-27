@@ -1,5 +1,5 @@
 import { projectGraphs } from './project-resources';
-import type { TextSourceLocation } from './text-script';
+import { textBranchPorts, type TextSourceLocation } from './text-script';
 import { textReferenceSpans, type TextReferenceSpan } from './text-references';
 import { textHeading, type TextHeadingKind } from './text-headings';
 import { choiceFieldText, projectChoiceHints, type ChoiceHints } from './text-choice';
@@ -325,9 +325,16 @@ export function refreshTextReferenceNames(project: Project, source: string): str
   const choiceHints = { ...projectChoiceHints(project), preserveOptionLabels: true };
   const names = new Map([...project.chapters, ...project.scenes, ...project.nodes, ...project.variables, ...project.assets, ...project.characters, ...project.effects, ...projectGraphs(project), ...projectGraphs(project).flatMap(graph => graph.exposedInputs), ...(project.ui.instances ?? []), ...(project.ui.flowStyles ?? []), ...project.characters.flatMap(character => [...character.expressions, ...(character.features ?? [])])].map(item => [item.id, item.name]));
   const presetNames = new Map(project.gamePresets?.map(preset => [preset.id, preset.name]));
-  if (/[@／/]\s*连线过渡\s*[:：]/.test(source)) for (const node of project.nodes) {
-    if (node.kind === 'choice') for (const option of node.choices) names.set(option.id, option.text);
-    if (node.kind === 'interaction') for (const hotspot of node.hotspots) names.set(hotspot.id, hotspot.name);
+  const triggerNames = new Map<string, string>();
+  const targetNames = new Map<string, string>();
+  if (source.includes('探索出口')) {
+    for (const scene of project.scenes) for (const object of scene.objects ?? []) triggerNames.set(object.id, object.name);
+    for (const target of [...project.chapters, ...project.scenes, ...project.nodes]) targetNames.set(target.id, target.name);
+  }
+  const ports = new Map<string, Map<string, string>>();
+  if (source.includes('连线过渡')) for (const node of project.nodes) {
+    const branches = textBranchPorts(node);
+    if (branches.length) ports.set(node.id, new Map(branches.map(branch => [branch.id, branch.name])));
   }
   const lines = source.split('\n');
   const activeLines = scanTextComments(source).masked.split('\n');
@@ -348,9 +355,19 @@ export function refreshTextReferenceNames(project: Project, source: string): str
       const id = line.slice(span.from, span.to).match(/^【([^】]+)】$/)?.[1];
       const graph = id && /^\s*[@／/]\s*$/.test(line.slice(0, span.nameFrom)) ? projectGraphs(project).find(graph => graph.id === id) : undefined;
       const presetCommand = /^\s*[@／/]\s*(?:场景交互|玩法(?:预设|结果|成功|失败|取消))\s*[:：]/.test(line);
+      const explorationExit = /^\s*[@／/]\s*探索出口(?:\s*[:：]|\s+)/.test(line);
+      if (explorationExit && span.keepNameEdits) continue;
       const portKey = presetCommand && /^\s*[=＝]/.test(line.slice(span.to));
       let name: string | undefined;
-      if (span.actorResource) {
+      if (explorationExit && span.explorationTrigger && id) name = triggerNames.get(id);
+      else if (explorationExit && span.storyTarget && id) name = targetNames.get(id);
+      else if (span.transitionOwner !== undefined && id) {
+        let owner: string;
+        try { owner = argumentText(span.transitionOwner); } catch { continue; }
+        const ownerId = owner.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1] ?? owner;
+        const matches = ports.has(ownerId) ? [ownerId] : project.nodes.filter(node => node.name === owner).map(node => node.id);
+        if (matches.length === 1) name = ports.get(matches[0])?.get(id);
+      } else if (span.actorResource) {
         let value = span.actorResource.character;
         try { value = argumentText(value); } catch { continue; }
         const characterId = value.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1];
@@ -368,7 +385,7 @@ export function refreshTextReferenceNames(project: Project, source: string): str
         }
         // A renamed transition owner/port may introduce commas or newlines.
         // Quote its whole reference instead of changing the argument count.
-        if (quote !== '"' && quote !== "'" && (span.actorResource || span.storyTarget || presetCommand || /^\s*[@／/]\s*连线过渡\s*[:：]/.test(line)) && /[\r\n"'\\，,;；=＝：:\[\]{}]/.test(name)) {
+        if (quote !== '"' && quote !== "'" && (span.actorResource || span.storyTarget || presetCommand || explorationExit || /^\s*[@／/]\s*连线过渡\s*[:：]/.test(line)) && /[\r\n"'\\，,;；=＝：:\[\]{}]|\/\/|\/\*/.test(name)) {
           line = line.slice(0, span.nameFrom) + JSON.stringify(name + line.slice(span.from, span.to)) + line.slice(span.to);
           continue;
         }

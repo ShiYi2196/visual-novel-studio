@@ -5,7 +5,7 @@ import { playerPreferenceOptions, playerPreferences, type PlayerPreference } fro
 import { pageAndBindingFormat } from './project-format';
 import { buildUiConfirmationLayout } from './ui-confirmation-layout';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
-import { builtinUiPages, uiMainButtons, uiPauseWidgetButtons, uiQuickButtons, type BuiltinUiPage } from './ui-page-catalog';
+import { builtinUiPages, uiMainButtons, uiPageHiddenByDefault, uiPauseWidgetButtons, uiQuickButtons, type BuiltinUiPage } from './ui-page-catalog';
 import { gameRuntimeSlots } from './game-runtime';
 import { editableConfirmationInterface } from './ui-dialog-contract';
 
@@ -13,7 +13,7 @@ type Rect = readonly [x: number, y: number, width: number, height: number];
 type Colors = Pick<UiTheme, 'background' | 'accent'>;
 type NewId = (prefix: string) => string;
 type Action = NonNullable<UiComponent['action']>;
-type View = Extract<UiComponent['kind'], 'choiceList' | 'saveSlots' | 'historyList' | 'galleryGrid' | 'musicTrackList' | 'voiceCollection' | 'chapterList' | 'flowchart' | 'chapterTitle' | 'keyboard'>;
+type View = Extract<UiComponent['kind'], 'choiceList' | 'saveSlots' | 'historyList' | 'galleryGrid' | 'musicTrackList' | 'voiceCollection' | 'chapterList' | 'flowchart' | 'chapterTitle' | 'staffRoll' | 'keyboard'>;
 export type SystemPrefabId = BuiltinUiPage | 'quickMenu' | 'navigationButton';
 export type SystemPrefabPart = Exclude<SystemPrefabId, 'messageBox'> | 'confirmationMask' | 'confirmationWindow';
 export interface SystemPrefabDefinition { id: SystemPrefabId; name: string; description: string; page?: BuiltinUiPage }
@@ -39,7 +39,7 @@ const allSystemUiPrefabs: readonly SystemPrefabDefinition[] = [
   { id: 'navigationButton', name: '普通导航按钮', description: '可修改文字、图像和点击操作。默认打开设置。' },
   ...(Object.keys(builtinUiPages) as BuiltinUiPage[]).map(page => ({ id: page, name: `${builtinUiPages[page].name}布局`, description: summaries[page], page })),
 ];
-export const systemUiPrefabs = allSystemUiPrefabs.filter(item => !item.page || !builtinUiPages[item.page].authoringRetired);
+export const systemUiPrefabs = allSystemUiPrefabs.filter(item => !item.page || !uiPageHiddenByDefault(item.page));
 
 const full: Rect = [0, 0, 1, 1];
 const rect = ([x, y, width, height]: Rect) => ({ x, y, width, height });
@@ -111,7 +111,7 @@ function writer(project: Project, page: UiComponent['page'], colors: Colors, mak
   return { components, object, attach, image, text, button, view, quick, heading, pref };
 }
 
-export function buildSystemUiPrefab(project: Project, id: SystemPrefabId | SystemPrefabPart, pageId: string, makeId: NewId, colors: Colors = project.ui): UiComponent[] {
+export function buildSystemUiPrefab(project: Project, id: SystemPrefabId | SystemPrefabPart, pageId: string, makeId: NewId, colors: Colors = project.ui, purpose: 'prefab' | 'optionalPage' = 'prefab'): UiComponent[] {
   if (id === 'messageBox' || id === 'confirmationMask' || id === 'confirmationWindow') {
     const { components, maskRootId } = buildUiConfirmationLayout({ pageId, colors, imageMode: 'color', makeId: () => makeId('ui') });
     return id === 'messageBox' ? components : components.filter(component => (component.id === maskRootId || component.objectId === maskRootId) === (id === 'confirmationMask'));
@@ -171,14 +171,23 @@ export function buildSystemUiPrefab(project: Project, id: SystemPrefabId | Syste
     case 'history': heading(canvas, '对话历史'); view('historyList', '历史记录', [.06, .17, .88, .75], { list: { historyLayout: 'columns', historyNameWidth: 155, showVoiceControls: true } }, canvas); break;
     case 'gallery': case 'musicRoom': case 'voiceSettings': {
       const kind = id === 'gallery' ? 'gallery' : id === 'musicRoom' ? 'music' : 'voice';
-      heading(canvas, builtinUiPages[id].name, kind === 'voice' ? 'preferences' : 'return');
+      heading(canvas, builtinUiPages[id].name, kind === 'voice' && purpose === 'prefab' ? 'preferences' : 'return');
       const area = object(kind === 'voice' ? '音量目录' : kind === 'music' ? '曲目列表' : '画廊目录', [.06, .17, .88, .76], canvas);
       components.push(...buildManagedUiList(project, area, kind, defaultManagedItems(project, kind), { makeId })); break;
     }
     case 'voiceCollection': heading(canvas, '语音收藏'); view('voiceCollection', '收藏列表', [.06, .17, .88, .75], { list: { favoritesOnly: true } }, canvas); break;
     case 'flowchart': heading(canvas, '剧情流程图'); view('flowchart', '剧情流程图', [.06, .17, .88, .75], { list: { layout: 'grid', showProgress: true, confirmJump: true } }, canvas); break;
-    case 'chapterSelect': heading(canvas, '章节选择'); view('chapterList', '章节列表', [.06, .17, .88, .75], {}, canvas); break;
-    case 'staff': heading(canvas, '制作人员'); text('制作名单', '策划与制作', [.06, .23, .85, .5], 26, canvas); break;
+    case 'chapterSelect': {
+      heading(canvas, '章节选择');
+      const options = purpose === 'optionalPage' ? { list: { columns: 1, rows: 6, lockUnread: false, showProgress: true, confirmJump: true } } : {};
+      view('chapterList', '章节列表', [.06, .17, .88, .75], options, canvas);
+      break;
+    }
+    case 'staff':
+      heading(canvas, '制作人员');
+      if (purpose === 'optionalPage') view('staffRoll', '制作名单', [.06, .17, .88, .76], { text: '策划与制作', style: { fontSize: 26, align: 'center' } }, canvas);
+      else text('制作名单', '策划与制作', [.06, .23, .85, .5], 26, canvas);
+      break;
     case 'keyboard': view('keyboard', '虚拟键盘', [.11, .17, .78, .49], {}, canvas); break;
     case 'gameOver':
       text('结束提示', '游戏结束', [.34, .28, .4, .13], 42, canvas);
@@ -244,7 +253,7 @@ export function applyBlankSystemPrefabs(project: Project, makeId: NewId): Projec
   if (project.ui.components.length || project.ui.pages || project.ui.prefabs?.length || project.ui.prefabInstances?.length) throw new Error('官方空白布局只能用于新建作品，不能覆盖已有界面。');
   project.blueprints = withDialogueDisplayDefinition(project).blueprints;
   for (const page of Object.keys(builtinUiPages) as BuiltinUiPage[]) {
-    if (builtinUiPages[page].authoringRetired) {
+    if (uiPageHiddenByDefault(page)) {
       (project.ui.disabledPages ??= []).push(page);
       continue;
     }

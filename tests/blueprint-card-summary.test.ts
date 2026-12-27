@@ -113,6 +113,9 @@ test('page contracts distinguish a dynamic target from the declaration used for 
 test('actor summaries preserve automatic/default semantics and avoid inactive linked roles', () => {
   const f = fixture(), actor = f.add('showCharacter');
   assert.equal(f.summary(actor), '当前台词角色 · 默认表情 · 角色默认站位');
+  actor.properties.hideOthers = true;
+  assert.equal(f.summary(actor), '当前台词角色 · 默认表情 · 角色默认站位 · 隐藏其他角色');
+  delete actor.properties.hideOthers;
   Object.assign(actor.properties, { characterId: 'actor', expressionId: 'smile', presetId: 'left' });
   assert.equal(f.summary(actor), '小夏 · 微笑 · 左');
   actor.properties.expressionId = 'deleted_expression';

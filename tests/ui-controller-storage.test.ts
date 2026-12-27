@@ -30,10 +30,11 @@ function fixture(linkChild = true) {
   const root: UiComponent = { ...rect, id: 'controller_object', name: '面板控制器', page: 'main', kind: 'panel', text: '', objectRoot: true };
   const text: UiComponent = { ...attached, id: 'text_target', page: 'main', kind: 'text', text: '作者原文', objectId: root.id };
   const input: UiComponent = { ...attached, id: 'input_target', page: 'main', kind: 'preference', text: '', objectId: root.id };
-  const outside: UiComponent = { ...rect, id: 'separate_target', name: '其他对象上的文字', page: 'main', kind: 'text', text: '' };
+  const separate: UiComponent = { ...rect, id: 'separate_object', objectRoot: true, page: 'main', kind: 'panel', text: '' };
+  const outside: UiComponent = { ...attached, id: 'separate_target', name: '其他对象上的文字', objectId: separate.id, page: 'main', kind: 'text', text: '' };
   root.controller = { version: 1, routes: [{ kind: 'display', targetId: linkChild ? text.id : outside.id, property: 'text', parameterId: 'score' },
     { kind: 'input', targetId: input.id, parameterId: 'score' }] };
-  project.ui.components = [root, text, input, outside];
+  project.ui.components = [root, text, input, outside, separate];
   project.ui.pages = { main: { layout: 'custom' } };
   project.ui.customPages = [{ id: custom, name: '目标页', modal: true, components: [] }];
   project.variables = [{ id: 'score', name: '分数', type: 'number', initial: 2, persistent: false }, { id: 'other_score', name: '新分数', type: 'number', initial: 3, persistent: false }];
@@ -45,9 +46,8 @@ test('format 14 keeps controller data and route order; older pages are not migra
   const original = createProject('旧页面');
   const panel: UiComponent = { ...rect, id: 'legacy_panel', page: 'main', kind: 'panel', text: '旧面板' };
   original.ui.components = [panel];
-  const legacy = parseProject(JSON.parse(JSON.stringify(original))).project;
-  assert.equal(legacy.schemaVersion, 1);
-  assert.deepEqual(legacy.ui.components[0], panel);
+  assert.throws(() => parseProject(JSON.parse(JSON.stringify(original))), /独立控件/);
+  assert.deepEqual(original.ui.components[0], panel);
   const { project, root, input } = fixture();
   assert.equal(project.schemaVersion, uiControllerProjectFormat);
   assert.deepEqual(parseProject(JSON.parse(JSON.stringify(project))).project.ui.components[0].controller, root.controller);
@@ -180,11 +180,12 @@ test('copy remaps every selected target; a partial copy cannot silently control 
   assert.throws(() => pasteUiSelection(project, partial, custom), /页面控制器.*一并选择/);
   assert.deepEqual(project, before);
   assert.throws(() => duplicateUiSubtree(project.ui.components, root.id, () => 'unused'), /页面控制器.*一并选择/);
-  const full = captureUiSelection(project, main, [root.id, outside.id]);
+  const full = captureUiSelection(project, main, [root.id, outside.objectId!]);
   const [copiedRoot, copiedOutside] = pasteUiSelection(project, full, custom);
   const peers = uiPageComponents(project, custom), copy = peers.find(item => item.id === copiedRoot)!;
   const copiedInput = peers.find(item => item.objectId === copiedRoot && item.kind === 'preference')!;
-  assert.equal(copy.controller?.routes[0].targetId, copiedOutside);
+  const copiedText = peers.find(item => item.objectId === copiedOutside && item.kind === 'text')!;
+  assert.equal(copy.controller?.routes[0].targetId, copiedText.id);
   assert.equal(copy.controller?.routes[1].targetId, copiedInput.id);
   assert.equal(root.controller!.routes[0].targetId, outside.id);
   assert.equal(text.text, '作者原文');
@@ -193,18 +194,18 @@ test('copy remaps every selected target; a partial copy cannot silently control 
 
 test('cross-page cuts, deletions, and scheme hides cannot strand a controller, but joint removal succeeds', () => {
   const { project, root, outside } = fixture(false);
-  const cut = captureUiSelection(project, main, [outside.id], { cut: true });
-  assert.match(uiObjectRemovalProblem(project, outside.id) ?? '', /页面控制器/);
+  const cut = captureUiSelection(project, main, [outside.objectId!], { cut: true });
+  assert.match(uiObjectRemovalProblem(project, outside.objectId!) ?? '', /页面控制器/);
   const before = structuredClone(project);
-  assert.throws(() => removeUiObject(project, outside.id), /页面控制器/);
+  assert.throws(() => removeUiObject(project, outside.objectId!), /页面控制器/);
   assert.throws(() => pasteUiSelection(project, cut, custom), /页面控制器.*还在使用/);
   assert.deepEqual(project, before);
   project.ui.instances = [{ id: 'other_scheme', name: '派生方案', components: [] }];
   project.ui.activeInstanceId = 'other_scheme';
-  assert.throws(() => hideInheritedUiObject(project, outside.id), /派生方案.*页面控制器/);
+  assert.throws(() => hideInheritedUiObject(project, outside.objectId!), /派生方案.*页面控制器/);
   assert.equal(project.ui.instances[0].hiddenComponentIds, undefined);
   project.ui.activeInstanceId = undefined;
-  removeUiObjects(project, [root.id, outside.id]);
+  removeUiObjects(project, [root.id, outside.objectId!]);
   assert.deepEqual(uiPageComponents(project, main), []);
 });
 

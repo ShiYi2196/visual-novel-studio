@@ -8,12 +8,12 @@ import { assignSystemPage, systemPageAssignmentProblem, systemPageRoles } from '
 import type { Commit } from './editor';
 import { Field } from './components';
 import { UiPropertyGroup } from './UiPropertyGroup';
-import { retiredUiPagesInUse } from '../core/ui-page-authoring-visibility';
+import { uiAuthoringPages } from '../core/ui-page-authoring-visibility';
 
 export function UiSystemPageDefaults({ project, commit }: { project: Project; commit: Commit }) {
   const pages = useMemo(() => project.ui.customPages.map(page => ({ page, roles: new Set(pageSystemRoles(project, page.id)) })), [project.ui.customPages]);
   const count = Object.keys(project.ui.systemPageDefaults ?? {}).length;
-  const retained = retiredUiPagesInUse(project);
+  const available = useMemo(() => new Set(uiAuthoringPages(project).filter(page => page.template).map(page => page.kind)), [project]);
   const row = (role: BuiltinUiPage) => {
     const assigned = project.ui.systemPageDefaults?.[role], name = builtinUiPages[role].name;
     const problem = assigned && systemPageAssignmentProblem(project, role, assigned);
@@ -26,7 +26,7 @@ export function UiSystemPageDefaults({ project, commit }: { project: Project; co
     </select></Field>{problem && <small role="alert">{problem}</small>}</div>;
   };
   return <UiPropertyGroup title="系统默认界面" icon={<PanelsTopLeft size={15} />} summary={count ? `${count} 项自定义` : '使用内置界面'} lazy>
-    <div className="compact-parameter-grid">{systemPageRoles.filter(role => role !== 'chapterTitle' && (!builtinUiPages[role].authoringRetired || retained.has(role))).map(row)}</div>
-    <details><summary>旧版章节布局</summary>{row('chapterTitle')}</details>
+    <div className="compact-parameter-grid">{systemPageRoles.filter(role => role !== 'chapterTitle' && available.has(role)).map(row)}</div>
+    {available.has('chapterTitle') && <details><summary>旧版章节布局</summary>{row('chapterTitle')}</details>}
   </UiPropertyGroup>;
 }

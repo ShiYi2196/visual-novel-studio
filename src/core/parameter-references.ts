@@ -1,9 +1,24 @@
 import { conditionSchema, type Project, type Variable } from './model';
 import { parameterReference } from './parameter-sets';
 import { inlineStoryCommands } from './text-control-flow';
+import { argumentText, argumentTokens } from './text-arguments';
+import { scanTextComments } from './text-comments';
 
 interface ParameterOperand { from: number; to: number; format: 'reference' | 'json' }
 export interface ParameterTextReference extends ParameterOperand { variableId: string }
+const blueprintBindingRow = /^(\s*[@／/]\s*(?:传入参数|接收结果)\s*[:：]\s*)(.*)$/;
+
+export function blueprintBindingName(value: string): string {
+  if (!/^(["']).*\1$/.test(value)) return value;
+  try { return argumentText(value); }
+  catch { return value; }
+}
+
+export function blueprintTextReference(name: string, id: string) {
+  const quoted = /[\r\n"'\\，,;；=＝：:\[\]{}]|\/\/|\/\*/.test(name);
+  return parameterReference({ id, name: quoted ? JSON.stringify(name) : name });
+}
+
 // Prefer the stable identity when a display name itself contains an operator.
 export const parameterAssignmentPattern = /^(.+?【[a-z][a-z0-9_]{0,63}】|.+?)\s*(\+=|=|设为|增加)\s*(.+)$/;
 export const parameterConditionPattern = /^(.+?【[a-z][a-z0-9_]{0,63}】|.+?)\s*(>=|<=|==|!=|>|<|=)\s*(.+)$/;
@@ -34,6 +49,13 @@ export function parameterOperandRanges(line: string): ParameterOperand[] {
     const value = text.trim();
     if (value) ranges.push({ from: offset + text.indexOf(value), to: offset + text.indexOf(value) + value.length, format: 'reference' });
   };
+  const binding = scanTextComments(content).masked.match(blueprintBindingRow);
+  if (binding) {
+    for (const token of argumentTokens(binding[2], true)) {
+      if (token.name && token.raw) add(token.raw, binding[1].length + token.valueStart);
+    }
+    return ranges;
+  }
   const command = content.match(/^(\s*[@／/]\s*(设置|变量|条件|如果|分支|匹配)\s*[:：]\s*)(.*)$/)
     ?? content.match(/^(\s*[@／/]\s*(设置|变量|条件|如果)\s+)(.*)$/)
     ?? content.match(/^(\s*(?:}\s*)?(?:else\s+)?(if|switch)\s*[(（]\s*)(.*)$/);
@@ -88,24 +110,31 @@ export function parameterOperandRanges(line: string): ParameterOperand[] {
 }
 
 export function parameterTextReferences(project: Project, line: string): ParameterTextReference[] {
-  return parameterOperandRanges(line).flatMap(range => {
-    const value = line.slice(range.from, range.to);
+  const active = scanTextComments(line).masked;
+  const binding = blueprintBindingRow.test(active.trimEnd());
+  return parameterOperandRanges(active).flatMap(range => {
+    const value = active.slice(range.from, range.to);
     if (range.format === 'json') return [{ ...range, variableId: JSON.parse(value) as string }];
-    const explicit = value.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1];
-    const named = project.variables.filter(variable => variable.name === value);
-    const id = explicit ?? project.variables.find(variable => variable.id === value)?.id ?? (named.length === 1 ? named[0].id : undefined);
+    const name = binding ? blueprintBindingName(value) : value;
+    const explicit = name.match(/【([a-z][a-z0-9_]{0,63})】$/)?.[1];
+    const named = project.variables.filter(variable => variable.name === name);
+    const id = explicit ?? project.variables.find(variable => variable.id === name)?.id ?? (named.length === 1 ? named[0].id : undefined);
     return id ? [{ ...range, variableId: id }] : [];
   });
 }
 
 export function rewriteParameterReferences(project: Project, source: string, id: string, replacement: Pick<Variable, 'id' | 'name'>): string {
   let definitionOpen = false;
-  return source.split('\n').map(line => {
-    if (/^\s*[@／/]?效果定义\s*[:：]/.test(line)) definitionOpen = true;
-    if (/^\s*[@／/]?效果结束\s*$/.test(line)) definitionOpen = false;
+  const masked = scanTextComments(source).masked.split('\n');
+  return source.split('\n').map((line, index) => {
+    const active = masked[index];
+    if (/^\s*[@／/]?效果定义\s*[:：]/.test(active)) definitionOpen = true;
+    if (/^\s*[@／/]?效果结束\s*$/.test(active)) definitionOpen = false;
     if (definitionOpen) return line;
-    for (const ref of parameterTextReferences(project, line).filter(ref => ref.variableId === id).sort((first, second) => second.from - first.from)) {
-      line = line.slice(0, ref.from) + (ref.format === 'json' ? JSON.stringify(replacement.id) : parameterReference(replacement)) + line.slice(ref.to);
+    for (const ref of parameterTextReferences(project, active).filter(ref => ref.variableId === id).sort((first, second) => second.from - first.from)) {
+      const text = ref.format === 'json' ? JSON.stringify(replacement.id)
+        : blueprintBindingRow.test(active.trimEnd()) ? blueprintTextReference(replacement.name, replacement.id) : parameterReference(replacement);
+      line = line.slice(0, ref.from) + text + line.slice(ref.to);
     }
     return line;
   }).join('\n');

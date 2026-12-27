@@ -1,0 +1,9 @@
+.interaction-summary { padding: 10px 16px 13px 38px; color: var(--editor-panel-text); font-size: 12px; line-height: 1.6; }
+.interaction-summary :is(.node-summary, .interaction-summary-area) { display: flex; gap: 7px; width: 100%; padding: 4px; align-items: center; text-align: left; border: 0; background: transparent; border-radius: 4px; color: inherit; cursor: pointer; }
+.interaction-summary .node-summary { margin-bottom: 3px; }
+.interaction-summary :is(.node-summary, .interaction-summary-area):hover { background: var(--editor-selection); color: var(--editor-selection-text); }
+.interaction-summary .node-summary .muted { flex-shrink: 0; margin-left: auto; font-size: 11px; }
+.interaction-summary-area span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.interaction-summary-area .muted { flex-shrink: 0; max-width: 55%; font-size: 11px; }
+.interaction-summary-area svg { flex-shrink: 0; }
+.interaction-summary > .muted { display: block; margin: 4px 4px 0; }

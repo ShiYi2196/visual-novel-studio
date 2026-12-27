@@ -88,11 +88,11 @@ export function useUiMotionPageContent(project: Project, pageId: string, uiInsta
 }
 
 export interface UiMotionComponentContentProps {
-  project: Project; component: UiComponent; geometry?: UiLayoutGeometry; state?: UiButtonState; scale: number; assetUrl: AssetUrl; bindings?: UiMotionContentBindings; theme?: UiTheme;
+  project: Project; component: UiComponent; geometry?: UiLayoutGeometry; state?: UiButtonState; scale: number; assetUrl: AssetUrl; bindings?: UiMotionContentBindings; theme?: UiTheme; deferBadge?: boolean;
 }
 
 function sameSample(previous: Readonly<UiMotionComponentContentProps>, next: Readonly<UiMotionComponentContentProps>) {
-  if (previous.project !== next.project || previous.state !== next.state || previous.scale !== next.scale || previous.assetUrl !== next.assetUrl || previous.bindings !== next.bindings || previous.theme !== next.theme) return false;
+  if (previous.project !== next.project || previous.state !== next.state || previous.scale !== next.scale || previous.assetUrl !== next.assetUrl || previous.bindings !== next.bindings || previous.theme !== next.theme || previous.deferBadge !== next.deferBadge) return false;
   if (previous.geometry?.width !== next.geometry?.width || previous.geometry?.height !== next.geometry?.height || previous.geometry?.clippedOut !== next.geometry?.clippedOut) return false;
   const before = previous.component, after = next.component;
   if (before === after) return true;
@@ -100,7 +100,7 @@ function sameSample(previous: Readonly<UiMotionComponentContentProps>, next: Rea
   return !!next.bindings?.snapshots?.has(after.id) && before.id === after.id && before.kind === after.kind && before.width === after.width && before.height === after.height && before.value === after.value;
 }
 
-export const UiMotionComponentContent = memo(function UiMotionComponentContent({ project, component, geometry, state = 'idle', scale, assetUrl, bindings, theme }: UiMotionComponentContentProps) {
+export const UiMotionComponentContent = memo(function UiMotionComponentContent({ project, component, geometry, state = 'idle', scale, assetUrl, bindings, theme, deferBadge }: UiMotionComponentContentProps) {
   const binding = component.binding;
   const fallback = useMemo(() => !bindings && (binding === 'speaker' || binding === 'dialogue') ? uiPreviewStorySample(project) : undefined, [project, binding, bindings]);
   const renderProject = useMemo(() => !theme || theme === project.ui ? project : { ...project, ui: theme }, [project, theme]);
@@ -118,5 +118,5 @@ export const UiMotionComponentContent = memo(function UiMotionComponentContent({
   return <>{component.stageDisplay && <>
     {bindings?.stage && !geometry?.clippedOut && <UiStageDisplaySurface project={project} component={component} width={geometry?.width ?? component.width * project.width} height={geometry?.height ?? component.height * project.height}><PlaybackStage project={project} sample={bindings.stage} assetUrl={assetUrl} mapStage={false}/></UiStageDisplaySurface>}
     <div className="ui-stage-display-guide" data-connected={isUiStageDisplayActive(component)}><span>{isUiStageDisplayActive(component) ? '演出显示 · 剧本示例' : '演出显示 · 未连接'}</span></div>
-  </>}<UiComponentContent {...shared} bindings={bindings ?? fallback} theme={theme}/></>;
+  </>}<UiComponentContent {...shared} bindings={bindings ?? fallback} theme={theme} deferBadge={deferBadge}/></>;
 }, sameSample);

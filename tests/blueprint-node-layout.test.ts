@@ -7,7 +7,7 @@ import { blueprintTaskPins } from '../src/core/blueprint-tasks';
 import type { BlueprintNode, BlueprintPin } from '../src/core/model';
 
 const advancedIds: Partial<Record<BlueprintNodeType, readonly string[]>> = {
-  showCharacter: ['instanceId', 'useDefaultFraming', 'x', 'y', 'scale', 'layer'],
+  showCharacter: ['instanceId', 'hideOthers', 'useDefaultFraming', 'x', 'y', 'scale', 'layer'],
   showChapter: ['backgroundId', 'titleImageId', 'soundId', 'effect'],
   camera: ['rotation'],
   playUiAnimationPreset: ['duration', 'speed'],
@@ -151,10 +151,14 @@ test('estimated dimensions account for visible rows, property editors, and the a
   assert.deepEqual(blueprintNodeLayout(blueprintNodeDefaults('getVariable')).estimatedSize, { width: 240, height: 40 });
   for (const type of ['event', 'return', 'startDialogue'] as const) assert.equal(blueprintNodeLayout(blueprintNodeDefaults(type)).estimatedSize.width, 224);
   for (const type of ['math', 'round', 'compare', 'literal', 'clamp'] as const) assert.equal(blueprintNodeLayout(blueprintNodeDefaults(type)).estimatedSize.width, 232);
-  for (const [type, fieldHeight] of [['math', 28], ['round', 28], ['compare', 56], ['literal', 56]] as const) {
+  for (const [type, fieldHeight] of [['math', 28], ['round', 28], ['compare', 56], ['literal', 56], ['playUiAnimation', 56], ['stopUiAnimationPlayback', 28]] as const) {
     const node = blueprintNodeDefaults(type), expanded = blueprintNodeLayout(node), collapsed = blueprintNodeLayout(node, { parametersCollapsed: true });
     assert.equal(expanded.estimatedSize.height - collapsed.estimatedSize.height, fieldHeight);
   }
+  const preset = blueprintNodeDefaults('playUiAnimationPreset');
+  const connectedInputs = new Set(['componentId']);
+  assert.equal(blueprintNodeLayout(preset, { connectedInputs }).estimatedSize.height
+    - blueprintNodeLayout(preset, { connectedInputs, parametersCollapsed: true }).estimatedSize.height, 28);
   const camera = blueprintNodeDefaults('camera'), compact = blueprintNodeLayout(camera), expanded = blueprintNodeLayout(camera, { advancedExpanded: true });
   assert.equal(compact.estimatedSize.width, 264);
   assert.equal(compact.estimatedSize.height, 32 + compact.executionRows.length * 26 + compact.dataRows.length * 28 + 28 + 24 + 8);

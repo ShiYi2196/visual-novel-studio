@@ -4,7 +4,6 @@ import { performanceTimeline, arrangePerformanceTimeline } from '../src/core/per
 import { createBlueprintGraph, blueprintNodeDefaults } from '../src/core/blueprint';
 import { createUiParameterBinding } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'node:http';
@@ -30,7 +29,7 @@ const mock=createServer(async(req,res)=>{let raw='';for await(const chunk of req
 mock.listen(0,'127.0.0.1');await once(mock,'listening');
 await fs.writeFile(path.join(profile,'ai-settings.json'),JSON.stringify({version:1,config:{...defaultAiConfig,baseUrl:'http://127.0.0.1:'+(mock.address() as {port:number}).port+'/v1',model:'local-mock',rememberKey:false}}));
 const server=await createViteServer({root,server:{host:'127.0.0.1',port:0,watch:{ignored:['**/artifacts/**','**/resources/**','**/release/**']}}});await server.listen();
-const app=await launchDesktopFixture({root,profile,projectFile,sdkRoot:path.resolve(root,'..'),devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
+const app=await launchDesktopFixture({root,profile,projectFile,devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
 try {
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});const before=await fs.readFile(projectFile,'utf8');
  await page.locator('[data-workspace-tab="blueprint"]').click();await page.getByLabel('演出目标',{exact:true}).selectOption('graph:'+graph.id);targetId=chosen.id;await page.locator('.timeline-clip[data-node-id="'+other.id+'"]').click();await page.locator('.timeline-clip[data-node-id="'+targetId+'"]').click();
@@ -53,4 +52,4 @@ try {
  await page.screenshot({path:path.join(output,'verified.png')});
  await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['时间轴片段选择传递至独立助手','片段修改与撤销重做','组合子对象携带独立ID与实际路径','子对象读取后准确修改及撤销重做','兄弟对象与外层属性保持不变','磁盘未自动保存、显式保存正确落盘']}));console.log(output);
 } catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
-finally {await page.evaluate(()=>window.studio?.controlPreview?.('stop')).catch(()=>undefined);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}
+finally {await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(window=>window.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}

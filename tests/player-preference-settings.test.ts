@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProject, projectSchema, type Project, type UiComponent } from '../src/core/model';
+import { createProject, projectSchema, type UiComponent } from '../src/core/model';
 import { formatNumber, playerPreferenceKeys, playerPreferenceOptions, playerPreferences, preferenceInfo, preferenceInRange, preferenceRangeProblem, validPlayerPreference } from '../src/core/preferences';
 import { parameterDisplayValue } from '../src/core/parameter-sets';
 import { uiControlDefinition, uiControlFromRatio, uiControlRatio } from '../src/core/ui-control-properties';
 import { nativePreferencePreview } from '../src/core/ui-native-preview';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 
 const speed: UiComponent = { id: 'speed', kind: 'preference', page: 'preferences', text: '', preference: 'textSpeed', x: 0, y: 0, width: 1, height: .1 };
 
@@ -65,28 +64,13 @@ test('a broken range falls back to the default and warns instead of blocking the
   assert.ok(!preferenceInRange(preferenceInfo(p, 'textSpeed'), 0));
 });
 
-function compiled(p: Project) { const built = compileProject(p); assert.deepEqual(built.diagnostics.filter(d => d.severity === 'error'), []); return built.files; }
-
 test('the game menu follows names and visibility and carries the authored range', () => {
   const p = createProject();
   p.playerPreferenceSettings = { textSpeed: { name: '打字速度', max: 500 }, ambientVolume: { visible: false }, fullscreen: { visible: false }, skipAll: { visible: false }, windowSize: { visible: false }, characterVolume: { visible: false } };
-  const files = compiled(p), screens = files['game/screens.rpy'], runtime = files['game/00-vn-preferences.rpy'];
-  assert.ok(screens.includes('label "打字速度"') && !screens.includes('label "文字速度"'));
-  assert.ok(!screens.includes('VnPreferenceValue("ambientVolume")'));
-  assert.ok(screens.includes('VnPreferenceValue("musicVolume")'));
-  assert.ok(!screens.includes('label "显示"') && !screens.includes('label "跳过范围"') && !screens.includes('label "窗口大小"') && !screens.includes('textbutton "角色音量"'));
-  assert.ok(screens.includes('label "语音停止方式"'));
-  assert.ok(runtime.includes('"name": "打字速度"') && runtime.includes('"max": 500'));
-  assert.ok(runtime.includes('config.start_callbacks.append(vn_fit_preferences)'));
   // The editor's preview of that menu matches.
   const preview = nativePreferencePreview(p, 'ui:preferences', [])!;
   const texts = preview.components.map(component => component.text);
   assert.ok(texts.includes('打字速度') && !texts.includes('文字速度') && !texts.includes('环境音量') && !texts.includes('显示') && !texts.includes('跳过范围') && !texts.includes('窗口大小'));
-});
-
-test('a plain project compiles to the same settings menu', () => {
-  const screens = compiled(createProject())['game/screens.rpy'];
-  for (const text of ['label "显示"', 'label "文字速度"', 'label "跳过范围"', 'label "环境音量"', 'textbutton "角色音量"', 'label "窗口大小"']) assert.ok(screens.includes(text), text);
 });
 
 test('numbers read with their display format', () => {

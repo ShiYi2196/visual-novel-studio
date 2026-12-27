@@ -6,7 +6,6 @@ import { builtinUiPageRemovalProblem, builtinUiPagesRemovalProblems, removeBuilt
 import { uiAuthoringPages } from '../src/core/ui-page-authoring-visibility';
 import { joinUiPageDocuments, splitUiPageDocuments } from '../src/core/ui-page-asset-document';
 import { systemUiPrefabSource, buildSystemUiPrefab, systemUiPrefabs } from '../src/core/ui-system-prefabs';
-import { createScreens } from '../src/runtime/screens';
 import { uiMenuShortcut } from '../src/core/ui-availability';
 import { editorPageDirectory } from '../src/core/editor-page-directory';
 import { createBlueprintGraph, blueprintNodeDefaults } from '../src/core/blueprint';
@@ -27,9 +26,6 @@ test('新空白作品移除暂停与旧章节布局、预制体和空文件，�
   }
   assert.deepEqual(joinUiPageDocuments(split), project);
   assert.equal(uiMenuShortcut(project.ui), 'save');
-  assert.doesNotMatch(createScreens(project), /^screen pause_menu\(/m);
-  assert.doesNotMatch(createScreens(project), /^screen (voice_settings|staff_roll)\(/m);
-  assert.match(createScreens(project), /^screen input\(prompt\):/m);
   assert.ok(project.gameRuntime?.objects.some(object => object.components.some(component => component.builtin?.type === 'audioSettings')));
   assert.ok(!project.ui.components.some(component => component.action === 'voiceSettings'));
 });

@@ -4,44 +4,36 @@ import { createServer } from 'vite';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
 import { projectSchema, effectiveCharacter, targets } from '../src/core/model';
 import { aiStoryResources } from '../src/core/ai-story';
 import { currentTextProject, dialogueRows } from '../src/core/text-exchange';
 import { validateProject } from '../src/core/validate';
-import { saveProject } from '../src/desktop/project-store';
-import { exportProject } from '../src/runtime/game-export';
-import { exportSettings } from '../src/core/export-settings';
+import { loadProject, saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture, installedExecutable } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
+import { saveWorkbenchProject } from './lib/ui-design-controls';
 import { liveAiProvider } from './lib/live-ai-provider';
 
-const root = path.resolve('.'), execute = promisify(execFile);
-const resume = process.env.VNS_AI_FRAMEWORK_RESUME;
-const output = resume ? path.resolve(resume) : path.join(root, 'artifacts/ai-framework-1.2.1', new Date().toISOString().replaceAll(':', '-'));
-if (!output.toLowerCase().startsWith((path.join(root, 'artifacts/ai-framework-1.2.1') + path.sep).toLowerCase())) throw new Error('恢复测试目录必须位于本项验收产物中。');
-const template = installedExecutable ? path.join(path.dirname(installedExecutable), 'resources/resources/templates/aihong') : path.join(root, 'resources/templates/aihong');
+const root = path.resolve('.');
+const output = path.join(root, 'artifacts/ai-framework-1.2.1', new Date().toISOString().replaceAll(':', '-'));
+const template = path.join(root, 'resources/templates/aihong');
 const profile = path.join(output, 'profile'), projectFile = path.join(output, 'project/project.vns.json');
 const settings = process.env.VNS_LIVE_AI_SETTINGS ?? path.join(process.env.APPDATA!, 'visual-novel-studio/ai-settings.json');
 await fs.mkdir(profile, { recursive: true });
 const settingsBytes = await fs.readFile(settings), settingsHash = createHash('sha256').update(settingsBytes).digest('hex');
-if (!resume) await fs.writeFile(path.join(profile, 'ai-settings.json'), settingsBytes);
+await fs.writeFile(path.join(profile, 'ai-settings.json'), settingsBytes);
 const original = projectSchema.parse(JSON.parse(await fs.readFile(path.join(template, 'project.vns.json'), 'utf8')));
 original.id = 'ai_framework_verification';
-if (!resume) await saveProject(projectFile, original, template);
-const server = installedExecutable || resume ? undefined : await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**'] } } });
+await saveProject(projectFile, original, template);
+const server = installedExecutable ? undefined : await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**'] } } });
 await server?.listen();
 let app: ElectronApplication | undefined, page: Page | undefined, assistant: Page | undefined, phase = 'launch';
-const prior = resume ? JSON.parse(await fs.readFile(path.join(output, 'report.json'), 'utf8')) : {};
-const checks: string[] = prior.checks ?? [], errors: string[] = [], progress: unknown[] = prior.progress ?? [];
-const report: Record<string, unknown> = { ...prior, status: 'running', output, projectFile, checks, progress };
-delete report.error; delete report.phase;
+const checks: string[] = [], errors: string[] = [], progress: unknown[] = [];
+const report: Record<string, unknown> = { status: 'running', output, projectFile, checks, progress };
 const saveReport = () => fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
 const snapshot = async () => {
-  await page!.getByRole('button', { name: '保存工程', exact: true }).click();
-  await expect(page!.locator('.dirty-dot')).toHaveCount(0);
-  return currentTextProject(projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8'))));
+  await saveWorkbenchProject(page!, 30_000);
+  return currentTextProject((await loadProject(projectFile, undefined, null)).project);
 };
 const ask = async (prompt: string) => {
   const before = await assistant!.getByLabel('AI 创作方案', { exact: true }).count();
@@ -55,8 +47,6 @@ const ask = async (prompt: string) => {
   return assistant!.getByLabel('AI 创作方案', { exact: true }).last();
 };
 try {
-  let project = currentTextProject(projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8'))));
-  if (!resume) {
   app = await launchDesktopFixture({ root, profile, projectFile, devUrl: server ? `http://127.0.0.1:${(server.httpServer!.address() as { port: number }).port}` : undefined });
   page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(original.name);
@@ -81,7 +71,7 @@ try {
   await assistant.screenshot({ path: path.join(output, '01-framework-proposal.png') });
   await proposal.getByRole('button', { name: '应用创作方案', exact: true }).click();
   await expect(proposal).toContainText('已应用创作方案');
-  project = await snapshot();
+  let project = await snapshot();
   assert.equal(project.scenes.length, 2);
   assert.equal(project.nodes.filter(n => n.kind === 'choice').length, 1);
   assert.equal(project.nodes.filter(n => n.kind === 'end').length, 2);
@@ -125,6 +115,7 @@ try {
   phase = 'live indexed voice matching';
   const directory = path.join(output, 'voice-fixture'); await fs.mkdir(directory);
   const selected = dialogueRows(project).filter(r => r.line.speakerId).slice(0, 2);
+  assert.equal(selected.length, 2);
   const manifest: { file: string; text: string; speaker: string; lineId: string }[] = [];
   // Low-volume synthetic tones with explicit transcripts, not generated speech or recognition.
   for (const [index, { line }] of selected.entries()) {
@@ -139,81 +130,19 @@ try {
   await voiceProposal.getByRole('button', { name: '应用创作方案', exact: true }).click(); await expect(voiceProposal).toContainText('已应用创作方案');
   project = await snapshot();
   assert.deepEqual(dialogueRows(project).filter(r => r.line.voiceId).map(r => r.line.id), selected.map(r => r.line.id));
+  for (const entry of manifest) {
+    const voiceId = dialogueRows(project).find(row => row.line.id === entry.lineId)?.line.voiceId;
+    const asset = project.assets.find(item => item.id === voiceId);
+    assert.ok(asset && !asset.externalPath);
+    assert.deepEqual(await fs.readFile(path.join(path.dirname(projectFile), asset.path)), await fs.readFile(path.join(directory, entry.file)));
+  }
   await assistant.screenshot({ path: path.join(output, '04-voice-proposal.png') });
   report.voiceFixture = { lines: 2, kind: 'low-volume synthetic tones with explicit text index; no speech synthesis or transcription' };
   checks.push('真实服务理解录音目录请求；两条明确文本索引正确匹配并复制文件，其余台词不猜配音。');
   assert.deepEqual(errors, []);
   assert.equal(createHash('sha256').update(await fs.readFile(settings)).digest('hex'), settingsHash);
   await app.close(); app = undefined; page = undefined; assistant = undefined;
-  }
-
-  phase = 'export generated story';
-  project.exportSettings = { ...exportSettings(project), platform: 'windows', fileName: 'AI-Framework-1-2-1' };
-  await saveProject(projectFile, project, path.dirname(projectFile));
-  const exported = await exportProject({ project, projectDir: path.dirname(projectFile), sdkRoot: path.join(root, 'resources/runtime'), spineRuntimeDir: path.join(root, 'resources/spine'), buildDir: path.join(output, 'build'), baselineDir: path.join(output, 'baseline'), outputDir: path.join(output, 'distribution') });
-  await fs.writeFile(path.join(output, 'export.log'), exported.log);
-  assert.ok(exported.ok, exported.log + JSON.stringify(exported.diagnostics));
-  const zip = (await fs.readdir(exported.outputPath!)).find(file => file.endsWith('.zip'))!;
-  const archive = path.join(exported.outputPath!, zip), unpacked = path.join(output, 'unpacked', String(Date.now()));
-  report.package = archive; report.sha256 = createHash('sha256').update(await fs.readFile(archive)).digest('hex');
-  await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Add-Type -AssemblyName System.IO.Compression.FileSystem\n[System.IO.Compression.ZipFile]::ExtractToDirectory($env:VNS_EXPORT_ARCHIVE, $env:VNS_EXPORT_UNPACKED)'], { windowsHide: true, env: { ...process.env, VNS_EXPORT_ARCHIVE: archive, VNS_EXPORT_UNPACKED: unpacked }, timeout: 180000 });
-  const folder = (await fs.readdir(unpacked, { withFileTypes: true })).find(f => f.isDirectory())!;
-  const game = path.join(unpacked, folder.name), executable = path.join(game, (await fs.readdir(game)).find(f => f.endsWith('.exe'))!);
-  report.executable = executable;
-  const choice = project.nodes.find(n => n.kind === 'choice')!;
-  assert.ok(choice.kind === 'choice');
-  const voiceLine = dialogueRows(project).find(r => r.line.voiceId)!.line;
-  const voicePath = project.assets.find(a => a.id === voiceLine.voiceId)!.path.replaceAll('\\', '/');
-  // Added solely to the extracted acceptance copy; the ZIP contains no test scripts.
-  await fs.writeFile(path.join(game, 'game/testcases.rpy'), `testsuite global:
-    before testcase:
-        $ _test.timeout = 30.0
-        $ _test.transition_timeout = 0.05
-        $ _test.screenshot_directory = "tests/screenshots"
-        $ preferences.text_cps = 0
-        $ preferences.afm_enable = False
-    teardown:
-        exit
-
-testcase generated_story:
-    assert screen "main_menu"
-    click id "vn_component_ai_title_start"
-    advance until ${JSON.stringify(voiceLine.text)}
-    assert screen "say"
-    assert eval vn_current_line == ${JSON.stringify(voiceLine.id)}
-    pause 0.1
-    assert eval renpy.music.get_playing(channel="voice") == ${JSON.stringify(voicePath)}
-    screenshot "01-voiced-dialogue.png"
-    advance until screen "choice"
-    screenshot "02-choice.png"
-    click ${JSON.stringify(choice.choices[0].text)}
-    advance until eval vn_performance_active and renpy.showing("vn_visual_ending_title")
-    pause 0.7
-    screenshot "03-ending-a.png"
-    pause until screen "main_menu"
-    click id "vn_component_ai_title_start"
-    advance until screen "choice"
-    click ${JSON.stringify(choice.choices[1].text)}
-    advance until eval vn_performance_active and renpy.showing("vn_visual_ending_title")
-    pause 0.7
-    screenshot "04-ending-b.png"
-    pause until screen "main_menu"
-    screenshot "05-title-return.png"
-    $ open(config.basedir + "/framework-passed.json", "w").write('{"passed":true}')
-`);
-  phase = 'play exported EXE';
-  let log = '';
-  const code = await new Promise<number>((resolve, reject) => {
-    const child = spawn(executable, [game, 'test', '--report-detailed', '--savedir', path.join(output, 'saves')], { cwd: game, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'pipe'] });
-    const timer = setTimeout(() => { child.kill(); reject(new Error('导出游戏试玩超时。')); }, 240000);
-    for (const stream of [child.stdout, child.stderr]) stream?.on('data', data => { log += String(data); });
-    child.on('error', error => { clearTimeout(timer); reject(error); }); child.on('close', code => { clearTimeout(timer); resolve(code ?? 1); });
-  });
-  await fs.writeFile(path.join(output, 'standalone.log'), log); assert.equal(code, 0, log.slice(-6000));
-  assert.equal(JSON.parse(await fs.readFile(path.join(game, 'framework-passed.json'), 'utf8')).passed, true);
-  checks.push('正式 Windows ZIP 导出后，直接运行解压 EXE；对白配音通道、选项、两个分支黑屏结局及自动返回标题全部通过。');
-  report.screenshots = (await fs.readdir(path.join(game, 'tests/screenshots'))).map(f => path.join(game, 'tests/screenshots', f));
-  report.status = 'passed'; await saveReport(); console.log(JSON.stringify({ status: 'passed', output, package: archive }));
+  report.status = 'passed'; await saveReport(); console.log(JSON.stringify({ status: 'passed', output, projectFile }));
 } catch (error) {
   await (assistant ?? page)?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined);
   Object.assign(report, { status: 'failed', phase, error: String(error), errors }); await saveReport(); console.error(phase, error); process.exitCode = 1;

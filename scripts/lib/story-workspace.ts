@@ -1,5 +1,13 @@
 import type { Page } from '@playwright/test';
 
+export async function openGamePresetLibrary(page: Page) {
+  await page.getByRole('button', { name: '添加页面', exact: true }).click();
+  const menu = page.getByRole('dialog', { name: '添加页面', exact: true });
+  await menu.getByRole('button', { name: '全部玩法', exact: true }).click();
+  const workspace = page.getByRole('region', { name: '全部玩法', exact: true });
+  await workspace.getByRole('button', { name: '管理玩法预设…', exact: true }).click();
+}
+
 export async function openStoryMode(page: Page, mode: 'script' | 'text') {
   await page.locator('.view-tabs').getByRole('button', { name: '剧本', exact: true }).click();
   await page.getByRole('group', { name: '剧本编辑模式' }).getByRole('button', { name: mode === 'text' ? '文本编辑' : '模块编辑', exact: true }).click();

@@ -1,6 +1,8 @@
 import { uiLayoutProblem } from './ui-layout';
+import { expandObjectEvent } from './object-event-actions';
+import { storyEventBlueprintProblem } from './story-event-blueprint';
+import { sceneEventProblems } from './scene-trigger-blueprints';
 import { linePerformanceOwnerProblems, linePerformanceProblems } from './line-performance';
-import { gameAssetPolicy } from './game-asset-policy';
 import { gamePresetCall, gamePresetEditorPageProblem, gamePresetProblem } from './game-presets';
 import { editorPageProblem } from './editor-pages';
 import { uiSpineSpeedProblem } from './ui-spine';
@@ -13,11 +15,17 @@ import { storyEntryProjectFormat } from './project-format';
 import { uiStoryPlaybackEntryIds } from './ui-story-playback-target';
 import { uiPropertyControlDesignSnapshot } from './ui-property-control-snapshot';
 import { projectGraphs } from './project-resources';
+import { blueprintOutputProblem } from './blueprint-results';
+import { blueprintInputBindingProblem, hasBoundBlueprintInputs } from './blueprint-input-bindings';
 import { uiHierarchyProblems } from './ui-hierarchy';
 import { uiPageMediaAssetProblems, uiPageMediaProblems } from './ui-page-media';
 import { audioSourceProblems } from './ui-audio-source';
 import { gameRuntimeProblems } from './game-runtime';
 import { gameRuntimeBehaviorDispatch } from './game-runtime-dispatch';
+import { storyObjectProblems, storyObjectOptions } from './story-objects';
+import { sceneWorldProblems } from './scene-world';
+import { explorationProblems } from './scene-exploration';
+import { storyObjectKey } from './story-object-schema';
 import { uiComponentRouteNodeProblems } from './ui-behavior-graph';
 import { uiAnimationClipProblems } from './ui-animation-clips';
 import { uiComponentSchema, uiCustomComponentSchema } from './model';
@@ -58,24 +66,31 @@ import { extensionThemeAssetKinds } from './extension-theme';
 import { stageViewportProblems } from './stage-viewport';
 import { confirmationCallProblem, dialogMotionWindowProblem, systemConfirmationProblems, uiTransformInputProblem } from './ui-confirmation-validation';
 import { defaultConfirmationPageId } from './ui-confirmation-schema';
-import { stageObjectProblems } from './stage-object-validation';
+import { retiredMinigameProblem, stageObjectProblems } from './stage-object-validation';
+import { projectStageObjects } from './stage-object-projection';
+import { stageObjectTargetKey } from './stage-object-schema';
 import { systemPageAssignmentProblem, systemPageRoles } from './ui-system-page-settings';
 
 /** The named things a reference sits inside, outermost first, and the story or blueprint node holding it. */
-function referencePlace(project: unknown, path: ReferencePath): { names: string; nodeId?: string } {
+function referencePlace(project: unknown, path: ReferencePath) {
   const names: string[] = [];
-  let at: unknown = project, nodeId: string | undefined, previous: string | number | undefined;
+  let at: unknown = project, nodeId: string | undefined, lineId: string | undefined, previous: string | number | undefined;
+  let disabled = false;
   for (const step of path) {
     if (!at || typeof at !== 'object') break;
+    const owner = at as { enabled?: boolean; blueprintDisabled?: boolean; action?: unknown };
+    if (owner.enabled === false && (typeof previous === 'number' || previous === 'controller' || previous === 'behavior')) disabled = true;
+    if (step === 'blueprintId' && (owner.blueprintDisabled || typeof owner.action === 'string' && owner.action !== 'blueprint')) disabled = true;
     at = (at as Record<string | number, unknown>)[step];
     if (at && typeof at === 'object' && !Array.isArray(at)) {
       const item = at as { id?: unknown; name?: unknown };
       if (typeof item.name === 'string' && item.name) names.push(item.name);
       if (previous === 'nodes' && typeof item.id === 'string') nodeId = item.id;
+      if (previous === 'lines' && typeof item.id === 'string') lineId = item.id;
     }
     previous = step;
   }
-  return { names: names.join(' / '), nodeId };
+  return { names: names.join(' / '), nodeId, lineId, disabled };
 }
 
 /** The interface control a reference belongs to, with the controls it is laid out among. */
@@ -101,17 +116,108 @@ function referenceControl(project: Project, path: ReferencePath): { component: U
   }
 }
 
+type ScriptLocation = Pick<Diagnostic, 'nodeId' | 'lineId' | 'ui' | 'gameFlow'>;
+
+function scriptLocation(project: Project, path: ReferencePath, nodeId?: string, lineId?: string): ScriptLocation {
+  if (path[0] === 'gameFlow') {
+    if (path[1] === 'beforeTitle') return { gameFlow: { phase: 'beforeTitle', stepId: project.gameFlow?.beforeTitle.steps[Number(path[3])]?.id } };
+    if (path[1] === 'beforeNewGame') return { gameFlow: { phase: 'beforeNewGame', stepId: project.gameFlow?.beforeNewGame[Number(path[2])]?.id } };
+  }
+  if (path[0] === 'ui') {
+    const component = referenceControl(project, path)?.component;
+    if (path[1] === 'customPages') return { ui: { page: 'custom', customPageId: project.ui.customPages[Number(path[2])]?.id, componentId: component?.id } };
+    if (path[1] === 'instances') return { ui: { page: component?.page ?? 'main', instanceId: project.ui.instances?.[Number(path[2])]?.id, componentId: component?.id } };
+    if (component) return { ui: { page: component.page, componentId: component.id } };
+  }
+  return { nodeId, lineId };
+}
+
+export function retiredScriptDiagnostics(project: Project): Diagnostic[] {
+  const graphs = projectGraphs(project);
+  const entries = new Map(graphs.filter(graph => graph.native).map(graph => [graph.id, graph]));
+  const scripts = new Map(project.assets.filter(asset => asset.kind === 'script' || /\.rpy$/i.test(asset.path)).map(asset => [asset.id, asset]));
+  const issues: Diagnostic[] = [];
+  const code = 'preview.godot.retiredScript';
+  const usedScripts = new Set<string>(), usedEntries = new Set<string>();
+  for (const game of project.minigames) {
+    if (game.mode !== 'script') continue;
+    const assetId = game.script?.assetId;
+    const script = assetId && scripts.get(assetId);
+    if (assetId) usedScripts.add(assetId);
+    const caller = project.nodes.find(node => node.kind === 'minigame' && node.template === 'custom' && node.minigameId === game.id);
+    issues.push({ severity: 'error', code, assetId, nodeId: caller?.id, ui: { page: 'custom', customPageId: game.uiPageId },
+      message: `小游戏“${game.name}”（${script ? script.name : '原脚本素材缺失'}）${retiredMinigameProblem}` });
+  }
+  const call = (graphId: string, owner: string, location: ScriptLocation) => {
+    const graph = entries.get(graphId);
+    if (!graph) return;
+    usedEntries.add(graphId);
+    issues.push({ severity: 'error', code, ...location,
+      message: `“${owner || '项目'}”调用了已停用的 Ren’Py 高级代码入口“${graph.name}”。请改用普通蓝图或受限脚本后再试玩、发布。` });
+  };
+  if (entries.size || scripts.size) for (const found of projectReferences(project)) {
+    const { path, id, kind } = found;
+    if (found.role !== 'use' || !(kind === 'graph' && entries.has(id) || kind === 'asset' && scripts.has(id))) continue;
+    if (path[0] === 'contentBrowser' || path[0] === 'extensions' || path[0] === 'ui' && (path[1] === 'prefabs' || path[1] === 'prefabInstances')) continue;
+    if (path[0] === 'minigames' && (path[2] === 'script' || path[2] === 'blueprintId' && project.minigames[Number(path[1])]?.mode !== 'blueprint')) continue;
+    const { names, nodeId, lineId, disabled } = referencePlace(project, path);
+    if (disabled) continue;
+    const location = scriptLocation(project, path, nodeId, lineId);
+    if (kind === 'graph') call(id, names, location);
+    else {
+      usedScripts.add(id);
+      issues.push({ severity: 'error', code, assetId: id, ...location,
+        message: `“${names || '项目'}”引用了已停用的 Ren’Py 脚本素材“${scripts.get(id)!.name}”。请替换引用后再试玩、发布。` });
+    }
+  }
+  if (entries.size) {
+    const commandCall = (command: string, owner: string, nodeId?: string) => {
+      const action = textCommandAction(project, command);
+      if (action?.kind === 'blueprint') call(action.blueprintId, owner, { nodeId });
+    };
+    for (const effect of project.effects) for (const command of effect.commands) commandCall(command, effect.name);
+    for (const graph of graphs) for (const node of graph.nodes) if (node.type === 'sceneAction') commandCall(String(node.properties.command ?? ''), graph.name, node.id);
+  }
+  for (const script of scripts.values()) if (!usedScripts.has(script.id)) issues.push({ severity: 'warning', code, assetId: script.id,
+    message: `旧版 Ren’Py 脚本素材“${script.name}”已保留，Godot 不会执行或发布该脚本。` });
+  for (const entry of entries.values()) if (!usedEntries.has(entry.id)) issues.push({ severity: 'warning', code,
+    message: `旧版 Ren’Py 高级代码入口“${entry.name}”已停用，原定义仅供查阅。` });
+  for (const manifest of project.runtimeExtensions ?? []) if (!graphs.some(graph => graph.native?.packageId === manifest.id)) issues.push({ severity: 'warning', code,
+    message: `旧版 Ren’Py 高级代码扩展“${manifest.name}”已停用，原清单仅供查阅。` });
+  return issues;
+}
+
 export function validateProject(input: Project): Diagnostic[] {
   const resolved = resolveUiControllerProject(input);
   return [...resolved.diagnostics, ...validatePlaybackProject(resolved.project)];
 }
 
 export function validatePlaybackProject(project: Project): Diagnostic[] {
-  const out: Diagnostic[] = [];
+  const out = retiredScriptDiagnostics(project);
+  let interactionObjectTargets: Set<string> | undefined;
   const add = (message: string, nodeId?: string, lineId?: string, severity: Diagnostic['severity'] = 'error') => out.push({ severity, message, nodeId, lineId });
   const ids = new Set<string>();
   const unique = (id: string, name: string, nodeId?: string) => { if (ids.has(id)) add(`标识重复：${name}`, nodeId); ids.add(id); };
+  const worldProblems = sceneWorldProblems(project, { checkSpawn: true });
+  for (const problem of worldProblems) out.push({ severity: 'error', code: 'sceneWorld', message: problem.message });
+  for (const message of sceneEventProblems(project)) out.push({ severity: 'error', code: 'sceneTrigger', message });
+  if (!worldProblems.length) {
+    for (const prefab of project.scenePrefabs ?? []) unique(prefab.id, `场景预制体「${prefab.name}」`);
+    for (const scene of project.scenes) for (const object of scene.objects ?? []) unique(object.id, `场景对象「${object.name}」`);
+  }
   for (const problem of gameRuntimeProblems(project)) add('游戏运行：' + problem.message);
+  if (project.storyObjects?.length) {
+    const problems = storyObjectProblems(project);
+    if (problems.length) {
+      const labels = new Map(storyObjectOptions(project).map(option => [storyObjectKey(option.target), option.label]));
+      for (const issue of problems) {
+        const object = project.storyObjects.find(item => item.id === issue.objectId)!;
+        const graph = project.blueprints.find(item => item.id === issue.graphId);
+        const label = [labels.get(storyObjectKey(object.target)), graph?.name].filter(Boolean).join(' / ');
+        out.push({ severity: 'error', code: 'storyObject.component', message: `在场组件「${label}」${issue.message}`, storyObjectId: object.id });
+      }
+    }
+  }
   if (project.gameRuntime) for (const problem of gameRuntimeBehaviorDispatch(project).problems) {
     const message = '游戏运行：' + problem.message;
     if (!out.some(issue => issue.message === message)) out.push({ severity: 'error', message, code: 'gameRuntime.component' });
@@ -165,6 +271,15 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
     }
   };
   const action = (a: StageAction, nodeId?: string, lineId?: string, effectStack = new Set<string>(), boundAssets = new Set<string>(), visualPath: (string | number)[] = []): void => {
+    if ('afterBlueprintId' in a && a.afterBlueprintId) {
+      const graph = projectGraphs(project).find(item => item.id === a.afterBlueprintId);
+      const problem = graph ? storyEventBlueprintProblem(project, graph, a.afterBlueprintInputs) : '绑定的蓝图已不存在，请重新选择或解除绑定。';
+      if (problem) add(`对象事件：${problem}`, nodeId, lineId);
+      const [command, call] = expandObjectEvent(a);
+      action(command, nodeId, lineId, effectStack, boundAssets, visualPath);
+      if (!problem) action(call, nodeId, lineId, effectStack);
+      return;
+    }
     if (a.kind === 'storyCue') {
       if (!lineId || effectStack.size || visualPath.at(-3) !== 'cues') add('剧情指令只能放在本句演出的指令轨上。', nodeId, lineId);
       return;
@@ -239,8 +354,17 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
     if (a.kind === 'blueprint') {
       const graph = projectGraphs(project).find(graph => graph.id === a.blueprintId);
       if (!graph) { add('调用的通用蓝图不存在。', nodeId, lineId); return; }
+      if (hasBoundBlueprintInputs(a)) {
+        const issue = !lineId || effectStack.size || visualPath.length ? '请在本句主指令中绑定蓝图输入。' : blueprintInputBindingProblem(project, graph, a.inputs, a.inputBindings);
+        if (issue) add(issue, nodeId, lineId);
+      }
+      if (a.outputs && Object.keys(a.outputs).length) {
+        const issue = !lineId || effectStack.size || visualPath.length ? '请在本句主指令中接收蓝图结果。' : blueprintOutputProblem(project, graph, a.outputs);
+        if (issue) add(issue, nodeId, lineId);
+      }
       for (const key of Object.keys(a.inputs ?? {})) if (!graph.exposedInputs.some(pin => pin.id === key)) add(`蓝图“${graph.name}”已移除一个调用参数，请重新选择参数。`, nodeId, lineId);
       for (const pin of graph.exposedInputs) {
+        if (a.inputBindings && Object.hasOwn(a.inputBindings, pin.id)) continue;
         const value = a.inputs?.[pin.id] ?? pin.defaultValue;
         if (value === undefined || value === '') { if (pin.required) add(`请填写蓝图“${graph.name}”的“${pin.name}”。`, nodeId, lineId); continue; }
         if (['number', 'boolean', 'string'].includes(pin.dataType) && typeof value !== pin.dataType) add(`蓝图“${graph.name}”的“${pin.name}”类型不正确。`, nodeId, lineId);
@@ -263,7 +387,6 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
 
   for (const a of project.assets) {
     unique(a.id, a.name);
-    if (a.kind === 'script' && (!/\.rpy$/i.test(a.path) || gameAssetPolicy(a.path, [], project.resourceSettings?.directory).problem)) out.push({ severity: 'error', message: `脚本素材必须是资源目录或 scripts 中的 .rpy 文件：${a.name}`, assetId: a.id });
     if (/^[a-zA-Z]:|^[\\/]|\0/.test(a.path) || a.path.replaceAll('\\', '/').split('/').some(p => p === '..' || p.includes(':'))) {
       out.push({ severity: 'error', message: `素材路径必须位于项目内：${a.name}`, assetId: a.id });
     }
@@ -426,12 +549,19 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
   if (project.scenes.length === 0) add('项目至少需要一个场景。');
   for (const node of project.nodes) {
     unique(node.id, node.name, node.id);
-    if (!scenes.has(node.sceneId)) add('节点所属场景不存在。', node.id);
-    const exits = targets(node);
-    for (const edge of exits) {
-      if (!edge.target && ((node.kind === 'interaction' && (edge.port === 'cancel' || (edge.port === 'timeout' && node.timeoutSeconds === 0))) || (node.kind === 'minigame' && edge.port === 'cancel'))) continue;
-      if (!edge.target) add(`“${node.name}”有未连接的出口。`, node.id);
-      else if (!nodes.has(edge.target)) add(`“${node.name}”连接的节点已不存在。`, node.id);
+    if (node.kind === 'exploration') {
+      for (const message of explorationProblems(project, node)) {
+        if (!worldProblems.some(problem => problem.message === message)) {
+          out.push({ severity: 'error', code: 'exploration', nodeId: node.id, message });
+        }
+      }
+    } else {
+      if (!scenes.has(node.sceneId)) add('节点所属场景不存在。', node.id);
+      for (const edge of targets(node)) {
+        if (!edge.target && ((node.kind === 'interaction' && (edge.port === 'cancel' || (edge.port === 'timeout' && node.timeoutSeconds === 0))) || (node.kind === 'minigame' && edge.port === 'cancel'))) continue;
+        if (!edge.target) add(`“${node.name}”有未连接的出口。`, node.id);
+        else if (!nodes.has(edge.target)) add(`“${node.name}”连接的节点已不存在。`, node.id);
+      }
     }
     const transitionExits = node.transitions ? storyTransitionPorts(node, project) : [];
     for (const [port, transition] of Object.entries(node.transitions ?? {})) {
@@ -493,6 +623,10 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
           if (!hotspot.name.trim()) add('互动区域名称不能为空。', node.id);
           if (hotspot.x + hotspot.width > 1.001 || hotspot.y + hotspot.height > 1.001) add('互动区域超出了画面边界。', node.id);
           if (hotspot.characterId && !characters.has(hotspot.characterId)) add('互动区域关联的角色不存在。', node.id);
+          if (hotspot.objectTarget) {
+            interactionObjectTargets ??= new Set(projectStageObjects(project).map(object => stageObjectTargetKey(object.target)));
+            if (!interactionObjectTargets.has(stageObjectTargetKey(hotspot.objectTarget))) add(`互动区域“${hotspot.name || hotspot.id}”绑定的舞台对象已不存在，请重新选择角色实例或视觉对象。`, node.id);
+          }
           if (hotspot.condition) condition(hotspot.condition, node.id);
         }
         break;
@@ -762,13 +896,9 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
       const graph = projectGraphs(project)?.find(item => item.id === game.blueprintId);
       if (!graph) add(`小游戏“${game.name}”绑定的逻辑蓝图不存在。`);
       else if (graph.kind !== 'minigame') add(`小游戏“${game.name}”应绑定“小游戏逻辑”用途的蓝图。`);
-    } else {
-      const script = assets.get(game.script?.assetId ?? '');
-      if (!script || script.kind !== 'script') add(`小游戏“${game.name}”绑定的 Ren'Py 脚本不存在。`);
-      if (!game.script?.entry) add(`小游戏“${game.name}”尚未填写脚本入口 Label。`);
     }
   }
-  out.push(...stageObjectProblems(project));
+  out.push(...stageObjectProblems(project, { retiredScriptsReported: true }));
   if (project.ui.activeInstanceId && !project.ui.instances?.some(instance => instance.id === project.ui.activeInstanceId)) add('当前界面实例不存在。');
   for (const instanceId of [undefined, ...(project.ui.instances ?? []).map(instance => instance.id)]) {
     const scoped = { ...project, ui: { ...project.ui, activeInstanceId: instanceId } };
@@ -825,7 +955,9 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
   });
 
   // Only unconditional, noninteractive cycles are certainly nonterminating.
-  const instantaneous = new Set(project.nodes.filter(n => !['condition', 'choice', 'interaction', 'minigame', 'end', 'return'].includes(n.kind) && !(n.kind === 'passage' && n.lines.some(l => l.text.trim() || l.actions.some(a => a.kind === 'pause' && a.seconds > 0)))).map(n => n.id));
+  const instantaneous = new Set(project.nodes.filter(node => !['condition', 'choice', 'interaction', 'exploration', 'minigame', 'end', 'return'].includes(node.kind)
+    && !(node.kind === 'passage' && node.lines.some(line => line.text.trim() || line.actions.some(action => action.kind === 'pause' && action.seconds > 0))))
+    .map(node => node.id));
   const indegree = new Map([...instantaneous].map(id => [id, 0]));
   for (const id of instantaneous) for (const edge of targets(nodes.get(id)!)) if (edge.target && instantaneous.has(edge.target)) indegree.set(edge.target, indegree.get(edge.target)! + 1);
   const ready = [...instantaneous].filter(id => indegree.get(id) === 0);

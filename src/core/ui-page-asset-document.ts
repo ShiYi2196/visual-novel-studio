@@ -4,10 +4,16 @@ import { blueprintGraphSchema, blueprintVariableSchema, customUiPageSchema, uiAn
 import { projectShape, referenceContext, visitReferences, type ReferenceKind, type ReferencePath } from './project-references';
 import { isTimelineResource, projectGraphs } from './project-resources';
 import { uiClickPlanSchema } from './ui-interaction-stack-schema';
-import { builtinUiPages } from './ui-page-catalog';
+import { builtinUiPages, uiPageHiddenByDefault, type BuiltinUiPage } from './ui-page-catalog';
 
 const systemPages = Object.keys(builtinUiPages).map(slot => 'ui:' + slot);
 const systemIds = new Set(systemPages);
+function canOmitEmptyPage(theme: UiTheme, pageId: string) {
+  if (!systemIds.has(pageId)) return false;
+  const role = pageId.slice(3) as BuiltinUiPage;
+  return uiPageHiddenByDefault(role) || !!theme.disabledPages?.includes(role);
+}
+
 const identity = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const pageIdSchema = z.string().refine(id => systemIds.has(id) || identity.safeParse(id).success, '页面标识无效。');
 const layer = z.strictObject({ settings: uiPageSettingsSchema.optional(), components: z.array(uiComponentSchema).max(uiComponentLimit).optional() });
@@ -293,7 +299,7 @@ export function splitUiPageDocuments(source: Project, omitEmptyPages = false): S
   if (ui.animations) ui.animations = takeItems(ui.animations, clip => known(clip.pageId), (id, clip) => (page(id).animations ??= []).push(clip), runs => order.animations = runs);
   if (ui.prefabInstances) ui.prefabInstances = takeItems(ui.prefabInstances, mount => known(mount.pageId), (id, mount) => (page(id).prefabInstances ??= []).push(mount), runs => order.prefabInstances = runs);
   if (ui.clickPlans) ui.clickPlans = takeItems(ui.clickPlans, plan => owners.plan(plan.id), (id, plan) => (page(id).clickPlans ??= []).push(plan), runs => order.clickPlans = runs);
-  const documents = [...pages.values()].filter(doc => !omitEmptyPages || Object.keys(doc).length > 1 || !doc.pageId.startsWith('ui:') || !source.ui.disabledPages?.includes(doc.pageId.slice(3) as UiComponent['page']) && !builtinUiPages[doc.pageId.slice(3) as keyof typeof builtinUiPages]?.authoringRetired);
+  const documents = [...pages.values()].filter(doc => !omitEmptyPages || Object.keys(doc).length > 1 || !canOmitEmptyPage(source.ui, doc.pageId));
   order.pageIds = documents.map(doc => doc.pageId);
   if (documents.length !== pages.size) order.omittedBuiltins = [...pages.keys()].filter(id => !order.pageIds.includes(id));
   return { project, pages: documents, order };
@@ -366,7 +372,7 @@ export function joinUiPageDocuments(input: unknown): Project {
   const { project: shared, pages: documents, order } = input as SplitUiPageDocuments;
   const pages = uniqueBy(documents, page => page.pageId, '页面文档'), ids = uniqueBy(order.pageIds, id => id, '索引中的页面');
   const omitted = new Set(order.omittedBuiltins ?? []);
-  if (omitted.size !== (order.omittedBuiltins?.length ?? 0) || [...omitted].some(id => ids.has(id) || !shared.ui.disabledPages?.includes(id.slice(3) as UiComponent['page']) && !builtinUiPages[id.slice(3) as keyof typeof builtinUiPages].authoringRetired)
+  if (omitted.size !== (order.omittedBuiltins?.length ?? 0) || [...omitted].some(id => ids.has(id) || !canOmitEmptyPage(shared.ui, id))
     || ids.size !== pages.size || [...ids.keys()].some(id => !pages.has(id)) || systemPages.some(id => !ids.has(id) && !omitted.has(id))) invalid('页面文档集合与索引不一致，有缺页或多余页面。');
   const schemes = uniqueBy(shared.ui.instances ?? [], scheme => scheme.id, '方案'), schemePositions = uniqueBy(order.schemes ?? [], position => position.schemeId, '索引中的方案');
   const bases = new Map<string, Layer>(), variants = new Map<string, Map<string, Layer>>();

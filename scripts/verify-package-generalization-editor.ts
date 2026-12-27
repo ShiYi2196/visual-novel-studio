@@ -70,7 +70,7 @@ async function screenshot(harness: Harness, page: Page, name: string) {
 
 async function check(harness: Harness, id: string, name: string, action: (evidence: Record<string, unknown>) => Promise<void>) {
   const entry: Check = { id, name, status: 'running', evidence: {} }; harness.checks.push(entry);
-  await saveJson(harness.run, 'report.json', { scope: 'Electron 源码开发版综合验收；不代替真实 Ren’Py 游戏验收', checks: harness.checks });
+  await saveJson(harness.run, 'report.json', { scope: 'Electron 源码开发版综合验收', checks: harness.checks });
   try { await action(entry.evidence); entry.status = 'passed'; }
   catch (error) {
     entry.status = 'failed'; entry.error = failure(error);
@@ -78,7 +78,7 @@ async function check(harness: Harness, id: string, name: string, action: (eviden
       if (!page.isClosed()) await screenshot(harness, page, 'failure-' + id + '-' + editor.role + '-' + index).catch(() => undefined);
     }
     throw error;
-  } finally { await saveJson(harness.run, 'report.json', { scope: 'Electron 源码开发版综合验收；不代替真实 Ren’Py 游戏验收', checks: harness.checks }); }
+  } finally { await saveJson(harness.run, 'report.json', { scope: 'Electron 源码开发版综合验收', checks: harness.checks }); }
 }
 
 async function openExtensions(editor: GeneralizationEditor) {

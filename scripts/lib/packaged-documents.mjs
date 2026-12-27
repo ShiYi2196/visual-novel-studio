@@ -13,7 +13,7 @@ export function bundledDocumentMappings(metadata, portable = false) {
   assert.ok(resources.some(item => item.from === 'docs/README.md' && item.to === 'README.md'), 'The packaged README is missing.');
   const mappings = new Map([['resources/README.md', 'docs/README.md'], ...docFolder.filter.map(name => [`resources/docs/${name}`, `docs/${name}`])]);
   const content = resources.find(item => item.from === 'resources' && item.to === 'resources');
-  for (const name of ['CONTENT-NOTICES.md', 'THIRD-PARTY-NOTICES.txt']) {
+  for (const name of ['CONTENT-NOTICES.md']) {
     assert.ok(content?.filter?.includes(name), `The packaged notice is missing: ${name}`);
     mappings.set(`resources/resources/${name}`, `resources/${name}`);
   }

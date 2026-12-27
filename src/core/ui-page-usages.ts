@@ -93,7 +93,8 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
   }
   if (uiGameOverEnabled(project)) system('gameOver', 'ending', '剧情结束时显示');
   const shortcut = uiMenuShortcut(theme), shortcutPage = shortcut && uiActionPages[shortcut];
-  if (shortcutPage) system(shortcutPage, 'shortcut', 'Esc / 鼠标右键打开' + (theme.menuShortcutPage && theme.menuShortcutPage !== shortcut ? '（原菜单已停用，使用可用菜单）' : ''), { setting: 'menuShortcut' });
+  if (shortcutPage) system(shortcutPage, 'shortcut', !theme.menuShortcutPage ? '成品中按 Esc 打开（默认）'
+    : 'Esc / 鼠标右键打开' + (theme.menuShortcutPage !== shortcut ? '（原菜单已停用，使用可用菜单）' : ''), { setting: 'menuShortcut' });
   const nativeButtons = (from: BuiltinUiPage, buttons: typeof uiMainButtons, label: string, replace = false) => {
     for (const [action] of buttons) {
       const target = uiActionPages[action];
@@ -221,8 +222,8 @@ export function collectUiPageUsages(authoredProject: Project): Map<string, UiPag
       const preset = project.gamePresets?.find(item => item.id === node.presetId);
       if (preset) add(preset.pageId, { key: 'preset:' + node.id, label: `剧情 · ${node.name} / ${preset.name}`, storyNodeId: node.id });
     }
-    if (node.kind === 'passage') for (const line of node.lines) line.actions.forEach((action, index) => {
-      const use = { key: line.id + ':' + index, label: '剧情 · ' + node.name + ' / ' + (line.text.slice(0, 24) || '演出'), storyNodeId: node.id, lineId: line.id };
+    if (node.kind === 'passage') for (const [lineIndex, line] of node.lines.entries()) line.actions.forEach((action, index) => {
+      const use = { key: line.id + ':' + index, label: '剧情 · ' + node.name + ' · 第 ' + (lineIndex + 1) + ' 句 / ' + (line.text.slice(0, 24) || '演出'), storyNodeId: node.id, lineId: line.id };
       if (action.kind === 'blueprint') call(action.blueprintId, { ...use, graphId: action.blueprintId });
       if (action.kind === 'chapter') add(systemPageTarget(project, 'chapterTitle'), use);
     });

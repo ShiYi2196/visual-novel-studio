@@ -10,11 +10,9 @@ export function parameterPreferenceSource(project: Pick<Project, 'gameRuntime'> 
 }
 
 export function replacesStandardPreferences(components: readonly UiComponent[], project?: Pick<Project, 'gameRuntime'>): boolean {
-  // Older authored layouts signalled a completely custom page with this full set.
-  // Assigning one template to a system slot only replaces that individual row.
   const sliders = new Set<PlayerPreference>(), actions = new Set<UiComponent['action']>();
   for (const component of components) {
-    if (component.page !== 'preferences' || component.template || component.templatePart || component.kind === 'preference' && component.nativeSlot) continue;
+    if (component.page !== 'preferences' || component.kind === 'preference' && component.nativeSlot) continue;
     const preference = component.parameterId ? parameterPreferenceSource(project, component.parameterId)?.preference : component.preference;
     if (component.kind === 'preference' && preference) sliders.add(preference);
     if (component.kind === 'button') actions.add(component.action);
@@ -28,28 +26,28 @@ export type PlayerPreference = typeof playerPreferenceKeys[number];
 export const preferenceSliderSlot = (key: PlayerPreference) => 'preferences:' + key;
 /** An explicitly additional row must not enter the legacy channel-to-system-slot inference. */
 export const extraPreferenceSlot = 'extra';
-export const showsSliderPercentage = (component: UiComponent) => component.slider?.showPercentage ?? (component.templatePart === 'slider');
+export const showsSliderPercentage = (component: UiComponent) => component.slider?.showPercentage ?? false;
 
 /** Copies cannot inherit a system slot. Managed children already express “additional” through their role. */
 export function nativeSlotForCopy(component: UiComponent): string | undefined {
-  return component.kind === 'preference' && component.templatePart !== 'slider' && component.nativeSlot ? extraPreferenceSlot : undefined;
+  return component.kind === 'preference' && component.nativeSlot ? extraPreferenceSlot : undefined;
 }
 
 /** A template may control any channel while occupying a separately selected system slot. */
 export function replacesPreferenceSlider(component: UiComponent, key: PlayerPreference, project?: Pick<Project, 'gameRuntime'>): boolean {
   if (component.page !== 'preferences' || component.kind !== 'preference') return false;
-  if (component.nativeSlot || component.templatePart === 'slider') return component.nativeSlot === preferenceSliderSlot(key);
+  if (component.nativeSlot) return component.nativeSlot === preferenceSliderSlot(key);
   return (component.parameterId ? parameterPreferenceSource(project, component.parameterId)?.preference : component.preference) === key;
 }
 
 export function replacesVoiceSlider(component: UiComponent, characterId?: string, project?: Pick<Project, 'gameRuntime'>): boolean {
   const source = component.parameterId ? parameterPreferenceSource(project, component.parameterId) : { preference: component.preference, characterId: component.preferenceCharacterId };
-  return component.page === 'voiceSettings' && component.kind === 'preference' && !component.nativeSlot && component.templatePart !== 'slider'
+  return component.page === 'voiceSettings' && component.kind === 'preference' && !component.nativeSlot
     && source?.preference === 'characterVolume' && source.characterId === characterId;
 }
 
 export function replacesPreferenceAction(component: UiComponent, action: NonNullable<UiComponent['action']>): boolean {
-  return component.page === 'preferences' && component.kind === 'button' && !component.template && !component.templatePart && component.action === action;
+  return component.page === 'preferences' && component.kind === 'button' && component.action === action;
 }
 
 export type NumberDisplay = 'number' | 'percent';

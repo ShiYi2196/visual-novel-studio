@@ -1,6 +1,6 @@
 import { cloneData } from "./project-mutation";
 import type { UiButtonState, UiComponent } from './model';
-import { extraPreferenceSlot, nativeSlotForCopy, showsSliderPercentage } from './preferences';
+import { nativeSlotForCopy } from './preferences';
 import { projectUiObjectComponents, uiHierarchyDepthLimit, uiObjectComponentHasInput, uiObjectParentId, uiObjectStateSources, uiVisualStateResolver } from './ui-object-projection';
 import { resolveUiLayout, uiLayoutViewport, uiLayoutValues, uiLayoutProblem, uiLayoutPropertyFields, uiInverse, uiMultiply, uiTransformPoint, uiDecomposeLinear, type UiLayoutGeometry } from './ui-layout';
 import { remapUiControllerTargets } from './ui-controller-schema';
@@ -21,9 +21,9 @@ export interface UiListChange { id: string; change: Partial<UiComponent> }
 export function reorderUiList(components: readonly UiComponent[], id: string, targetId: string, placement: 'before' | 'after', viewport = uiLayoutViewport): UiListChange[] {
   const source = components.find(c => c.id === id), target = components.find(c => c.id === targetId);
   if (!source || !target || source.page !== target.page || uiSubtreeIds(components, id).has(targetId)) throw new Error('请选择同页中不属于该子树的列表位置。');
-  if (source.objectId || target.objectId) throw new Error('同一对象上的组件不能单独调整层级；请移动所属对象。');
+  if (!source.objectRoot || !target.objectRoot) throw new Error('同一对象上的组件不能单独调整层级；请移动所属对象。');
   const page = components.filter(c => c.page === source.page);
-  const original = uiListOrder(page).filter(c => !c.objectId && c.parentId === target.parentId);
+  const original = uiListOrder(page).filter(c => c.objectRoot && c.parentId === target.parentId);
   const next = original.filter(c => c.id !== id);
   const index = next.findIndex(c => c.id === targetId) + (placement === 'after' ? 1 : 0);
   next.splice(index, 0, source);
@@ -164,16 +164,8 @@ export function resolveUiHierarchy(components: readonly UiComponent[], options: 
   return uiPaintOrder(components).map(c => resolve(c));
 }
 
-/** A part keeps its materialized appearance when leaving its owner. Its own descendants are unaffected. */
-export function detachedUiPartFields(component: UiComponent): Pick<UiComponent, 'templatePart' | 'templateFontSize' | 'nativeSlot' | 'slider'> {
-  if (!component.templatePart) return {};
-  return { templatePart: undefined, templateFontSize: undefined,
-    ...(component.templatePart === 'slider' && component.kind === 'preference'
-      ? { nativeSlot: component.nativeSlot || extraPreferenceSlot, slider: { ...component.slider, showPercentage: showsSliderPercentage(component) } } : {}) };
-}
-
 /** Preserve the complete affine frame; reject unrepresentable shear instead of moving a subtree. */
-export function reparentUiComponent(components: readonly UiComponent[], id: string, parentId?: string, viewport = uiLayoutViewport): Pick<UiComponent, 'parentId' | 'x' | 'y' | 'width' | 'height' | 'childLayer' | 'inheritState' | 'layout' | 'templatePart' | 'templateFontSize' | 'nativeSlot' | 'slider'> {
+export function reparentUiComponent(components: readonly UiComponent[], id: string, parentId?: string, viewport = uiLayoutViewport): Pick<UiComponent, 'parentId' | 'x' | 'y' | 'width' | 'height' | 'childLayer' | 'inheritState' | 'layout'> {
   const c = components.find(c => c.id === id), parent = components.find(c => c.id === parentId);
   if (!c || parentId && (!parent || parent.page !== c.page || uiSubtreeIds(components, id).has(parentId))) throw new Error('请选择同页中不属于该子树的父对象。');
   if (c.objectId || parent?.objectId) throw new Error('同一对象上的组件不能单独调整父级；请选择所属对象，或创建子对象。');
@@ -197,7 +189,6 @@ export function reparentUiComponent(components: readonly UiComponent[], id: stri
   const changed = Math.abs(transform.rotation-layout.rotation)>1e-8 || Math.abs(transform.scaleX-layout.scaleX)>1e-8 || Math.abs(transform.scaleY-layout.scaleY)>1e-8;
   const result = { parentId, x: (position.x-target.slot.x)/target.basis.width-layout.anchorX, y: (position.y-target.slot.y)/target.basis.height-layout.anchorY,
     width: world.width/target.basis.width, height: world.height/target.basis.height,
-    ...(c.parentId !== parentId ? detachedUiPartFields(c) : {}),
     ...(changed ? { layout: { ...c.layout, version: 1, ...transform } } : {}),
     ...(parentId ? { childLayer: c.childLayer ?? 'foreground' as const, inheritState: c.inheritState ?? c.kind !== 'button' } : {}),
   };
@@ -211,7 +202,6 @@ export function duplicateUiSubtree(components: readonly UiComponent[], id: strin
   const subtree = uiSubtreeIds(components, id), ids = new Map([...subtree].map(id => [id, newId()]));
   return components.filter(c => subtree.has(c.id)).map(c => {
     const copy = cloneData(c);
-    if (c.id === id) Object.assign(copy, detachedUiPartFields(copy));
     return { ...copy, id: ids.get(c.id)!, nativeSlot: nativeSlotForCopy(copy),
       name: ((c.name || c.text || c.kind) + ' 副本').slice(0, 120), parentId: c.parentId ? ids.get(c.parentId) ?? c.parentId : undefined,
       ...(c.objectId ? { objectId: ids.get(c.objectId) ?? c.objectId } : {}),

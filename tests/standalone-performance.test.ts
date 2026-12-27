@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
@@ -10,12 +11,11 @@ import { createProject, projectSchema } from '../src/core/model';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
 import { bindPerformanceBlueprint, editablePerformanceTarget, performanceKind, performanceTargetAt, performanceWorkspaceDraft, targetPerformance } from '../src/core/performance-workspace';
-import { isStandaloneNode, standaloneChapter } from '../src/core/standalone-performance';
+import { isStandaloneNode } from '../src/core/standalone-performance';
 import { parseProject } from '../src/desktop/project-store';
 import { renameBlueprint } from '../src/core/blueprint-names';
 import { stageEditedProject } from '../src/core/stage-edit';
-import { compileProject } from '../src/runtime/compiler';
-import { performanceTimeline, arrangePerformanceTimeline } from '../src/core/performance-timeline';
+import { performanceTimeline } from '../src/core/performance-timeline';
 
 function chapterTextFixture() {
   const base = createProject('章节文本');
@@ -166,28 +166,9 @@ test('独立演出与同段后续台词在文本回写和舞台编辑后仍分�
   const next = replay.project.nodes.flatMap(node => node.kind === 'passage' ? node.lines : []);
   assert.deepEqual(next.map(line => [!!line.silent, line.text, line.actions.length]), lines.map(line => [!!line.silent, line.text, line.actions.length]));
   assert.deepEqual(next[0].actions, [{ kind: 'pause', seconds: 3 }]);
-  const compiled = compileProject(replay.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const output = Object.values(compiled.files).join('\n');
-  const storyLines = compiled.files['game/story.rpy'].split('\n');
-  const lineCode = (id: string) => storyLines.filter((_, i) => compiled.sourceMap['game/story.rpy:' + (i + 1)]?.lineId === id).join('\n');
-  const silent = lineCode(next[0].id), following = lineCode(next[1].id), withActions = lineCode(next[2].id);
-  const begin = silent.indexOf('$ vn_performance_begin('), wait = silent.indexOf('$ vn_performance_pause(3)'), finish = silent.indexOf('$ vn_performance_finish(');
-  assert.ok(begin >= 0 && wait > begin && finish > wait, '独立演出在自己的行内开始、等待三秒并完成');
-  const followingLabel = following.match(/^label (vn_line_\w+):$/m)?.[1];
-  assert.ok(followingLabel);
+  assert.deepEqual(validateProject(replay.project).filter(issue => issue.severity === 'error'), []);
   const followingNode = replay.project.nodes.find(node => node.kind === 'passage' && node.lines.some(line => line.id === next[1].id));
   assert.ok(followingNode);
-  assert.ok(silent.indexOf(`jump vn_node_${followingNode.id}`) > finish, '独立演出完成后才进入后续对白段落');
-  const followingEntry = storyLines.filter((_, i) => { const origin = compiled.sourceMap['game/story.rpy:' + (i + 1)]; return origin?.nodeId === followingNode.id && !origin.lineId; }).join('\n');
-  assert.ok(followingEntry.includes(`jump ${followingLabel}`), '后续段落从自己的第一句对白继续');
-  assert.match(silent, /\n        pause 3\n/);
-  assert.doesNotMatch(silent, /下一句|配合台词/);
-  assert.match(following, /\n    "下一句" id vn_say_/);
-  assert.doesNotMatch(following, /vn_performance_begin\(|vn_performance_finish\(|pause 3/);
-  assert.match(withActions, /\$ vn_performance_pause\(1\)[\s\S]*\n    "配合台词" id vn_say_/);
-  assert.doesNotMatch(withActions, /vn_performance_begin\(|vn_performance_finish\(/);
-  assert.doesNotMatch(output, /window hide/);
 });
 
 test('独立演出支持按名称调用、重命名以及工程保存', () => {

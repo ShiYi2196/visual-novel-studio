@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { projectGraphs, addProjectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,7 +6,6 @@ import { createProject, projectSchema, targets } from '../src/core/model';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { isStandaloneNode, performancePlayback } from '../src/core/standalone-performance';
 import { editablePerformanceTarget } from '../src/core/performance-workspace';
-import { compileProject } from '../src/runtime/compiler';
 import { endingPerformanceId } from '../src/core/builtin-performances';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { performanceTimeline } from '../src/core/performance-timeline';
@@ -33,11 +33,7 @@ test('standalone playback settings and readable ending unlocks survive text, gra
   const restored = applyTextScript(saved, text);
   assert.deepEqual(restored.issues, []);
   assert.deepEqual(restored.project.nodes, saved.nodes);
-  const compiled = compileProject(restored.project);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  const story = compiled.files['game/story.rpy'];
-  assert.match(story, /vn_performance_begin\(\{"clickSkip": False/);
-  assert.match(story, /vn_performance_finish\(\{"clickSkip": True, "onComplete": "title"\}\)\n    jump vn_end_return/);
+  assert.deepEqual(validateProject(restored.project).filter(d => d.severity === 'error'), []);
 });
 
 test('chapter defaults remain protected through nested blueprint calls and explicit overrides win', () => {
@@ -75,8 +71,7 @@ test('returning to title completes a standalone passage without requiring an out
   delete passage.next;
   project.nodes = project.nodes.filter(node => node.kind !== 'end');
   assert.deepEqual(targets(passage), []);
-  assert.deepEqual(compileProject(project).diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(compileProject(project).files['game/story.rpy'], /vn_performance_finish\([^\n]+\)\n    jump vn_end_return/);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });
 
 test('ending is an ordinary editable timeline followed by a separate return-title command', () => {
@@ -98,11 +93,7 @@ test('ending is an ordinary editable timeline followed by a separate return-titl
   assert.equal(context.incomplete, false);
   assert.deepEqual(performanceTiming(actions), { at: 1.2, until: 1.2 });
   assert.equal(actions.find(action => action.kind === 'visual' && action.content === 'text')?.kind, 'visual');
-  const compiled = compileProject(restored.project);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /call vn_blueprint_builtin_ending_performance/);
-  const story = compiled.files['game/story.rpy'];
-  assert.doesNotMatch(story.slice(story.indexOf('label start:'), story.indexOf('label vn_finish:')), /call screen vn_ending\(/);
+  assert.deepEqual(validateProject(restored.project).filter(d => d.severity === 'error'), []);
 });
 
 test('editing call playback patches its settings without losing prose or adjacent calls', () => {

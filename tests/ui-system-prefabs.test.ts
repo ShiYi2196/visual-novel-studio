@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildExtension } from '../src/core/extension-authoring';
 import { createAuthoringProject, createProject, projectSchema, type Project, type UiComponent } from '../src/core/model';
-import { audioSourceProjectFormat, gameRuntimeProjectFormat, pageAndBindingFormat } from '../src/core/project-format';
+import { audioSourceProjectFormat, pageAndBindingFormat } from '../src/core/project-format';
 import { editableConfirmationInterface } from '../src/core/ui-dialog-contract';
 import { gameRuntimeSlots } from '../src/core/game-runtime';
 import { parameterPreferenceSource } from '../src/core/preferences';
@@ -11,13 +11,12 @@ import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import { baseConfirmationInterface } from '../src/core/ui-confirmation-schema';
 import { uiHierarchyProblems } from '../src/core/ui-hierarchy';
 import { removeUiObjects } from '../src/core/ui-hierarchy-edit';
-import { builtinUiPages, uiQuickButtons } from '../src/core/ui-page-catalog';
+import { uiPageHiddenByDefault, uiQuickButtons, uiSystemPageRoles } from '../src/core/ui-page-catalog';
 import { uiPropertyControlDesignSnapshot } from '../src/core/ui-property-control-snapshot';
 import { detachUiPrefabInstance, instantiateUiPrefab, uiPrefabProblems } from '../src/core/ui-prefab';
 import { planUiPrefabUpdate, updateUiPrefabFromInstance } from '../src/core/ui-prefab-update';
 import { placeSystemUiPrefab, systemInstancesToUnpack, systemPrefabPlacementProblem } from '../src/core/ui-system-prefab-placement';
 import { buildSystemUiPrefab, systemPrefabSourceId } from '../src/core/ui-system-prefabs';
-import { createScreens } from '../src/runtime/screens';
 import { expectCandidate, install, sha256 } from './helpers/extension-packages';
 
 const objects = (project: Project, page: UiComponent['page']) => project.ui.components.filter(component => component.page === page);
@@ -28,7 +27,7 @@ test('空白作品的所有内置页直接使用无外部依赖的对象化布�
   assert.deepEqual(old.ui.components, []); assert.equal(old.ui.pages, undefined); assert.equal(old.ui.prefabInstances, undefined);
   const project = projectSchema.parse(createAuthoringProject('无美术开场'));
   assert.deepEqual(project.assets, []); assert.deepEqual(project.ui.disabledPages, ['pause', 'chapterSelect', 'voiceSettings', 'staff', 'keyboard', 'chapterTitle']);
-  const offered = (Object.keys(builtinUiPages) as (keyof typeof builtinUiPages)[]).filter(page => !builtinUiPages[page].authoringRetired);
+  const offered = uiSystemPageRoles.filter(page => !uiPageHiddenByDefault(page));
   assert.deepEqual(Object.keys(project.ui.pages!).sort(), [...offered].sort());
   for (const page of offered) {
     assert.deepEqual(project.ui.pages?.[page], page === 'say' ? { layout: 'custom', showQuickMenu: false } : { layout: 'custom' });
@@ -175,19 +174,4 @@ test('确认窗口跨作品保留作者修改；普通页保留动态提示，�
   assert.ok(rows.some(item => item.id === placed));
   assert.deepEqual(rows.find(item => item.propertyControls?.text?.stack)?.propertyControls?.text?.stack?.base, { kind: 'pageInput', pageId: destination, parameterId: 'message' });
   assert.ok(rows.some(item => item.text === '立即购买')); assert.deepEqual(resolveUiControllerPage(installed, rows, destination).problems, []);
-});
-
-test('新作者界面生成真实标题动作、Ren’Py 对白标识、动态列表和无重复的快捷菜单', () => {
-  const project = createAuthoringProject(), compiled = createScreens(project);
-  const screen = (name: string) => compiled.split(`\nscreen ${name}(`)[1]?.split('\nscreen ')[0] ?? '';
-  const start = objects(project, 'main').find(component => component.action === 'start')!;
-  assert.ok(compiled.includes(`vn_component_${start.id}`)); assert.doesNotMatch(screen('main_menu'), /vn_main_start|vbox:/);
-  assert.match(screen('quick_menu'), /and False:/); assert.match(compiled, /vn_dialogue_text .*id "what"/);
-  assert.match(compiled, /use vn_choice_items\(items,/); assert.match(compiled, /use vn_skin_slots\(/);
-  const binding = gameRuntimeSlots(project).find(slot => slot.key === 'dialogueOpacity')?.binding;
-  assert.ok(binding?.source === 'parameter');
-  assert.ok(compiled.includes(binding.parameterId));
-  assert.ok(project.ui.components.some(component => component.propertyControls?.opacity?.stack?.base.kind === 'variable' && component.propertyControls.opacity.stack.base.variableId === binding.parameterId));
-  assert.ok(project.ui.components.every(component => !component.style?.playerOpacity));
-  const old = createScreens(createProject()); assert.match(old, /vn_main_start/); assert.doesNotMatch(old.split('screen quick_menu():')[1].split('screen vn_game_menu')[0], /and False:/);
 });

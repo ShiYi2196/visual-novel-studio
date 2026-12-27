@@ -6,7 +6,6 @@ import { createUiComponent, uiPaletteKinds } from '../src/core/ui-component-cata
 import { addUiObjectComponent, addUiObjectStageDisplay, insertUiObject, uiObjectComponentOptions } from '../src/core/ui-objects';
 import { insertUiObjectRecipe } from '../src/core/ui-object-recipes';
 import { uiPropertyApplies, uiPropertyDefault, uiPropertyDefaults } from '../src/core/ui-properties';
-import { createScreens } from '../src/runtime/screens';
 import { refreshUnifiedImageContent } from '../scripts/lib/unified-image-content';
 
 test('只提供图像，不再创建底板或为它执行隐式兼容转换', () => {
@@ -48,7 +47,6 @@ test('图像纯色及交互状态进入共享属性、蓝图赋值和原生绘�
   assert.equal(uiPropertyDefault(project, image, 'pressedBackground'), '#abcdefff');
   assert.equal(uiPropertyDefault(project, image, 'disabledBackground'), '#12345680');
   assert.equal(uiPropertyDefaults(project, [image])[image.id].background, '#12345680');
-  assert.ok(createScreens(project).includes(`vn_ui_get("${image.id}", "pressedBackground")`));
 });
 
 test('不再为旧底板绘制颜色，空容器继续管理布局', () => {
@@ -56,9 +54,6 @@ test('不再为旧底板绘制颜色，空容器继续管理布局', () => {
   const panel: UiComponent = { id: 'retired', kind: 'panel', page: 'main', text: '', x: .1, y: .1, width: .3, height: .2, style: { background: '#123456', radius: 10, borderWidth: 3 } };
   project.ui.components = [panel];
   assert.equal(uiPropertyApplies(panel, 'background'), false);
-  const block = createScreens(project).split('screen vn_components_main_component_retired(')[1].split('\nscreen ')[0];
-  assert.match(block, /background None/);
-  assert.doesNotMatch(block, /vn_ui_box\(/);
   assert.equal(projectSchema.parse(project).ui.components[0].kind, 'panel');
 });
 

@@ -45,7 +45,7 @@ async function capture(name: string, host = '.ui-advanced-workspace') {
   await workspace.screenshot({ path: path.join(output, name + '.png') });
 }
 try {
-  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl });
   editor = await app.firstWindow(); editor.setDefaultTimeout(18000); editor.on('pageerror', error => errors.push(error.message)); await expect(editor.locator('.project-title strong')).toHaveText(f.project.name);
   phase = 'template geometry'; await size(1832, 1000); await events('ui:preferences', f.templateGraph.id); await capture('template-1832');
   await size(1024, 768); await capture('template-1024');
@@ -104,7 +104,7 @@ try {
   await editor.getByLabel('事件图页面').selectOption('ui:history'); await expect(editor.locator('.ui-event-empty')).toBeVisible(); await expect(button('创建页面事件图')).toBeVisible(); await expect(button('测试当前界面')).toBeEnabled();
   record('方案可直接切换，优先显示本方案的事件图；父方案的事件图可继承查看并提示原归属，默认界面的图不混入；空页面仍可创建事件与预览。');
 
-  phase = 'draft decisions and save'; await events(f.root.id, f.rootGraph.id); await button('页面使用位置').click(); await expect(editor.locator('dialog[open]')).toContainText(f.root.name); await editor.locator('dialog[open]').getByRole('button', { name: /关闭/ }).click();
+  phase = 'draft decisions and save'; await events(f.root.id, f.rootGraph.id); await button('页面入口').click(); await expect(editor.locator('dialog[open]')).toContainText(f.root.name); await editor.locator('dialog[open]').getByRole('button', { name: /关闭/ }).click();
   await button('新建事件图').click(); const created = await editor.getByLabel('当前页面事件图').inputValue(); expect(created).not.toBe(f.rootGraph.id); await expect(button('保存界面')).toBeEnabled();
   // Switching pages keeps the draft without asking; leaving the UI workspace asks to save or discard.
   const leave = editor.getByRole('dialog', { name: '保存界面修改', exact: true });
@@ -117,7 +117,7 @@ try {
   await button('新建事件图').click(); const savedId = await editor.getByLabel('当前页面事件图').inputValue(); await button('保存界面').click(); await expect(editor!.locator('.ui-save-status')).toHaveText('已保存'); await expect(button('保存界面')).toBeDisabled();
   await expect.poll(async () => JSON.parse(await fs.readFile(projectFile, 'utf8')).blueprints.some((graph: { id: string }) => graph.id === savedId)).toBe(true);
   await editor.reload(); await expect(editor.locator('.project-title strong')).toHaveText(f.project.name); await events(f.root.id, f.rootGraph.id); await editor.getByLabel('当前页面事件图').selectOption(savedId); await expect(editor.locator('.react-flow__node')).toHaveCount(1);
-  record('新建、页面使用位置、切换页面保留草稿、离开界面时取消/放弃/保存和保存重开均正常；放弃的新图不被界面记忆重新选中。');
+  record('新建、页面入口、切换页面保留草稿、离开界面时取消/放弃/保存和保存重开均正常；放弃的新图不被界面记忆重新选中。');
   expect(errors).toEqual([]);
 } catch (error) {
   failure = error instanceof Error ? error.stack ?? error.message : String(error); await editor?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined);

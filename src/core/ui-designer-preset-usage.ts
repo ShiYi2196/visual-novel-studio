@@ -11,7 +11,7 @@ import { uiOffersDisplayState } from './ui-author-state';
 import { uiActionAvailable, uiActionHostProblem } from './ui-availability';
 import { uiBlueprintObjectInput, uiBlueprintObjectTarget } from './ui-blueprint-object-reference';
 import { uiClickStepsMount } from './ui-click-plan-structure';
-import { assertUnlocked, templatePage } from './ui-component-templates';
+import { assertUnlocked, templatePage } from './ui-object-authoring';
 import { isConfirmationPage } from './ui-confirmation';
 import { uiControllerPageInputs } from './ui-controller-page-ports';
 import { resolveUiDesignControllerPage, uiDesignPageSnapshot } from './ui-design-page-preview';

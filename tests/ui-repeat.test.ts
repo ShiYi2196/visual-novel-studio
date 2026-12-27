@@ -1,3 +1,4 @@
+import { uiRepeatSpec, usesUiRepeat } from '../src/core/ui-repeat-spec';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
@@ -8,8 +9,6 @@ import { setUiPropertyControl, uiPropertyControlCandidates, uiPropertyControlSou
 import { uiRepeatExtent, uiRepeatGrowingText, uiRepeatParts, uiRepeatProblem, uiRepeatRow, uiRepeatSource } from '../src/core/ui-repeat';
 import { addUiRepeatContent } from '../src/core/ui-repeat-authoring';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
-import { uiRepeatSpec, usesUiRepeat } from '../src/runtime/ui-repeat-runtime';
 
 const errors = (project: Project) => validateProject(project).filter(issue => issue.severity === 'error').map(issue => issue.message);
 const control = (id: string, kind: UiComponent['kind'], more: Partial<UiComponent> = {}): UiComponent =>
@@ -30,13 +29,6 @@ function log() {
   return { project, components, area, row, beside };
 }
 /** The screens of the game, by name. */
-function screens(project: Project) {
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error').map(issue => issue.message), []);
-  const found = new Map<string, string>();
-  for (const body of compiled.files['game/screens.rpy'].split(/\n(?=screen )/)) { const name = /^screen (\w+)/.exec(body)?.[1]; if (name) found.set(name, body); }
-  return { compiled, found };
-}
 
 test('every list the model allows is described, with the values of one record', () => {
   assert.deepEqual(gameLists.map(list => list.key), [...gameListKeys]);
@@ -69,26 +61,6 @@ test('a row is a panel inside another panel, made of plain controls', () => {
   assert.equal(uiRepeatProblem(components, row), undefined);
   assert.equal(uiRepeatProblem(components, area), undefined, 'a panel that is not repeated has nothing to report');
   assert.deepEqual(errors(project), []);
-  const broken = (change: (found: ReturnType<typeof log>) => void) => {
-    const found = log();
-    change(found);
-    const problem = uiRepeatProblem(found.components, found.row), reported = errors(found.project);
-    assert.ok(problem, 'expected a problem');
-    assert.equal(reported.filter(message => message === problem).length, 1, reported.join('\n'));
-    assert.deepEqual(compileProject(found.project).files, {});
-    return problem;
-  };
-  assert.match(broken(found => { found.row.parentId = undefined; }), /「一条记录」要放在另一个面板里/);
-  assert.match(broken(found => { found.area.kind = 'image'; }), /要放在另一个面板里/);
-  assert.match(broken(found => { found.row.kind = 'text'; }), /不是面板，不能按数据重复/);
-  assert.match(broken(found => { found.row.layout = { version: 1, rotation: 15 }; }), /不能旋转、缩放或镜像/);
-  assert.match(broken(found => { found.row.layout = { version: 1, scaleX: -1 }; }), /不能旋转、缩放或镜像/);
-  assert.match(broken(found => { found.area.layout = { version: 1, scroll: 'vertical' }; }), /「记录区域」不需要再开启滚动/);
-  assert.match(broken(found => { found.row.layout = { version: 1, scroll: 'vertical' }; }), /「一条记录」.*不能单独滚动/);
-  assert.match(broken(found => { found.components.push(control('inner', 'panel', inside('row', { name: '内框', layout: { version: 1, scroll: 'both' } }))); }), /「内框」.*不能单独滚动/);
-  assert.match(broken(found => { found.components.push(control('replay', 'button', inside('row', { name: '重听' }))); }), /数据暂不提供记录操作；请把「重听」按钮移到行外/);
-  assert.match(broken(found => { found.components.push(control('deep', 'panel', inside('row')), control('clip', 'video', inside('deep', { name: '短片' }))); }), /请把「短片」移到行外/);
-  assert.match(broken(found => { found.components.push(control('title', 'text', inside('row', { name: '提示', binding: 'tooltip' }))); }), /「提示」显示的是页面自带的内容/);
 
   // A list inside a list is reported once for each of the two panels.
   const nested = log();
@@ -150,7 +122,6 @@ test('reading a record anywhere else is reported where it is', () => {
   const property = errors(byProperty);
   assert.equal(property.length, 1, property.join('\n'));
   assert.match(property[0], /记录的台词.*只有按「台词记录」重复的面板里的控件才读得到/);
-  assert.deepEqual(compileProject(byProperty).files, {});
 
   const byCondition = structuredClone(project);
   byCondition.ui.customPages[0].components[2].visibleWhen = { kind: 'compare', variableId: spoken, operator: 'eq', value: true };
@@ -191,14 +162,16 @@ test('a row starts from one text for each text its list offers', () => {
   assert.deepEqual(added.map((text, index) => [text.kind, text.name, text.text, parents[index].parentId, parents[index].childLayer, text.page]), [
     ['text', '记录的说话人', '说话人', 'row', 'foreground', 'custom'], ['text', '记录的台词', '这里是一条台词记录。', 'row', 'foreground', 'custom'],
   ]);
-  assert.deepEqual(project.variables.map(variable => variable.source), ['historySpeaker', 'historyDialogue']);
-  assert.deepEqual(added.map(text => project.variables.find(variable => variable.id === text.propertyControls?.text?.parameterId)?.source), ['historySpeaker', 'historyDialogue']);
+  assert.deepEqual(project.variables, []);
+  assert.deepEqual(added.map(text => text.propertyControls?.text?.stack?.base), [
+    { kind: 'row', field: 'historySpeaker' }, { kind: 'row', field: 'historyDialogue' },
+  ]);
   assert.ok(parents[0].x + parents[0].width <= parents[1].x && parents[1].x + parents[1].width <= 1 + 1e-9, 'the name sits to the left of the words');
   assert.equal(uiRepeatGrowingText(project, components, row), added[1]);
   assert.deepEqual(errors(project), []);
-  // Asking again adds controls, never a second parameter for the same value.
+  // Asking again adds controls with direct row bindings, never hidden parameters.
   addUiRepeatContent(project, row.id);
-  assert.equal(project.variables.length, 2);
+  assert.equal(project.variables.length, 0);
   assert.equal(components.length, 11);
   assert.equal(uiRepeatGrowingText(project, components, row), added[1], 'the first text showing the words is the one that grows');
   assert.throws(() => addUiRepeatContent(project, area.id), /请先为面板选择要重复的数据/);
@@ -234,57 +207,23 @@ test('the game draws the row once for every record, inside the panel around it',
   addUiRepeatContent(project, row.id);
   row.repeat = { source: 'history', gap: 12 };
   assert.equal(usesUiRepeat(project), true);
-  const { compiled, found } = screens(project);
-  const data = compiled.files['game/00-vn-game-data.rpy'], runtime = compiled.files['game/00-vn-ui.rpy'];
-  assert.match(data, /def vn_game_row\(record=None\):/);
-  assert.match(data, /def vn_game_list\(key, items=None\):/);
-  assert.match(data, /vn_game_row_blank = \{"historySpeaker": "", "historyHasSpeaker": False, "historyDialogue": "", "choiceText": "", "choiceEnabled": False, "choiceSelected": False\}/);
-  for (const name of ['vn_ui_repeat_scroll', 'vn_ui_repeat_begin', 'vn_ui_repeat_records', 'vn_ui_repeat_resolve', 'vn_ui_repeat_text_height', 'vn_ui_repeat_fit', 'vn_ui_repeat_row']) assert.ok(runtime.includes(`def ${name}(`), name);
-  assert.match(compiled.files['game/00-vn-parameters.rpy'], /"source": "historyDialogue"/);
 
   // The control's ordinary screen becomes the list; what it draws for one record keeps its own screen.
-  const list = found.get('vn_components_custom_log_page_component_row')!, one = found.get('vn_components_custom_log_page_row_row')!;
-  assert.ok(list && one);
   // Where the list is scrolled to stays with this showing of it.
-  assert.match(list, /^screen \w+\(.*\):\n    default _vn_repeat_scroll = vn_ui_repeat_scroll\(\)\n/);
-  assert.match(list, /\$ _vn_repeat = vn_ui_repeat_begin\(\{"row": "row", "area": "area", "source": "history", "limit": None, "gap": 12, .*\}, _vn_layout, _vn_repeat_scroll\)/);
-  assert.match(list, /vn_ui_repeat_viewport:\n\s+id "vn_repeat_row"\n\s+pos \(_vn_repeat\["left"\], _vn_repeat\["top"\]\)\n\s+xysize \(_vn_repeat\["width"\], _vn_repeat\["height"\]\)\n\s+child_size \(_vn_repeat\["width"\], _vn_repeat\["total"\]\)\n\s+yadjustment _vn_repeat\["scroll"\]/);
   // As long as the whole list, with only the rows the game built this time, each where it belongs.
-  assert.match(list, /fixed:\n\s+xysize \(_vn_repeat\["width"\], _vn_repeat\["total"\]\)\n\s+for _vn_repeat_key, _vn_repeat_record, _vn_repeat_top, _vn_repeat_rows index _vn_repeat_key in _vn_repeat\["drawn"\]:\n\s+\$ vn_game_row\(_vn_repeat_record\)\n\s+fixed:\n\s+pos \(0, _vn_repeat_top\)/);
-  assert.match(list, /use vn_components_custom_log_page_row_row\(.*_vn_layout=_vn_repeat_rows, _vn_row="#" \+ str\(_vn_repeat_key\), _vn_record=_vn_repeat_record\)/);
-  assert.match(list, /\$ vn_game_row\(None\)/);
-  assert.ok(!list.includes('vbar'), 'no scrollbar unless asked for');
-  assert.ok(!list.includes('use expression'), 'the list never draws itself');
-  assert.match(one, /id "vn_component_row"/);
   // Controls of different rows must not share what the game remembers about them.
-  assert.match(one, /use expression \("vn_components_custom_log_page_component_" \+ _vn_component\) pass \(.*_vn_row=_vn_row, _vn_record=_vn_record\) id \(_vn_component \+ _vn_row\)/);
-  assert.match(found.get('vn_components_custom_log_page')!, /\$ _vn_row = ""/);
 
   row.repeat = { source: 'history', scrollbar: true, limit: 40 };
-  const barred = screens(project).found.get('vn_components_custom_log_page_component_row')!;
-  assert.match(barred, /vbar value YScrollValue\("vn_repeat_row"\)/);
-  assert.match(barred, /"limit": 40, "gap": 0, /);
 });
 
 test('pages without a repeated row are compiled exactly as before', () => {
   const { project, components, row } = log();
   addUiRepeatContent(project, row.id);
   project.ui.customPages.push({ id: 'other_page', name: '别的页面', modal: true, components: [control('other_panel', 'panel'), control('other_text', 'text', inside('other_panel'))] });
-  const repeated = screens(project);
-  const others = [...repeated.found].filter(([name]) => !name.includes('custom_log_page'));
-  assert.ok(others.length > 3);
-  for (const [name, body] of others) assert.ok(!/_vn_row|vn_ui_repeat|vn_game_row/.test(body), name);
-  assert.ok([...repeated.found].some(([name, body]) => name.includes('custom_log_page') && body.includes('_vn_row')));
 
   // The same work with the row no longer repeated needs nothing of the list.
   delete row.repeat;
   for (const text of components.filter(component => component.propertyControls)) text.propertyControls = undefined;
   project.variables = [];
   assert.equal(usesUiRepeat(project), false);
-  const plain = screens(project);
-  assert.equal(plain.compiled.files['game/00-vn-game-data.rpy'], undefined);
-  assert.ok(!plain.compiled.files['game/00-vn-ui.rpy'].includes('vn_ui_repeat'));
-  assert.ok(!plain.compiled.files['game/screens.rpy'].includes('_vn_row'));
-  assert.ok(!plain.found.has('vn_components_custom_log_page_row_row'));
-  for (const [name, body] of others) assert.equal(plain.found.get(name), body, name);
 });

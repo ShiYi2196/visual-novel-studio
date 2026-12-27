@@ -58,8 +58,9 @@ async function runCase({ root, output, id, module, label }: {
   await plainDirectory(own);
 
   const isolation = { APPDATA: path.join(scratch, 'roaming'), LOCALAPPDATA: path.join(scratch, 'local'), TEMP: temp, TMP: temp, TMPDIR: temp, TEMPDIR: temp,
-    VNS_CONTENT_ROOT: content, VNS_TEST_ROOT: fixtureDirectory, VNS_TEST_TEMP_ROOT: temp, RENPY_PATH_TO_SAVES: path.join(scratch, 'saves') };
-  const keys = new Set([...Object.keys(isolation), ...Object.keys(process.env).filter(key => /^(?:VNS_|ELECTRON_)/i.test(key))]);
+    VNS_CONTENT_ROOT: content, VNS_TEST_ROOT: fixtureDirectory, VNS_TEST_TEMP_ROOT: temp };
+  const keys = new Set([...Object.keys(isolation), ...Object.keys(process.env).filter(key =>
+    /^(?:VNS_|ELECTRON_)/i.test(key) && key.toUpperCase() !== 'VNS_GODOT_EXE')]);
   const previous = new Map([...keys].map(key => [key, process.env[key]]));
   let app: ElectronApplication | undefined, page: Page | undefined, phase = '建立隔离夹具', activeFile = projectFile;
   let initial: Project | undefined;
@@ -322,7 +323,7 @@ async function runCase({ root, output, id, module, label }: {
   try {
     for (const key of keys) delete process.env[key];
     Object.assign(process.env, isolation);
-    for (const directory of [fixtureDirectory, profile, temp, isolation.APPDATA, isolation.LOCALAPPDATA, isolation.RENPY_PATH_TO_SAVES, path.join(scratch, 'dumps'), path.join(content, 'extensions'), path.join(content, 'templates')]) {
+    for (const directory of [fixtureDirectory, profile, temp, isolation.APPDATA, isolation.LOCALAPPDATA, path.join(scratch, 'dumps'), path.join(content, 'extensions'), path.join(content, 'templates')]) {
       await fs.mkdir(directory, { recursive: true });
       await plainDirectory(directory);
     }

@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures, type BlueprintDataType } from '../src/core/blueprint';
@@ -7,7 +8,6 @@ import { unknownBlueprintValue } from '../src/core/blueprint-static-values';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { createProject, projectSchema, type BlueprintNode, type VariableValue } from '../src/core/model';
 import { playerPreferences, validPlayerPreference } from '../src/core/preferences';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject('蓝图字段一致性');
@@ -49,7 +49,7 @@ test('a literal actor wire resolves its actual role and diagnoses retained expre
   assert.match(actual.characterDescription, /乙.*来自/);
   assert.equal(actual.problems.find(issue => issue.pinId === 'expressionId')?.severity, 'error');
   assert.ok(validateBlueprints(project).some(issue => issue.nodeId === show.id && issue.severity === 'error' && /表情.*a_pose.*实际角色.*乙/.test(issue.message)));
-  assert.ok(compileProject(project).diagnostics.some(issue => issue.severity === 'error' && issue.nodeId === show.id));
+  assert.ok(validateProject(project).some(issue => issue.severity === 'error' && issue.nodeId === show.id));
   assert.equal(JSON.stringify(project), before);
   show.properties.expressionId = 'b_pose';
   assert.deepEqual(blueprintActorInputs(project, graph, show).problems, []);

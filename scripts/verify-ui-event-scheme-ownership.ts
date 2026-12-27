@@ -7,7 +7,7 @@ import { expect } from '@playwright/test';
 import { uiEventSchemeFixture } from './lib/ui-event-scheme-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { projectSchema } from '../src/core/model';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 const root=path.resolve('.'),output=path.join(root,'artifacts/ui-event-scheme-ownership',new Date().toISOString().replaceAll(':','-'));
 await fs.mkdir(output,{recursive:true});const {project,parent}=uiEventSchemeFixture(),projectFile=path.join(output,'project.vns.json'),original=JSON.stringify(project);
@@ -40,7 +40,7 @@ try{
  await chooseParent();await button('点击时 · OnClicked').click();await expect(graphs).toHaveValue(childId);await expect(page.locator('.node-kind-eventClick')).toHaveCount(1);
  assert.equal(await fs.readFile(projectFile,'utf8'),original);
  const saved=await save(),child=saved.blueprints.find(g=>g.id===childId)!;assert.equal(saved.blueprints.length,2);assert.equal(child.uiInstanceId,'child');assert.deepEqual(saved.blueprints.find(g=>g.id===parent.id),expectedParent);
- assert.ok(child.nodes.filter(n=>n.type!=='event').every(n=>n.properties.uiInstanceId==='child'));assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+ assert.ok(child.nodes.filter(n=>n.type!=='event').every(n=>n.properties.uiInstanceId==='child'));assert.deepEqual(validateProject(saved).filter(issue=>issue.severity==='error'),[]);
  await page.reload();await enter();await graphs.selectOption(childId);await expect(page.locator('.react-flow__node')).toHaveCount(6);await control('input').click();await button('文字提交时 · OnTextCommitted').click();await expect(graphs).toHaveValue(childId);await expect(button('保存界面')).toBeDisabled();
  await page.screenshot({path:path.join(output,'local-events.png')});
  for(const id of ['parent','sibling']){await mode('设计').click();await selectUiDesignScheme(page, id);await mode('事件图').click();await expect(graphs.locator('option')).toHaveCount(1);await expect(graphs).toHaveValue(parent.id);await expect(page.locator('.react-flow__node')).toHaveCount(3);await control('trigger').click();await clickUiButtonEvent(page, '悬停时 · OnHovered');await expect(graphs).toHaveValue(parent.id);}

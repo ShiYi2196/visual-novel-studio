@@ -25,9 +25,21 @@ export function useUiInspectorParentSearchMatch() { return useContext(UiInspecto
 export function useUiInspectorSearchChildren() { return useContext(UiInspectorSearchChildrenContext); }
 /** Lets read-only diagnostics defer work while preserving mounted field drafts. */
 export function useUiInspectorGroupActive() { return useContext(UiInspectorGroupActiveContext); }
-export function UiInspectorSearchScope({ matched, active, searchChildren, children }: { matched: boolean; active: boolean; searchChildren?: UiInspectorSearchChildren; children: ReactNode }) {
+export function UiInspectorSearchScope({ matched, active, searchChildren, children, query, memoryScope }: { matched: boolean; active: boolean; searchChildren?: UiInspectorSearchChildren; children: ReactNode; query?: string; memoryScope?: string }) {
   const inheritedSearchChildren = useUiInspectorSearchChildren();
-  return <UiInspectorSearchMatchContext.Provider value={matched}><UiInspectorSearchChildrenContext.Provider value={searchChildren ?? inheritedSearchChildren}><UiInspectorGroupActiveContext.Provider value={active}>{children}</UiInspectorGroupActiveContext.Provider></UiInspectorSearchChildrenContext.Provider></UiInspectorSearchMatchContext.Provider>;
+  const context = useUiInspectorContext();
+  const scoped = useMemo(() => {
+    if (!context || !memoryScope && (query === undefined || query === context.query)) return context;
+    const taskKey = memoryScope ? JSON.stringify([context.taskKey, memoryScope]) : context.taskKey;
+    return { ...context, taskKey, query: query ?? context.query };
+  }, [context, query, memoryScope]);
+  return <UiInspectorContext.Provider value={scoped}>
+    <UiInspectorSearchMatchContext.Provider value={matched}>
+      <UiInspectorSearchChildrenContext.Provider value={searchChildren ?? inheritedSearchChildren}>
+        <UiInspectorGroupActiveContext.Provider value={active}>{children}</UiInspectorGroupActiveContext.Provider>
+      </UiInspectorSearchChildrenContext.Provider>
+    </UiInspectorSearchMatchContext.Provider>
+  </UiInspectorContext.Provider>;
 }
 
 export function useUiInspectorGroupPreference(group: string, defaultOpen: boolean) {

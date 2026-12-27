@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { bundledDialoguePresentationId, bundledDialogueRoutes, migrateBundledUiRoutes } from '../scripts/lib/bundled-ui-routes';
@@ -12,7 +13,6 @@ import { isUiStageDisplayActive } from '../src/core/ui-stage-display';
 import { uiScriptTextTargetIds } from '../src/core/ui-component-targets';
 import { uiBehaviorIsRouteOnly } from '../src/core/ui-behavior-definition';
 import { uiBehaviorPageDispatch } from '../src/core/ui-behavior-dispatch';
-import { compileProject } from '../src/runtime/compiler';
 
 function object(id: string, page: UiComponent['page'], geometry: Partial<Pick<UiComponent, 'x' | 'y' | 'width' | 'height'>> = {}): UiComponent {
   return { id, page, kind: 'panel', objectRoot: true, text: '', x: 0, y: 0, width: 1, height: 1, ...geometry };
@@ -107,11 +107,7 @@ test('旧全屏、静态矩形和对象几何保持原回退，新演出接线�
     assert.deepEqual(stageViewport(playback), before);
     assert.equal(candidate.ui.components.some(component => component.controller?.routes.some(route => route.kind === 'stage')), !!(settings && 'objectId' in settings));
     assert.equal(playback.ui.components.some(isUiStageDisplayActive), false);
-    const compiled = compileProject(candidate);
-    assert.deepEqual(compiled.diagnostics.filter(problem => problem.severity === 'error'), []);
-    assert.doesNotMatch(compiled.files['game/story.rpy'], /label vn_blueprint_studio_dialogue_presentation/);
-    assert.doesNotMatch(compiled.files['game/options.rpy'], /vn_stage_display_/);
-    assert.equal(compiled.files['game/options.rpy'].includes('def vn_stage_viewport_master('), !!settings);
+    assert.deepEqual(validateProject(candidate).filter(problem => problem.severity === 'error'), []);
   }
   setStageViewport(project, region);
   finish(project);
@@ -126,11 +122,7 @@ test('旧全屏、静态矩形和对象几何保持原回退，新演出接线�
   assert.equal(active.stageObjectId, undefined);
   assert.deepEqual(stageViewport(project), region);
   assert.deepEqual(projectPage(), active);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(problem => problem.severity === 'error'), []);
-  assert.equal([...compiled.files['game/screens.rpy'].matchAll(/if vn_stage_display_receiving\("frame_display"\):/g)].length, 1);
-  assert.match(compiled.files['game/options.rpy'], /add vn_stage_viewport_master\(Layer\("master"\)\)/);
-  assert.doesNotMatch(compiled.files['game/options.rpy'], /config\.layer_transforms\["master"\] =/);
+  assert.deepEqual(validateProject(project).filter(problem => problem.severity === 'error'), []);
 });
 
 test('再次投影不把组件生成的文字关联视为直接关联，也保留真实冲突', () => {

@@ -10,10 +10,8 @@ import { duplicateUiButtonClickStep, removeUiButtonClickStep } from '../src/core
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { pageAndBindingFormat, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { rewriteScopedProjectIdentity, projectReferences } from '../src/core/project-references';
-import { usesUiAnimationPresets } from '../src/runtime/ui-animation-preset-runtime';
-import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';
-import { actionSlotsFixture, actionSlotPage, actionAdd, actionNumber } from './fixtures/ui-action-slots';
+import { actionSlotsFixture, actionSlotPage, actionAdd } from './fixtures/ui-action-slots';
 import { storyEntryStartFixture } from './fixtures/story-entry-start';
 
 test('嵌套动作使用格式46，旧一层不升级，超深和重复标识在解析时拒绝', () => {
@@ -86,7 +84,6 @@ test('实际接口引用深入嵌套重映射，内置动画仅位于顺序内�
   assert.ok(projectReferences(project).some(reference => reference.id === actionSlotPage && reference.role === 'use' && reference.path.filter(part => part === 'steps').length >= 3));
   project = rewriteScopedProjectIdentity(project, { kind: 'pageInput', id: 'prompt', owner: { kind: 'page', id: actionSlotPage } }, 'question');
   assert.ok(project.ui.pageInterfaces![actionSlotPage].inputs.some(port => port.id === 'question'));
-  assert.equal(usesUiAnimationPresets(project), true);
   const invalid = project.ui.clickPlans!.find(plan => plan.id === 'plan_slot_ask')!;
   const animation = [...uiClickPlanRows(invalid)].find(step => step.kind === 'animation')!;
   assert.ok(animation.kind === 'animation'); animation.presetId = 'missing';
@@ -129,9 +126,7 @@ test('新游戏可带入本局参数，初始化看到带入值且最后覆盖�
   delete project.ui.components.find(component => component.id === 'title_main')!.newGame!.resetParameters;
   const reset = previewUiLogic(project, project.ui.components.filter(component => component.page === 'main'), 'ui:main', { coins: 313, after_call: 5 }, [{ kind: 'click', componentId: 'title_main' }], { host: 'title' });
   assert.equal(reset.variables.reset_observed, 7); assert.equal(reset.variables.after_call, 0);
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = compiled.files['game/story.rpy'], start = source.slice(source.indexOf('label start:'));
-  assert.ok(start.indexOf('vn_parameter_set_many(_vn_new_game_request.get("carried", {}))') < start.indexOf('call vn_new_game_initialize'));
+ assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('跨预设展开的深度不能绕过上限，诊断与资源顺序无关', () => {

@@ -11,7 +11,7 @@ import { projectGraphs } from '../src/core/project-resources';
 import { projectToText } from '../src/core/text-script';
 import { sameProjectValue } from '../src/core/project-history';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { cleanVerificationDirectories, type VerificationCleanup } from './lib/verification-cleanup';
 
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Only the isolated development editor is permitted.');
@@ -46,7 +46,7 @@ async function launch() {
     server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**', '**/work/**'] } } });
     await server.listen(); devUrl = 'http://127.0.0.1:' + (server.httpServer!.address() as { port: number }).port;
   }
-  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl });
   page = await app.firstWindow(); page.setDefaultTimeout(14000); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 }); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000));
   if (builtRenderer) expect(fileURLToPath(page.url())).toBe(path.join(root, 'dist/index.html'));
@@ -120,7 +120,7 @@ try {
   saved = await read(); const newModule = saved.blueprints.find(g => g.name === '仅草稿中的导航模块')!; expect(newModule).toBeTruthy();
   await expect(page!.getByLabel('蓝图资源', { exact: true })).toHaveValue('graph:' + newModule.id); await expect(back()).toBeVisible();
   await back().click(); await expect(page!.getByLabel('当前页面事件图', { exact: true })).toHaveValue(fixture.events.id); await expect(graphNode(newCallerId)).toHaveClass(/selected/);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   record('页面草稿中新建的模块先受保存提示保护；取消保留原选择且不记访问，保存后使用最新工程快照进入，再返回准确调用节点。');
 
   phase = 'discarded draft target'; const beforeDiscard = await fs.readFile(projectFile, 'utf8');
@@ -184,7 +184,7 @@ try {
   await expect(page!.locator('.dirty-dot')).toHaveCount(1); await page!.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page!.locator('.dirty-dot')).toHaveCount(0);
   const materialized = await read(); expect(materialized.blueprints.some(g => g.id === temporaryGraph)).toBe(true);
   expect(materialized.nodes.find(n => n.id === transientPassage.id)).not.toEqual(beforeMaterialize.nodes.find(n => n.id === transientPassage.id));
-  expect(compileProject(materialized).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  expect(validateProject(materialized).filter(issue => issue.severity === 'error')).toEqual([]);
   await page!.getByRole('button', { name: '撤销', exact: true }).click(); await page!.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page!.locator('.dirty-dot')).toHaveCount(0);
   const unmade = await read(); expect(projectGraphs(unmade).some(g => g.id === temporaryGraph)).toBe(false);
   expect(unmade.nodes.find(n => n.id === transientPassage.id)).toEqual(beforeMaterialize.nodes.find(n => n.id === transientPassage.id));

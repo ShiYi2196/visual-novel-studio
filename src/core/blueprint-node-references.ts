@@ -25,7 +25,8 @@ const confirmationPageValue: ReferenceShape = { t: 'custom', shape: pageAddress,
   if (typeof value !== 'string' || !value || !value.startsWith('ui:') && builtinUiPageId(value) && !walk.context.defines?.('customPage', value)) return;
   visitShape(pageAddress, value, path, walk, replace);
 } };
-export const pageInputValueShape = (dataType: string | undefined): ReferenceShape | undefined => dataType === 'ui' ? confirmationPageValue : dataType && Object.hasOwn(typedValue, dataType) ? typedValue[dataType] : undefined;
+export const graphInputValueShape = (dataType: string | undefined): ReferenceShape | undefined => dataType && Object.hasOwn(typedValue, dataType) ? typedValue[dataType] : undefined;
+export const pageInputValueShape = (dataType: string | undefined): ReferenceShape | undefined => dataType === 'ui' ? confirmationPageValue : graphInputValueShape(dataType);
 export const pinShape = by('dataType', Object.fromEntries(Object.entries(typedValue).map(([type, shape]) => [type, object({ defaultValue: shape })])));
 
 const pageSettings = { pageId: pageValue, interfacePageId: pageValue };

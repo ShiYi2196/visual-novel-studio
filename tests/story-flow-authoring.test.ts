@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
@@ -6,8 +7,6 @@ import { storyMenuEntries } from '../src/core/story-menu';
 import { editStoryFlowEntry, editStoryFlowSource, storyFlowOwner, storyFlowSources, storyFlowSourceEditable } from '../src/core/story-flow-authoring';
 import { flowCaptionSlot, flowNodeAppearance } from '../src/core/flow-style';
 import { storyFlowDefaults, storyFlowDirectoryLayout, storyFlowLayout } from '../src/core/story-flow';
-import { mutateProject } from '../src/core/project-mutation';
-import { compileProject } from '../src/runtime/compiler';
 
 const component: UiComponent = { id: 'map', page: 'flowchart', kind: 'flowchart', text: '', x: 0, y: 0, width: 1, height: 1, list: { layout: 'flow' } };
 const fixture = () => {
@@ -101,8 +100,5 @@ test('generated map styles pass alignment and omit empty optional slot values', 
   const project = fixture(), entry = storyMenuEntries(project, 'flowchart')[0];
   editStoryFlowEntry(project, entry.id, { name: '一｜二', styleId: 'shared' });
   project.ui.flowStyles![0].style = { align: 'left', captionParts: [{ fontSize: 16 }, {}] };
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.ok(compiled.files['game/screens.rpy'].includes('"captionParts": [{"size": 16}, {}]'));
-  assert.ok(compiled.files['game/screens.rpy'].includes('"align": "left"'));
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });

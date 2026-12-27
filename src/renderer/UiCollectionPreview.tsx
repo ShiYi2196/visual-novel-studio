@@ -78,8 +78,15 @@ export function UiCollectionPreview({ project, component, geometry, assetUrl, sc
   const customNav = !!list?.navigationRect && (isSave || rows > 0);
   const nav = save?.navigation ?? (customNav && list?.navigationRect ? { x: list.navigationRect.x * w, y: list.navigationRect.y * h, width: list.navigationRect.width * w, height: list.navigationRect.height * h }
     : { x: 0, y: h - defaultNavHeight, width: w, height: defaultNavHeight });
+  const startScene = isStory ? project.nodes.find(node => node.id === project.entryId)?.sceneId : undefined;
+  const startChapter = startScene && project.scenes.find(scene => scene.id === startScene)?.chapterId;
   const sourceEntries = isSave ? Array.from({ length: rows * columns }, (_, index) => ({ id: String(index), name: '空存档' })) :
-    isStory ? storyMenuEntries(project, 'chapterList') :
+    isStory ? storyMenuEntries(project, 'chapterList').map(entry => {
+      const current = entry.id === startChapter;
+      const locked = !!list?.lockUnread && (!current || state === 'disabled');
+      const suffix = !entry.nodeId ? ' · 暂无内容' : current && list?.showProgress ? ' · 当前' : '';
+      return { ...entry, name: locked ? '未解锁章节' : entry.name + suffix, disabled: locked || !entry.nodeId };
+    }) :
     list?.assetIds ? list.assetIds.flatMap(id => { const asset = project.assets.find(a => a.id === id); return asset ? [asset] : []; }) : project.assets.filter(asset => asset.kind === 'audio');
   const fixedAuto = save?.fixedAuto ?? false;
   const pageCount = rows ? Math.max(1, Math.ceil(sourceEntries.length / (rows * columns))) : 1;
@@ -108,7 +115,7 @@ export function UiCollectionPreview({ project, component, geometry, assetUrl, sc
       {entries.map((entry, index) => {
         const look = component;
         const autoSlot = fixedAuto && index === 0, slotSkin = autoSlot ? list?.autoSlotSkin ?? look.skin : look.skin;
-        const slotState = autoSlot && state === 'selected' ? 'idle' : state;
+        const slotState = isStory && 'disabled' in entry && entry.disabled ? 'disabled' : autoSlot && state === 'selected' ? 'idle' : state;
         const actionSkin = saveMode === 'save' && !autoSlot ? list?.slotSaveSkin ?? list?.slotActionSkin : list?.slotActionSkin;
         return <div key={entry.id} {...collectionPartProps(editing, component.id, 'item')} className="ui-collection-preview-item" style={{ width: cellW * scale, height: cellH * scale }}>
         <div {...(autoSlot ? collectionPartProps(editing, component.id, 'autoSlot') : {})} className="ui-collection-preview-surface" style={{ height: bodyH * scale, backgroundColor: slotSkin?.idle ? undefined : uiStateColor(look, slotState, project.ui.accent) }}>
@@ -123,7 +130,7 @@ export function UiCollectionPreview({ project, component, geometry, assetUrl, sc
             </> : <img className="ui-skin-image" src={assetUrl(list.emptyAssetId)} alt="" draggable={false} />}
             {list?.number && numberRect && <span {...collectionPartProps(editing, component.id, 'number')} className="ui-slot-number" style={{ ...pixelStyle(numberRect, scale), ...numberText, display: 'flex', alignItems: 'center' }}><UiSkinImage skin={list.numberSkin} state="idle" assetUrl={assetUrl} scale={scale} /><span style={{ position: 'relative', width: '100%' }}>{autoSlot ? '自动' : fixedAuto ? `No. ${index}` : String(index + 1).padStart(2, '0')}</span></span>}
             {slotState !== 'idle' && list?.hoverOverlayId && <img className="ui-skin-image" src={assetUrl(list.hoverOverlayId)} alt="" draggable={false} />}
-          </> : <span className="ui-collection-preview-track"><span>{state === 'disabled' && (!isStory || list?.lockUnread) ? component.kind === 'chapterList' ? '未解锁章节' : '未解锁' : entry.name + (isStory && list?.showProgress ? state === 'selected' ? ' · 当前' : ' · 已读' : '')}</span></span>}
+          </> : <span className="ui-collection-preview-track"><span>{!isStory && state === 'disabled' ? '未解锁' : entry.name}</span></span>}
         </div>
         {isSave && list?.slotAction && (filled || saveMode === 'save' && !autoSlot) && <span {...collectionPartProps(editing, component.id, 'slotAction', true, autoSlot ? 'load' : saveMode)} style={{ ...saveRectStyle(list.slotAction), display: 'grid', placeItems: 'center', color: '#ffffff', background: actionSkin?.idle ? undefined : '#11121b', fontSize: Math.max(1, Math.min(font, collectionPixelRect(list.slotAction, cellW, bodyH).height - 8)) * scale }}><UiSkinImage skin={actionSkin} state={state} assetUrl={assetUrl} scale={scale} />{!actionSkin?.hideText && <span style={{ position: 'relative' }}>{saveMode === 'load' || autoSlot ? '读取存档' : '保存存档'}</span>}</span>}
         {isSave && capHeight > 0 && <div className="ui-slot-caption" style={{ position: 'absolute', left: 0, bottom: 0, width: '100%', height: capHeight * scale, justifyContent: 'flex-start' }}>{list?.showLabels !== false && !list?.caption && <span {...collectionPartProps(editing, component.id, 'caption')} style={{ ...captionText, width: Math.max(1, cellW - (list?.showDelete !== false ? 60 : 0)) * scale, flexShrink: 0 }}>{!filled ? '空存档' : list?.date ? '' : '2026-09-10 12:00'}</span>}{list?.showDelete !== false && !autoSlot && <span style={{ width: Math.min(60, cellW) * scale, flexShrink: 0, fontSize: Math.min(18, font) * scale }}>删除</span>}</div>}

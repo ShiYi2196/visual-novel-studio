@@ -2,6 +2,10 @@ import type { BlueprintGraph, Project } from './model';
 
 /** Both resource types share the execution graph format, but have separate libraries. */
 export const isTimelineResource = (graph?: BlueprintGraph) => !!graph && (!!graph.timeline || graph.timelineComponent === true);
+export function isReusableBlueprint(graph: BlueprintGraph) {
+  return (graph.kind === 'function' || graph.kind === 'macro') && !graph.script && !graph.native && !graph.componentDefinition && !graph.actionModule
+    && !graph.uiPageId && !graph.uiInstanceId && !graph.visualComposition && !graph.compositionContainer && !isTimelineResource(graph);
+}
 type GraphLibrary = Pick<Project, 'blueprints'> & Partial<Pick<Project, 'timelinePresets'>>;
 
 export function projectGraphs(project?: GraphLibrary): BlueprintGraph[] {

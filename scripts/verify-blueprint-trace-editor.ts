@@ -10,13 +10,13 @@ import { openUiPreviewWindow, showUiPreviewTestData } from './lib/ui-preview-win
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
 import { projectSchema } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Only an isolated development editor may be used.');
 const root = path.resolve('.'), output = path.join(root, 'artifacts/blueprint-trace-editor', new Date().toISOString().replaceAll(':', '-'));
 const f = createBlueprintTraceFixture(); f.project.id += '_' + Date.now();
 const projectFile = path.join(output, 'project/project.vns.json'); await fs.mkdir(path.dirname(projectFile), { recursive: true }); await saveProject(projectFile, f.project);
-const compilerErrors = compileProject(f.project).diagnostics.filter(d => d.severity === 'error');
+const validationErrors = validateProject(f.project).filter(issue => issue.severity === 'error');
 const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/work/**', '**/resources/**', '**/release/**'] } } });
 await server.listen(); const devUrl = 'http://127.0.0.1:' + (server.httpServer!.address() as { port: number }).port;
 let app: ElectronApplication | undefined, editor: Page | undefined, phase = 'launch', failure: string | undefined;
@@ -51,8 +51,8 @@ async function runValues(componentId = f.observe.id) {
 }
 async function closePreview() { if (preview && !preview.isClosed()) { await preview.getByRole('button', { name: '关闭预览', exact: true }).click(); await expect.poll(() => preview!.isClosed()).toBe(true); } }
 try {
-  expect(compilerErrors).toEqual([]);
-  app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  expect(validationErrors).toEqual([]);
+  app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl });
   editor = await app.firstWindow(); editor.setDefaultTimeout(18000); editor.on('pageerror', error => errors.push(error.message));
   await expect(editor.locator('.project-title strong')).toHaveText(f.project.name, { timeout: 45000 });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1480, 940));
@@ -153,12 +153,10 @@ try {
   const refusedForeign = await preview.evaluate(async () => { try { await window.studio!.requestUiPreviewAction!({ kind: 'play', projectId: 'foreign-project' }); return ''; } catch (error) { return String(error); } }); expect(refusedForeign).toContain('工程已切换');
   record('内置模板沿用相同事件/调用/页面实例轨迹；定位保持基础方案，IPC 拒绝主窗口伪造请求及其他工程。');
 
-  phase = 'real game entry'; await panel().getByRole('button', { name: '在实际游戏中验证', exact: true }).click();
-  await expect(editor.locator('.play-workspace')).toHaveAttribute('data-preview-state', 'running', { timeout: 120000 });
-  await editor.screenshot({ path: path.join(output, 'trace-real-game-running.png') }); await editor.locator('.play-stop').click(); await expect(editor.locator('.play-workspace')).toHaveCount(0);
+  phase = '预演数据隔离'; await closePreview();
   const saved = await read(); expect(saved.variables.find(v => v.id === 'trace_result')!.initial).toBe(-1); expect(saved.ui.activeInstanceId).toBeUndefined();
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]); expect(errors).toEqual([]);
-  record('实际游戏验证入口确实保存并启动隔离 Ren’Py，随后停止；没有把预演测试值或临时观察状态写入工程。');
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]); expect(errors).toEqual([]);
+  record('关闭预演后，工程中的参数初值和界面方案未变，工程校验通过。');
 } catch (error) {
   failure = error instanceof Error ? error.stack ?? error.message : String(error);
   await editor?.screenshot({ path: path.join(output, 'failure-editor.png') }).catch(() => undefined);
@@ -169,12 +167,11 @@ try {
   }
 } finally {
   if (app) {
-    await editor?.evaluate(() => window.studio?.controlPreview?.('stop')).catch(() => undefined);
     const pid = app.process().pid; await app.close().catch(() => undefined); let alive = false;
     if (pid) try { process.kill(pid, 0); alive = true; } catch { /* isolated process exited */ }
     processChecks.push({ pid, alive }); if (alive) failure ??= 'Isolated Electron did not exit.';
   }
   await server.close();
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: failure ? 'failed' : 'passed', phase, checks, compilerErrors, errors, processes: processChecks, failure, projectFile }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: failure ? 'failed' : 'passed', phase, checks, validationErrors, errors, processes: processChecks, failure, projectFile }, null, 2));
   console.log(output); if (failure) { console.error(failure); process.exitCode = 1; }
 }

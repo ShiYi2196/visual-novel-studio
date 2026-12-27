@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createBlueprintGraph } from '../src/core/blueprint';
-import { createProject } from '../src/core/model';
+import { createProject, type UiComponent } from '../src/core/model';
 import { gameParametersId, storyParametersId } from '../src/core/parameter-sets';
 import { graphResourceKey } from '../src/core/project-resources';
 import { joinResourceAssetDocuments, parseResourceAssetDocument, projectResourceDocument, splitResourceAssetDocuments } from '../src/core/resource-asset-document';
@@ -26,12 +26,14 @@ const readJson = async (file: string) => JSON.parse(await fs.readFile(file, 'utf
 function sourceProject() {
   const project = createProject('资源索引');
   project.resourceSettings!.syncFolders = false;
-  project.ui.customPages.push({ id: 'inventory', name: '背包页', modal: true, components: [{ id: 'label', kind: 'text', page: 'custom', text: '库存正文', x: 0, y: 0, width: .3, height: .1 }] });
+  const title: UiComponent = { id: 'label_owner', objectRoot: true, kind: 'panel', page: 'custom', name: '库存标题', text: '', x: 0, y: 0, width: .3, height: .1 };
+  const label: UiComponent = { id: 'label', objectId: title.id, kind: 'text', page: 'custom', text: '库存正文', x: 0, y: 0, width: 1, height: 1 };
+  project.ui.customPages.push({ id: 'inventory', name: '背包页', modal: true, components: [label, title] });
   const pageGraph = createUiEventGraph(project, 'inventory', '页内事件');
   const clip = createUiAnimationClip(project, 'inventory');
-  addUiAnimationTrack(clip, project.ui.customPages[0].components[0], 'opacity');
+  addUiAnimationTrack(clip, label, 'opacity');
   const animation = saveUiAnimationPresetDraft(project, newUiAnimationPresetDraft(project));
-  const prefab = createUiPrefab(project, 'inventory', ['label'], '标题控件');
+  const prefab = createUiPrefab(project, 'inventory', [title.id], '标题预制体');
   const blueprint = createBlueprintGraph('function', '作者蓝图'), component = createBlueprintGraph('function', '组件定义');
   component.componentDefinition = { version: 2 };
   const timeline = { ...createBlueprintGraph('effect', '演出时间轴'), timelineComponent: true };

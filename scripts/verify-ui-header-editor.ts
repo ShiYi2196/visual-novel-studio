@@ -39,7 +39,7 @@ const canvasPanel = () => page!.locator('.ui-dock [data-dock-panel="canvas"]');
 const canvasTitle = () => canvasPanel().locator(':scope > .performance-dock-title');
 const zoom = () => canvasTitle().getByLabel('画面缩放比例', { exact: true });
 const design = () => page!.getByLabel('界面设计画布', { exact: true });
-const usageDialog = () => page!.getByRole('dialog', { name: '页面使用位置', exact: true });
+const usageDialog = () => page!.getByRole('dialog', { name: '页面入口', exact: true });
 const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
 const record = (message: string) => { checks.push(message); console.log('PASS ' + checks.length + ': ' + message); };
 const matrix = () => page!.locator('.react-flow__viewport').evaluate(element => {
@@ -76,7 +76,7 @@ async function fitDesign() {
 async function capture(name: string, isDesign: boolean) {
   await expect(page!.locator('.ui-workspace > .workspace-toolbar')).toHaveCount(1);
   await expect(page!.locator('.ui-workspace > .ui-toolbar')).toHaveCount(0);
-  await expect(header().getByRole('button', { name: '页面使用位置', exact: true })).toHaveCount(0);
+  await expect(header().getByRole('button', { name: '页面入口', exact: true })).toHaveCount(0);
   await expect(button('接入游戏')).toHaveCount(0);
   await expect(header().getByRole('button', { name: '保存界面', exact: true })).toBeVisible();
   await expect(header().getByRole('button', { name: '测试当前界面', exact: true })).toBeEnabled();
@@ -120,18 +120,17 @@ try {
   record('1920 / 1600 / 1280 / 1024 宽度均只有一行页面工具栏；页面、模式、预览和保存同排，缩放只在画布标题栏。');
 
   phase = 'secondary usage explanation';
-  await expect(page.locator('.ui-dock [data-dock-panel="settings"]').getByRole('button', { name: '页面使用位置', exact: true })).toHaveCount(0);
+  await expect(page.locator('.ui-dock [data-dock-panel="settings"]').getByRole('button', { name: '页面入口', exact: true })).toHaveCount(0);
   await openUiPageOptions(page);
-  await button('页面使用位置').focus(); await page.keyboard.press('Enter');
+  await button('页面入口').focus(); await page.keyboard.press('Enter');
   await expect(usageDialog()).toContainText('保存即可，无需额外设置');
   await expect(usageDialog()).toContainText('游戏启动 → 标题');
-  await expect(usageDialog().getByLabel('页面接入位置')).toHaveValue('resource');
-  await usageDialog().getByLabel('页面接入位置').selectOption('beforeTitle');
-  await expect(usageDialog().getByRole('button', { name: '添加使用位置', exact: true })).toBeDisabled();
+  await expect(usageDialog().getByLabel('何时打开')).toHaveCount(0);
+  await expect(usageDialog().getByRole('button', { name: '添加入口', exact: true })).toHaveCount(0);
   await page.screenshot({ path: path.join(output, 'page-usages-explanation.png') });
   await page.keyboard.press('Escape'); await expect(usageDialog()).toHaveCount(0);
   await expect(button('页面选项')).toBeFocused(); await expect(button('保存界面')).toBeDisabled();
-  record('页面使用位置是次级入口，说明内置页面只改外观无需设置；保留系统页限制，关闭后回焦且不产生草稿。');
+  record('页面入口是次级入口，说明内置页面只改外观无需设置；保留系统页限制，关闭后回焦且不产生草稿。');
 
   phase = 'zoom and docking';
   await zoom().selectOption('150');
@@ -207,11 +206,11 @@ try {
     await mode('事件图').click();
   }
   await size(1024); await capture('events-custom-1024', false);
-  await expect(page.locator('.ui-event-library').getByRole('button', { name: '页面使用位置', exact: true })).toBeVisible();
-  await button('页面使用位置').click(); await expect(usageDialog()).toContainText(f.root.name);
-  await usageDialog().getByRole('button', { name: '关闭页面使用位置', exact: true }).click();
+  await expect(page.locator('.ui-event-library').getByRole('button', { name: '页面入口', exact: true })).toBeVisible();
+  await button('页面入口').click(); await expect(usageDialog()).toContainText(f.root.name);
+  await usageDialog().getByRole('button', { name: '关闭页面入口', exact: true }).click();
   await expect(button('保存界面')).toBeDisabled();
-  record('设计与事件图连续往返保留页面、选中控件、节点与两个画布视口（含滚动边界）；长页面名称不挤出工具栏，事件图仍可查看页面使用位置。');
+  record('设计与事件图连续往返保留页面、选中控件、节点与两个画布视口（含滚动边界）；长页面名称不挤出工具栏，事件图仍可页面入口。');
 
   phase = 'schemes and empty pages';
   await page.getByLabel('事件图页面', { exact: true }).selectOption('ui:preferences');
@@ -222,8 +221,8 @@ try {
   await expect(button('保存界面')).toBeDisabled();
   await page.getByLabel('事件图页面', { exact: true }).selectOption('ui:history');
   await expect(page.locator('.ui-event-empty')).toBeVisible();
-  await button('页面使用位置').click(); await expect(usageDialog()).toContainText('页面使用位置');
-  await usageDialog().getByRole('button', { name: '取消', exact: true }).click();
+  await button('页面入口').click(); await expect(usageDialog()).toContainText('页面入口');
+  await usageDialog().getByRole('button', { name: '完成', exact: true }).click();
   const preview = await openUiPreviewWindow(app, page); preview.on('pageerror', error => errors.push(error.message));
   await expect(preview.getByLabel('画面缩放比例', { exact: true })).toBeVisible();
   await preview.getByRole('button', { name: '关闭预览', exact: true }).click();
@@ -237,10 +236,10 @@ try {
   assert.ok(createdId && !original.ui.customPages.some(item => item.id === createdId));
   await expect(usageDialog()).toHaveCount(0); await expect(design()).toBeVisible();
   await openUiPageOptions(page); await page.getByLabel('自定义页面名称', { exact: true }).fill('新的说明页面');
-  await button('页面使用位置').click();
-  await expect(usageDialog()).toContainText('可以先设计并保存页面');
-  await usageDialog().getByLabel('页面接入位置').selectOption('beforeTitle');
-  await usageDialog().getByRole('button', { name: '添加使用位置', exact: true }).click();
+  await button('页面入口').click();
+  await expect(usageDialog()).toContainText('何时打开');
+  await usageDialog().getByLabel('何时打开').selectOption('beforeTitle');
+  await usageDialog().getByRole('button', { name: '加入流程', exact: true }).click();
   await expect(usageDialog().getByRole('status')).toContainText('已加入标题前流程');
   await usageDialog().getByRole('button', { name: '完成', exact: true }).click();
   await button('保存界面').click(); await expect(page!.locator('.ui-save-status')).toHaveText('已保存'); await expect(button('保存界面')).toBeDisabled();
@@ -261,7 +260,7 @@ try {
   await expect(usageDialog().getByRole('button', { name: /流程蓝图 · 标题前流程/ })).toBeVisible();
   await usageDialog().getByRole('button', { name: '取消', exact: true }).click();
   await expect(button('保存界面')).toBeDisabled();
-  record('新建页面直接进入设计，不强制弹向导；主动添加使用位置后保存、重开均保留，原有页面、组件、方案、蓝图和绑定未丢失。');
+  record('新建页面直接进入设计，不强制弹向导；主动加入流程后保存、重开均保留，原有页面、组件、方案、蓝图和绑定未丢失。');
 
   phase = 'light theme';
   await button('作品设置').click(); const settings = page.getByRole('dialog', { name: '作品设置', exact: true });

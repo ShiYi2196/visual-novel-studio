@@ -6,7 +6,14 @@
 .line-performance-sheet header strong { overflow-wrap: anywhere; }
 .line-sheet-tools input[type=range] { width: 66px; }
 .line-sheet-tools button,.line-cue-picker button,.line-track-controls button { display: inline-flex; align-items: center; gap: 3px; }
+.line-performance-sheet[data-scope=line] .line-sheet-tools > select { max-width: min(100%, 13em); }
+.line-performance-sheet[data-scope=line] :is(.line-sheet-tools,.line-track-controls) small { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.line-sheet-tools .line-marker-button { max-width: 100%; min-height: 28px; padding: 4px 7px; flex-wrap: wrap; gap: 2px 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.line-sheet-tools .line-marker-button span { padding-inline-start: 4px; border-inline-start: 1px solid var(--editor-border); }
+.line-sheet-tools .line-marker-button:is(:hover:not(:disabled),[aria-current=true]) { background: var(--editor-selection); color: var(--editor-selection-text); border-color: var(--editor-accent); }
+.line-sheet-tools .line-marker-button:disabled { opacity: 1; background: var(--editor-panel); color: var(--editor-panel-muted); }
 .line-performance-sheet .line-sheet-scroll { overflow: auto; min-width: 0; max-height: 310px; position: relative; border: 1px solid var(--editor-border); border-radius: 3px; }
+.line-performance-sheet[data-scope=line] .line-sheet-scroll { scroll-padding-inline: 160px 8px; }
 .line-sheet-grid { position: relative; min-height: 54px; }
 .line-sheet-ruler { height: 26px; position: relative; touch-action: none; cursor: crosshair; border-bottom: 1px solid var(--editor-border); }
 .line-sheet-ruler b,.line-sheet-row .line-track-name { position: sticky; left: 0; top: 0; z-index: 3; width: 152px; flex: 0 0 152px; box-sizing: border-box; background: var(--editor-raised); font-size: 11px; }

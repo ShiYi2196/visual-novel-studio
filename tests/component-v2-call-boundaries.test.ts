@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { blueprintNodeDefaults, callablePins, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { blueprintTaskPins } from '../src/core/blueprint-tasks';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { createProject, type Project } from '../src/core/model';
 import { componentV2ProjectFormat, requireProjectFormat } from '../src/core/project-format';
-import { createBlueprintRuntime } from '../src/runtime/blueprint-runtime';
 
 function fixture() {
   const project = createProject('组件调用边界'), graph = createBlueprintGraph('function', '挂载组件');
@@ -85,45 +82,4 @@ test('component mounts on pages and stage objects remain valid while ordinary fu
   const before = structuredClone(project);
   assert.deepEqual(instanceDiagnostics(project), []);
   assert.deepEqual(project, before);
-});
-
-function characterFixture() {
-  const { project, graph } = fixture();
-  project.characters = [
-    { id: 'base_actor', name: '基础角色', color: '#ffffff', expressions: [], blueprintId: 'allowed_callback' },
-    { id: 'inherited_actor', name: '继承角色', color: '#ffffff', expressions: [], baseCharacterId: 'base_actor' },
-    { id: 'overridden_actor', name: '替换回调角色', color: '#ffffff', expressions: [], baseCharacterId: 'base_actor', blueprintId: 'denied_callback' },
-    { id: 'disabled_actor', name: '停用回调角色', color: '#ffffff', expressions: [], baseCharacterId: 'base_actor', blueprintDisabled: true },
-  ];
-  return project;
-}
-
-function runCharacterRuntime(project: Project, body: string) {
-  const before = structuredClone(project);
-  const runtime = createBlueprintRuntime(project).split('init python:\n')[1].split('\ntransform ')[0].replace(/^    /gm, '');
-  const engine = 'from types import SimpleNamespace\nrenpy = SimpleNamespace(Displayable=object)\n';
-  assert.deepEqual(project, before);
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { input: engine + runtime + '\n' + body, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-}
-
-test('native character callbacks guard the effective inherited or overridden target before returning a label', () => {
-  runCharacterRuntime(characterFixture(), `
-calls = []
-def vn_component_guard_function(graph_id):
-    calls.append(graph_id)
-    if graph_id != "allowed_callback": raise Exception("undeclared callback")
-    return graph_id
-assert vn_bp_character_label("inherited_actor") == "vn_blueprint_allowed_callback"
-assert calls == ["allowed_callback"]
-try: vn_bp_character_label("overridden_actor")
-except Exception as error: assert str(error) == "undeclared callback", str(error)
-else: raise AssertionError("undeclared callback escaped")
-assert calls == ["allowed_callback", "denied_callback"]
-assert vn_bp_character_label("disabled_actor") is None
-assert vn_bp_character_label("missing_actor") is None
-assert calls == ["allowed_callback", "denied_callback"]
-`);
 });

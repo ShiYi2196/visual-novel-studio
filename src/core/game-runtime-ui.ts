@@ -30,6 +30,11 @@ export function ensureGameRuntimeUiObject(project: Project, objectId: string) {
   return root;
 }
 
+export function enableGameRuntimeCanvas(project: Project) {
+  ensureGameRuntimeUiPage(project);
+  for (const object of project.gameRuntime!.objects) ensureGameRuntimeUiObject(project, object.id);
+}
+
 export function addGameRuntimeUiObject(project: Project, name: string) {
   const object = addGameRuntimeObject(project, name);
   return { object, root: ensureGameRuntimeUiObject(project, object.id) };

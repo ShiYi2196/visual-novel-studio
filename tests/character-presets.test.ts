@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { createShowCharacterFixture } from '../scripts/lib/show-character-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,6 @@ import { linePreviewSnapshot } from '../src/core/line-preview';
 import { moveStageActor } from '../src/core/stage-edit';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const p = createProject(); p.width = 1920; p.height = 1080;
@@ -31,8 +31,7 @@ test('shared character preset edits and default selection update all references,
     const actor = linePreviewSnapshot(p, { nodeId: node.id, lineId: line.id }).after.actors.get('hero')!;
     assert.deepEqual([actor.x, actor.y, actor.scale], [expected.x, expected.y, expected.scale]);
   }
-  const compiled = compileProject(p); assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.equal(compiled.files['game/story.rpy'].split(`vn_stage(${expected.x}, ${expected.y}, ${expected.scale})`).length - 1, 2);
+ assert.deepEqual(validateProject(p).filter(d => d.severity === 'error'), []);
   assert.equal(node.lines[0].actions[0].kind === 'show' && node.lines[0].actions[0].x, .5);
 });
 

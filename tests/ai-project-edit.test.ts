@@ -4,7 +4,6 @@ import { performanceTimeline, arrangePerformanceTimeline } from '../src/core/per
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { createUiParameterBinding } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
@@ -155,7 +154,7 @@ test('AI linked edits build a working parameter-driven UI graph and reject parti
  const next=applyAiChanges(project,changes);
  const sample=previewUiLogic(next,[next.ui.components.find(c=>c.id===label.id)!],'ui:main',{ai_caption:'AI 联动生效'});
  assert.equal(sample.incomplete,false);assert.equal(sample.components[0].component.text,'AI 联动生效');
- const compiled=compileProject(next);assert.ok(compiled.files['game/story.rpy']);
+
  assert.deepEqual(project,original);
  assert.throws(()=>prepareAiChanges(project,[operations[0]],[]));
  const remove:AiOperation={kind:'editProject',action:'remove',path:['variables',{id:'ai_caption'}]};
@@ -185,7 +184,7 @@ test('AI creates reusable timeline calls with asset defaults and overrides then 
  const changed=applyAiChanges(restored,prepareAiChanges(restored,[set(['blueprints',{id:child.id}],timeline)],[]));
  assert.equal(performanceTimeline(changed,changed.blueprints.find(g=>g.id===child.id)!).clips[0].at,1.25);
  assert.deepEqual(changed.blueprints.find(g=>g.id===caller.id),restored.blueprints.find((g:any)=>g.id===caller.id));
- assert.ok(compileProject(changed).files['game/story.rpy']);assert.equal(project.blueprints.length,0);
+assert.equal(project.blueprints.length,0);
 });
 
 test('generic group and variable edits preserve reset policy while honoring explicit changes', () => {

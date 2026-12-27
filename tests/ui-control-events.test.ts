@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { controlEventFixture } from '../scripts/lib/ui-control-event-fixture';
@@ -5,7 +6,6 @@ import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-previe
 import { projectSchema } from '../src/core/model';
 import { ensureUiValueChangedEvent, uiPageGraphs } from '../src/core/ui-logic';
 import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
-import { compileProject } from '../src/runtime/compiler';
 
 const preview=(f:ReturnType<typeof controlEventFixture>,events:UiPreviewEvent[])=>previewUiLogic(f.project,f.project.ui.components,'ui:preferences',{},events,{timed:true});
 test('control events expose typed previous and new values after actual user changes',()=>{
@@ -27,9 +27,9 @@ test('event values remain the input snapshot even if handlers rewrite the settin
  const result=preview(f,[{kind:'control',componentId:'level_control',value:20}]);assert.equal(result.variables.level,90);assert.equal(result.variables.level_control_value,20);assert.equal(result.variables.level_control_previous,10);assert.equal(result.variables.level_control_count,1);
 });
 test('control signatures, event identity and scope survive serialization and reject invalid sources',()=>{
- const f=controlEventFixture();assert.equal(ensureUiValueChangedEvent(f.project,f.graph,'toggle_control','ui:preferences').id,f.entries.get('toggle_control')!.id);const loaded=projectSchema.parse(JSON.parse(JSON.stringify(f.project)));assert.deepEqual(compileProject(loaded).diagnostics.filter(d=>d.severity==='error'),[]);
+ const f=controlEventFixture();assert.equal(ensureUiValueChangedEvent(f.project,f.graph,'toggle_control','ui:preferences').id,f.entries.get('toggle_control')!.id);const loaded=projectSchema.parse(JSON.parse(JSON.stringify(f.project)));assert.deepEqual(validateProject(loaded).filter(d=>d.severity==='error'),[]);
  assert.equal(f.entries.get('toggle_control')!.pins.find(p=>p.id==='value')!.dataType,'boolean');assert.equal(f.entries.get('mode_control')!.pins.find(p=>p.id==='previous')!.dataType,'string');
  loaded.ui.instances=[{id:'other',name:'另一界面',components:[]}];loaded.ui.activeInstanceId='other';assert.equal(uiPageGraphs(loaded,'ui:preferences').length,0);synchronizeBlueprintSignatures(loaded);assert.equal(loaded.blueprints[0].nodes.find(n=>n.id===f.entries.get('toggle_control')!.id)!.pins.find(p=>p.id==='value')!.dataType,'boolean');
- f.entries.get('level_control')!.properties.componentId='level_control_text';assert.ok(compileProject(f.project).diagnostics.some(d=>d.severity==='error'&&d.message.includes('已绑定参数')));
- f.entries.get('level_control')!.properties.componentId='toggle_control';synchronizeBlueprintSignatures(f.project);assert.ok(compileProject(f.project).diagnostics.some(d=>d.severity==='error'&&d.message.includes('类型')));
+ f.entries.get('level_control')!.properties.componentId='level_control_text';assert.ok(validateProject(f.project).some(d=>d.severity==='error'&&d.message.includes('已绑定参数')));
+ f.entries.get('level_control')!.properties.componentId='toggle_control';synchronizeBlueprintSignatures(f.project);assert.ok(validateProject(f.project).some(d=>d.severity==='error'&&d.message.includes('类型')));
 });

@@ -3,7 +3,6 @@ import { createProject, type BlueprintGraph, type BlueprintNode, type UiComponen
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
 
-/** Authored menus, not test-only screen functions. Shared by preview and Ren'Py. */
 export function createNativePageLifecycleFixture() {
   const project = createProject('内置页面生命周期验收');
   project.id = 'native_page_lifecycle';

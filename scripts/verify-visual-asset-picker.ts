@@ -10,7 +10,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 const root=path.resolve('.'),output=path.join(root,'artifacts/visual-asset-picker',new Date().toISOString().replaceAll(':','-'));await fs.mkdir(output,{recursive:true});
 const project=createProject('演出素材选择验收');
 for(const id of ['image_a','image_b']){const png=new PNG({width:64,height:64});png.data.fill(255);await fs.writeFile(path.join(output,id+'.png'),PNG.sync.write(png));project.assets.push({id,name:id==='image_a'?'初始图片':'搜索目标图片',kind:'image',path:id+'.png'});}
-await fs.copyFile(path.resolve(root,'../renpy/common/DejaVuSans.ttf'),path.join(output,'font.ttf'));project.assets.push({id:'font_a',name:'搜索目标字体',kind:'font',path:'font.ttf'});
+await fs.copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts', 'consola.ttf'),path.join(output,'font.ttf'));project.assets.push({id:'font_a',name:'搜索目标字体',kind:'font',path:'font.ttf'});
 const objects=[createVisualObject('image','image_a'),createVisualObject('text'),createVisualObject('particles')];
 const graph=blueprintFromPerformance(project,objects,'时间轴');graph.timelineComponent=true;project.blueprints.push(graph);const nodes=graph.nodes.filter(n=>n.type==='savedAction');
 const projectFile=path.join(output,'project.vns.json');await fs.writeFile(projectFile,JSON.stringify(project));

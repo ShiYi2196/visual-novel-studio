@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUiVideoFixture } from '../scripts/lib/ui-video-fixture';
@@ -10,7 +11,6 @@ import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { blueprintTaskOperationSupported } from '../src/core/blueprint-tasks';
 import { projectForExport } from '../src/core/export-assets';
-import { compileProject } from '../src/runtime/compiler';
 
 // Source only: run with the whole un-deferred implementation at final acceptance.
 const click = (name: string): UiPreviewEvent => ({ kind: 'click', componentId: 'video_action_' + name });
@@ -131,15 +131,8 @@ test('author shortcuts, event signatures, resource closure and both compiler pat
   assert.deepEqual(validateBlueprints(f.project).filter(issue => issue.severity === 'error'), []);
   for (const id of ['movie_a', 'movie_b', 'movie_broken', 'movie_poster']) assert.ok(projectForExport(f.project).assets.some(asset => asset.id === id));
   for (const name of ['play', 'pause', 'stop']) assert.equal(blueprintTaskOperationSupported(f.mutations[name]), true);
-  const compiled = compileProject(f.project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = Object.values(compiled.files).join('\n'); for (const symbol of ['VnUiVideoSurface', 'vn_ui_video_control', 'vn_ui_video_poll', 'vn_ui_video_release', 'vn_ui_video_recovery']) assert.ok(source.includes(symbol));
+ assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
+
   f.eventRoots.ended.properties.componentId = 'video_action_play'; synchronizeBlueprintSignatures(f.project); assert.ok(validateBlueprints(f.project).some(issue => issue.nodeId === f.eventRoots.ended.id));
   f.editorSet.properties.property = 'videoPosition'; synchronizeBlueprintSignatures(f.project); assert.ok(validateBlueprints(f.project).some(issue => issue.nodeId === f.editorSet.id && /只读/.test(issue.message)));
-});
-
-test('native video pause pins its accepted position across late decoder samples and paused restoration', () => {
-  const compiled = compileProject(createUiVideoFixture().project);
-  const source = Object.values(compiled.files).join('\n');
-  assert.ok(source.includes('if operation == "pause" and (value is None or value):\n                renpy.music.set_pause(True, channel=vn_ui_videos[component_id]["channel"])'));
-  assert.ok(source.includes('if not flow_held and row["mode"] != "paused" and position is not None and type(position) in (int, float) and math.isfinite(position):'));
 });

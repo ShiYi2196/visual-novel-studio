@@ -1,36 +1,46 @@
-import type { Project, UiComponent } from './model';
-import { uiClickComponentHasOwnAppearance } from './ui-click-component';
+import type { Project, UiComponent, UiPropertyControl } from './model';
 import { uiDesignProperties, uiDesignPropertyApplies } from './ui-design-properties';
 import { uiControlDefinition } from './ui-control-properties';
-import { bindingNames } from './ui-names';
+import { bindingNames, uiInstalledComponentType } from './ui-names';
+import { uiControlKindName } from './ui-control-authoring';
+import { uiImageModeNames, uiLegacyImageFill } from './ui-image';
+import { uiFitNames } from './ui';
+import { uiInspectorMemberDescription, type UiInspectorMemberDescription, type UiInspectorSection } from './ui-inspector-sections';
+import { uiInspectorPartLabels } from './ui-inspector-collection';
 import { uiInspectorControlEvents } from './ui-inspector-interaction';
+import { conditionDescription } from './condition-description';
+import { uiRepeatSource } from './ui-repeat';
+import { gameListEntry } from './game-data';
+import { uiButtonClickPlan, uiClickPlanRows, uiClickStepLabel } from './ui-click-steps';
+import { uiActionInfo } from './ui-action-authoring';
 import { uiHasInteractionSounds } from './ui-sound';
-import { uiInspectorContentTitle, uiInspectorTextEffectProperties, uiInspectorTextProperties, uiInspectorUsesTextSection } from './ui-inspector-content';
-import { uiButtonBehaviorInstalled, uiButtonPropertyBehavior, type UiButtonBehavior } from './ui-button-behavior-state';
-import { uiInspectorAppearanceStates, uiInspectorSkinApplies, uiInspectorStateNames, uiInteractionIconSearch } from './ui-inspector-appearance';
-import { uiInspectorContainerProperties } from './ui-inspector-layout';
+import { uiInspectorContentTitle, uiInspectorImageMode, uiInspectorIsInput, uiInspectorTextEffectProperties, uiInspectorTextProperties, uiInspectorUsesTextSection, type UiInspectorContentFields } from './ui-inspector-content';
+import { uiButtonBehaviorInstalled, uiButtonBehaviorNames, uiButtonPropertyBehavior, type UiButtonBehavior } from './ui-button-behavior-state';
+import { editableTextStyleProperties, uiInspectorAppearanceStates, uiInspectorBackgrounds, uiInspectorSkinApplies, uiInspectorSlicingLabels, uiInspectorStateImages, uiInspectorStateNames, uiInspectorStyleCapabilities, uiInteractionIconSearch } from './ui-inspector-appearance';
+import { uiInspectorArrangeProperties, uiInspectorContainerProperties, uiInspectorScrollProperties } from './ui-inspector-layout';
 import { collectionSupports } from './ui-collection-layout';
 import { uiProperties, type UiProperty } from './ui-properties';
-import { uiPropertyControlFor, uiPropertyControlKey, uiPropertyControlModes, uiPropertyControlSourceName } from './ui-property-control';
+import { uiPropertyControlFor, uiPropertyControlKey, uiPropertyControlModes, uiPropertyControlProblems, uiPropertyControlSourceName } from './ui-property-control';
 
-export type UiInspectorSearchGroup = 'content' | 'layout' | 'appearance' | 'interaction' | 'visibility' | 'children' | 'collection-layout' | 'bindings';
+export type UiInspectorSearchGroup = UiInspectorSection['group'] | 'layout' | 'children' | 'bindings';
 
 const groupLabels: Record<UiInspectorSearchGroup, readonly string[]> = {
+  region: ['区域', '跟随对象', '自定义区域', '区域横向', '区域纵向', '区域宽', '区域高'],
   content: ['内容', '内容来源', '查看来源参数'],
   layout: ['位置与大小', '位置尺寸单位', '百分比 %', '像素 px', '相对画面', '相对父内容区', '相对父对象外框', '相对父外框',
     '排列中的附加偏移与尺寸', '在队列中微调', '位置参照', '位置参照预设', '九宫格', '更多变换与层级',
     '父对象与层级', '父级与层级', '父对象', '编辑父对象', '页面根级', '放置位置', '子对象放置位置', '前后层级',
     '父级内容前方', '父级内容后方', '前景子对象', '背景子对象', '跟随父级按钮状态', '更多布局', '高级变换', '恢复锚点与变换默认值', '恢复默认变换'],
-  visibility: ['显示与透明度', '可见性', 'visibleWhen', '显示条件', '添加显示条件', '应用显示条件', '清除显示条件', '始终显示'],
+  visibility: ['可见性', '游戏中显示', '运行时显示', '显示状态'],
   children: ['子对象', '子对象列表', '子对象布局', '排列子对象', '设置子对象布局', '容器布局', '恢复子对象布局默认值', '裁剪与滚动',
     '添加或复制对象', '添加子图片', '添加背景子图', '添加子文字', '添加子按钮', '复制组件及子对象'],
-  'collection-layout': ['列表排列', '条目排列'],
+  'collection-layout': [],
   bindings: ['已关联属性', '已关联', '属性控制', '值的来源', '控制来源', '默认设置', '单向跟随参数', '跟随参数', '与参数双向同步', '与参数互相更新', '关联其他属性', '新建参数并关联', '原关联需要修复', '跟随', '同步', '双向',
     '属性跟随参数', '参数绑定', '属性联动', '替换联动', '解除联动', '联动组件', '联动属性', '联动参数',
     '跟随参数的属性', '来源参数', '更换来源参数', '跟随此参数', '打开已有联动蓝图', '改用所选参数', '此属性的已有联动', '其他已联动属性',
     '新建参数并联动', '新建联动参数', '新参数名称', '新参数初始值', '新参数所属参数集', '创建参数并联动', '蓝图控制'],
   appearance: ['外观', '恢复本组外观'],
-  interaction: ['交互', '点击交互', '控件事件', '当前绑定不适用的事件', '在页面流程图中显示此出口'],
+  interaction: ['交互'],
 };
 
 const containerProperties: ReadonlySet<UiProperty> = new Set(uiInspectorContainerProperties);
@@ -49,7 +59,7 @@ const propertyLabels: Partial<Record<UiProperty, readonly string[]>> = {
   opacity: ['控件不透明度 %'], radius: ['边框与圆角', '圆角半径'], borderWidth: ['边框宽度'], borderColor: ['边框颜色'],
   background: ['背景颜色', '底色'], hoverBackground: ['背景颜色', '鼠标经过背景'], pressedBackground: ['背景颜色', '按住背景'], selectedBackground: ['背景颜色', '开启背景'], disabledBackground: ['背景颜色', '不可用背景'],
   idleImage: ['普通图片'], hoverImage: ['鼠标经过图片'], pressedImage: ['按住图片'], selectedImage: ['开启图片'], disabledImage: ['不可用图片'],
-  image: ['图片来源', '图片素材', '固定图片', '参数为空时显示'], imageFit: ['图片缩放', '横向缩放', '纵向缩放', '缩放倍率', '原图尺寸', '九宫格边距', '四角', '切片', '源图像素', '图片左边距', '图片上边距', '图片右边距', '图片下边距'],
+  image: ['图片素材'], imageFit: ['图片缩放', '图片横向缩放', '图片纵向缩放', '缩放倍率', '原图尺寸'],
   imageCropX: ['图片裁切、翻转与乘色', '横向裁切起点'], imageCropY: ['纵向裁切起点'], imageCropWidth: ['裁切宽度'], imageCropHeight: ['裁切高度'], imageTint: ['图片乘色', '图片染色'],
   video: ['视频来源', '视频素材', '固定视频', '参数为空时显示'], videoPoster: ['加载时显示图片'], videoLoop: ['循环播放'],
   spineSkin: ['骨骼皮肤'], spineLoop: ['动画循环'], spineSpeed: ['动画速度'], spineFit: ['骨骼布局'], spineScale: ['骨骼缩放'], spineOriginX: ['横向原点 %'], spineOriginY: ['纵向原点 %'], spineRotation: ['骨骼旋转'],
@@ -57,13 +67,23 @@ const propertyLabels: Partial<Record<UiProperty, readonly string[]>> = {
   readOnly: ['只读', '禁止用户改值'], sliderReverse: ['反向滑条'], sliderShowLabel: ['显示滑条标题'],
   sliderTrackHeight: ['滑条尺寸', '滑轨高度'], sliderThumbWidth: ['滑条尺寸', '滑块宽度'], sliderThumbHeight: ['滑条尺寸', '滑块高度'],
   sliderTrackImage: ['轨道与滑块图片', '滑条底图'], sliderFillImage: ['滑条填充图'], sliderThumbImage: ['普通滑块', '滑块状态'], sliderHoverThumbImage: ['悬停滑块', '鼠标经过滑块'], sliderPressedThumbImage: ['按住滑块'], sliderDisabledThumbImage: ['不可用滑块'],
-  tooltip: ['提示与快捷键', '悬停提示', '恢复默认悬停提示'], hoverSound: ['声音反馈', '悬停音效'], clickSound: ['声音反馈', '点击音效'],
 };
+
+function designPropertyLabels(property: UiProperty) {
+  const info = uiProperties[property];
+  return [property, info.name, ...(info.unit ? [info.unit] : []), ...(propertyLabels[property] ?? []), ...Object.values(info.options ?? {})];
+}
+
+export const uiInspectorObjectGroups = {
+  arrange: { id: 'arrange', title: '排列子对象', searchKeywords: ['子对象布局', '容器布局', '恢复子对象布局默认值', ...uiInspectorArrangeProperties.flatMap(designPropertyLabels)] },
+  scroll: { id: 'scroll', title: '裁剪与滚动', searchKeywords: ['滚动范围', ...uiInspectorScrollProperties.flatMap(designPropertyLabels)] },
+  repeat: { id: 'repeat', title: '每条记录显示一行', searchKeywords: ['按数据重复', '列表', '台词记录', '数据来源', '每一行', '行间距', '显示滚动条', '每页条数', '最多显示条数'] },
+} as const;
 
 function propertyGroup(component: UiComponent, property: UiProperty): UiInspectorSearchGroup {
   const path = uiProperties[property].path;
-  if (property === 'opacity') return 'visibility';
-  if (property === 'visible') return 'visibility';
+  if (path[0] === 'region') return 'region';
+  if (property === 'opacity' || property === 'visible') return 'visibility';
   if (property === 'enabled' || property === 'selected') return 'interaction';
   if (containerProperties.has(property)) return 'children';
   if (path[0] === 'layout' || ['x', 'y', 'width', 'height', 'layer'].includes(property)) return 'layout';
@@ -74,8 +94,8 @@ function propertyGroup(component: UiComponent, property: UiProperty): UiInspecto
   return 'content';
 }
 
-function hiddenButtonTextProperty(component: UiComponent, property: UiProperty): boolean {
-  return component.kind === 'button' && !!component.skin?.hideText && (property === 'text' || textProperties.has(property));
+function sourceLabels(project: Project, control: UiPropertyControl) {
+  return ['控制来源', '关联参数', '恢复默认设置', control.mode === 'sync' ? '同步' : '跟随', uiPropertyControlModes[control.mode], uiPropertyControlSourceName(project, control)];
 }
 
 const soundProperties = ['clickSound', 'hoverSound'] as const;
@@ -100,8 +120,7 @@ export function uiInspectorSoundSearchLabels(project: Project, component: UiComp
   for (const property of soundProperties) {
     const linked = uiPropertyControlFor(project, component, property);
     if (!linked) continue;
-    for (const label of ['控制来源', '关联参数', '恢复默认设置', linked.control.mode === 'sync' ? '同步' : '跟随', uiPropertyControlModes[linked.control.mode]]) labels.add(label);
-    labels.add(project.variables.find(variable => variable.id === linked.control.parameterId)?.name ?? '参数已删除');
+    for (const label of sourceLabels(project, linked.control)) labels.add(label);
   }
   return [...labels];
 }
@@ -111,144 +130,163 @@ export function uiInspectorSoundSearchLabels(project: Project, component: UiComp
 export function uiInspectorButtonBehaviorSearchLabels(project: Project, component: UiComponent, behavior: UiButtonBehavior): readonly string[] {
   if (!uiButtonBehaviorInstalled(component, behavior) || behavior === 'shortcut') return [];
   if (behavior === 'sound') return uiInspectorSoundSearchLabels(project, component);
-  const labels = new Set<string>();
-  for (const property of ['tooltip', 'hoverSound', 'clickSound'] as const) {
-    if (uiButtonPropertyBehavior(property) !== behavior) continue;
-    labels.add(property); labels.add(uiProperties[property].name);
-    for (const label of propertyLabels[property] ?? []) if (!['恢复默认悬停提示', '提示与快捷键'].includes(label)) labels.add(label);
-    const linked = uiPropertyControlFor(project, component, property);
-    if (!linked) continue;
-    for (const label of ['控制来源', '关联参数', '恢复默认设置', linked.control.mode === 'sync' ? '同步' : '跟随', uiPropertyControlModes[linked.control.mode]]) labels.add(label);
-    labels.add(project.variables.find(variable => variable.id === linked.control.parameterId)?.name ?? '参数已删除');
-  }
-  if (behavior === 'tooltip' && component.tooltip !== undefined && !uiPropertyControlFor(project, component, 'tooltip')) labels.add('恢复默认悬停提示');
-  return [...labels];
+  const labels = ['tooltip', uiProperties.tooltip.name, uiButtonBehaviorNames.tooltip];
+  const linked = uiPropertyControlFor(project, component, 'tooltip');
+  if (linked) labels.push(...sourceLabels(project, linked.control));
+  else if (component.tooltip !== undefined) labels.push('恢复默认悬停提示');
+  return labels;
 }
 
-const textEffectLabels = ['恢复文字效果', ...uiInspectorTextEffectProperties.flatMap(property => [property, uiProperties[property].name, ...(propertyLabels[property] ?? [])])];
+export function uiInspectorButtonGroupLabels(project: Project, component: UiComponent, behavior: Exclude<UiButtonBehavior, 'sound'>) {
+  const name = uiButtonBehaviorNames[behavior];
+  return [name, '启用' + name, '按钮' + name, ...uiInspectorButtonBehaviorSearchLabels(project, component, behavior)];
+}
+
+const textEffectLabels = ['恢复文字效果', ...uiInspectorTextEffectProperties.flatMap(designPropertyLabels)];
 /** A match on a specific effect (or its parameter) must also open the nested effect fields. */
 export function uiInspectorTextEffectSearchLabels(project: Project, component: UiComponent): readonly string[] {
   if (!component.propertyControls) return textEffectLabels;
   return [...textEffectLabels, ...uiInspectorTextEffectProperties.flatMap(key => {
     const link = component.propertyControls?.[key];
-    return link ? [project.variables.find(variable => variable.id === link.parameterId)?.name ?? '参数已删除'] : [];
+    return link ? sourceLabels(project, link) : [];
   })];
 }
 
-const collectionLabels: Partial<Record<UiComponent['kind'], Partial<Record<UiInspectorSearchGroup, readonly string[]>>>> = {
-  choiceList: { content: ['选项文字', '剧情选择分支'], appearance: ['选项文字', '选项文字对齐'] },
-  saveSlots: {
-    content: ['存档文字内容', '显示条目文字', '保存时间', '章节和对白摘要', '固定显示自动存档'],
-    'collection-layout': ['每行数量', '每页行数', '手动存档页数'],
-    appearance: ['空槽图片', '悬停装饰图', '缩略图', '缩略图相框', '存档章节', '对白摘要', '存档日期', '槽位编号', '读写按钮', '自动存档', '编辑读写按钮', '保存按钮底图', '读取按钮底图', '编号底图', '自动档底图', '分页位置'],
-    interaction: ['显示删除存档'],
-  },
-  galleryGrid: {
-    content: ['管理图鉴内容', '显示条目文字', '图鉴内容来源', '图鉴分组', '手动选择图片'],
-    'collection-layout': ['每行数量', '每页行数', '画廊排列', '等距网格', '上下错列', '隔行横移'],
-    appearance: ['悬停装饰图', '缩略图', '缩略图相框', '缩略图缩放', '缩略图亮度 %', '未解锁图片', '页码按钮宽度', '页码按钮高度', '页码按钮间距', '页码字号', '页码字体', '页码粗体', '最多同时显示页码'],
-    interaction: ['详情图片缩放', '最后一张再点击', '详情显示翻页和关闭按钮', '返回图鉴', '从第一张循环'],
-  },
-  historyList: {
-    content: ['对白历史', '当前周目', '剧情语音'],
-    'collection-layout': ['历史条目排列', '姓名在对白上方', '姓名、语音按钮与对白分列', '姓名／按钮间距'],
-    appearance: ['历史文字加粗', '历史文字字距', '姓名', '对白正文', '重播按钮', '收藏按钮', '重播与收藏按钮大小', '重播按钮图片', '收藏按钮图片', '滚动条', '历史滚动条样式', '系统滚动条', '自定义滚动条', '历史滚动条轨道', '滚动条轨道宽度', '历史滑块图片', '姓名列宽度', '历史行最小高度', '历史行上下留白'],
-  },
-  musicTrackList: { content: ['管理音乐曲目', '自动收集剧情配乐', '手动选择曲目'], 'collection-layout': ['音乐列表浏览方式', '每页行数'] },
-  voiceCollection: {
-    content: ['管理语音范围', '全部剧情语音', '收藏文字内容', '姓名和对白摘要', '仅对白', '单行显示并省略长文本', '收藏排列顺序', '资源顺序', '收藏先后顺序'],
-    'collection-layout': ['语音列表浏览方式', '每页行数'], appearance: ['收藏文字', '收藏按钮', '收藏按钮默认大小', '收藏按钮图片'],
-    interaction: ['默认只看收藏', '显示筛选和停止按钮', '删除收藏前确认', '删除收藏提示'],
-  },
-  chapterList: { content: ['章节目录', '显示已读和当前位置'], 'collection-layout': ['章节列表浏览方式', '每页行数'], interaction: ['锁定未到达的剧情', '游戏中跳转前确认'] },
-};
+const backgrounds = new Set<UiProperty>(Object.values(uiInspectorBackgrounds));
 
-function addCollectionLabels(component: UiComponent, group: UiInspectorSearchGroup, labels: Set<string>) {
-  if (!collectionSupports(component)) return;
-  for (const label of collectionLabels[component.kind]?.[group] ?? []) labels.add(label);
-  if (group === 'collection-layout') {
-    // Match the collection editor's available dimensions without calculating
-    // layout geometry just to populate a search index.
-    labels.add('纵向间距');
-    if (!['historyList', 'choiceList'].includes(component.kind)) for (const label of ['横向间距', '每行数量']) labels.add(label);
-    if (['musicTrackList', 'voiceCollection', 'chapterList'].includes(component.kind)) for (const label of ['浏览方式', '滚动列表', '按页切换']) labels.add(label);
-  }
-  if (group === 'visibility') labels.add('整个列表不透明度 %');
-  if (group !== 'appearance') return;
-  // Root search can lead to the entry point. The entered part's own inspector
-  // indexes its fields separately and never inherits this control's geometry.
-  for (const label of ['编辑列表部件', '编辑条目部件', '条目默认外观', '整个条目', '整个控件外观', '条目背景颜色', '部件状态']) labels.add(label);
-  if (component.kind !== 'historyList') for (const label of ['条目高度', '恢复自动']) labels.add(label);
-  if (!['historyList', 'choiceList'].includes(component.kind)) labels.add('条目宽度');
-  const rectangles = component.kind === 'saveSlots' ? ['缩略图', '存档章节', '对白摘要', '存档日期', '槽位编号', '读写按钮', '相框', '分页按钮']
-    : component.kind === 'galleryGrid' ? ['缩略图', '相框', '未解锁图片', '分页按钮']
-    : component.kind === 'voiceCollection' ? ['收藏按钮', '分页按钮']
-    : component.kind === 'historyList' ? ['滚动条'] : ['musicTrackList', 'chapterList'].includes(component.kind) ? ['分页按钮'] : [];
-  for (const name of rectangles) {
-    labels.add(`自定义${name}位置`);
-    for (const dimension of ['横向', '纵向', '宽度', '高度']) labels.add(name + dimension);
-  }
-  const textParts = component.kind === 'saveSlots' ? ['存档章节', '对白摘要', '存档日期', '槽位编号', '分页按钮'] : component.kind === 'historyList' ? ['姓名', '对白正文'] : [];
-  for (const name of textParts) for (const property of ['字体', '字号', '文字颜色', '对齐']) labels.add(name + property);
-  if (['saveSlots', 'galleryGrid', 'musicTrackList', 'voiceCollection', 'chapterList'].includes(component.kind)) {
-    for (const label of ['分页按钮', '分页按钮图片', '分页文字颜色', '当前页文字颜色']) labels.add(label);
-  }
+export function uiInspectorStyleTextLabels(project: Project, component: UiComponent) {
+  const properties = editableTextStyleProperties(project, component, uiInspectorAppearanceStates(project, component));
+  return properties.flatMap(key => {
+    const link = component.propertyControls?.[key];
+    return [...designPropertyLabels(key), ...(link ? sourceLabels(project, link) : [])];
+  });
 }
 
-/** Search reads the same capabilities as the fields. It never needs to mount a
- * collapsed group, inspect DOM, materialize defaults, or change a component. */
-export function uiInspectorSearchLabels(project: Project, component: UiComponent, group: UiInspectorSearchGroup): readonly string[] {
-  if (group === 'visibility' && (component.objectRoot || component.kind === 'button' && !uiClickComponentHasOwnAppearance(component))) return [];
-  if (group === 'appearance' && component.kind === 'button' && component.objectId && !uiClickComponentHasOwnAppearance(component)) return [];
-  if (group === 'collection-layout' && !collectionSupports(component)) return [];
+function propertyIndex(project: Project, component: UiComponent, fields?: UiInspectorContentFields) {
+  const index: Record<UiInspectorSearchGroup, Set<string>> = {
+    layout: new Set(), children: new Set(), bindings: new Set(), 'collection-layout': new Set(), region: new Set(),
+    content: new Set(), appearance: new Set(), interaction: new Set(), visibility: new Set(),
+  };
+  const { states, imageMode, hasFill, supportedStateColor } = uiInspectorStyleCapabilities(project, component);
+  const text = new Set<UiProperty>(editableTextStyleProperties(project, component, states));
+  const groupOf = (property: UiProperty) => {
+    if (uiButtonPropertyBehavior(property)) return;
+    if (fields && property === 'text' && component.kind === 'text' && !fields.text) return;
+    if (fields && property === 'value' && component.kind === 'progress' && !fields.progress) return;
+    if (component.kind === 'button' && component.skin?.hideText && (property === 'text' || textProperties.has(property))) return;
+    if (textProperties.has(property) && !text.has(property)) return;
+    const path = uiProperties[property].path;
+    if (imageMode === 'color' && (property === 'image' || property === 'imageFit' || path[0] === 'imageEffects')) return;
+    if (backgrounds.has(property) && !(component.kind === 'progress' && property === 'selectedBackground')) {
+      if (!hasFill || property !== 'background' && !(supportedStateColor && states.some(state => uiInspectorBackgrounds[state] === property))) return;
+    }
+    return propertyGroup(component, property);
+  };
+  for (const property of uiDesignProperties) {
+    const group = groupOf(property);
+    if (!group || !text.has(property) && !uiDesignPropertyApplies(component, property, project)) continue;
+    for (const name of designPropertyLabels(property)) index[group].add(name);
+  }
+  for (const [property, control] of Object.entries(component.propertyControls ?? {})) {
+    const key = Object.hasOwn(uiProperties, property) ? uiPropertyControlKey(project, component, property as UiProperty) : undefined;
+    const names = [property, key ? uiProperties[key].name : property, ...sourceLabels(project, control)];
+    if (property === 'text') names.push('显示格式', '小数位', '前缀', '后缀', '百分比', '单位');
+    const group = key && groupOf(key);
+    for (const name of names) {
+      index.bindings.add(name);
+      if (group) index[group].add(name);
+    }
+  }
+  return index;
+}
+
+export const uiInspectorMoreTitle = '更多交互设置';
+export const uiInspectorButtonEventsTitle = '其他触发时机';
+export const uiInspectorDiagnosticsTitle = '流程出口与事件诊断';
+export const uiInspectorFlowExitLabels = ['在页面流程图中显示此出口', '按钮流程图出口', '自动判断', '公开为流程图出口', '只在页面内部使用', '按钮流程图出口名称', '出口名称'];
+export const uiInspectorConditionNames = { visibleWhen: '显示', enabledWhen: '可操作', selectedWhen: '选中状态' } as const;
+export const uiInspectorConditionProperties = { visibleWhen: 'visible', enabledWhen: 'enabled', selectedWhen: 'selected' } as const;
+
+export function uiInspectorConditionLabels(project: Project, component: UiComponent, field: keyof typeof uiInspectorConditionNames) {
+  const label = uiInspectorConditionNames[field] + '条件';
+  const property = uiInspectorConditionProperties[field];
+  const linked = component.propertyControls?.[property];
+  const labels = [field, property, label, '添加' + label, '应用' + label, '清除' + label];
+  const condition = component[field];
+  if (condition) labels.push(conditionDescription(project, condition), '条件组合方式', '状态比较', '全部满足', '任一满足', '不满足');
+  if (linked) labels.push(...sourceLabels(project, linked));
+  if (field === 'visibleWhen') labels.push('始终显示', '显示状态', '默认隐藏');
+  if (field === 'enabledWhen') labels.push('启用', '禁用');
+  if (field === 'selectedWhen') labels.push('选中条件');
+  return labels;
+}
+
+function interactionSettingsLabels(project: Project, component: UiComponent) {
+  const labels = [uiInspectorMoreTitle, ...uiInspectorConditionLabels(project, component, 'enabledWhen'), '当前绑定不适用的事件'];
+  if (component.kind === 'button') {
+    labels.push('音效、提示、快捷键与更多', ...uiInspectorConditionLabels(project, component, 'selectedWhen'));
+    if (!uiRepeatSource(project, component)) labels.push('点击事件图', '鼠标', '更多按钮事件', uiInspectorButtonEventsTitle,
+      '已有蓝图', uiInspectorDiagnosticsTitle, ...uiInspectorFlowExitLabels);
+  }
+  return labels;
+}
+
+function buttonBehaviorLabels(project: Project, component: UiComponent) {
+  return (['tooltip', 'shortcut'] as const).flatMap(behavior => uiInspectorButtonGroupLabels(project, component, behavior));
+}
+
+export function uiInspectorMoreSearchLabels(project: Project, component: UiComponent) {
+  const labels = interactionSettingsLabels(project, component);
+  if (component.kind === 'button') labels.push(...uiInspectorSoundSearchLabels(project, component), ...buttonBehaviorLabels(project, component));
+  return labels;
+}
+
+export const uiInspectorSkinFitLabels = ['图片缩放', '图片缩放方式', ...Object.values(uiFitNames), '九宫格边距', '左边距', '上边距', '右边距', '下边距', '恢复图片缩放'];
+
+export function uiInspectorSkinSearchLabels(project: Project, component: UiComponent) {
+  const labels = ['贴图与状态图', ...uiInspectorSkinFitLabels, '图片亮度 %'];
+  for (const state of uiInspectorAppearanceStates(project, component)) {
+    labels.push(uiInspectorStateNames[state] + '图片');
+    const key = uiInspectorStateImages[state];
+    const source = component.propertyControls?.[key];
+    if (source) labels.push(...sourceLabels(project, source));
+    if (uiDesignPropertyApplies(component, key, project)) labels.push(...designPropertyLabels(key));
+  }
+  return labels;
+}
+
+function fieldLabels(project: Project, component: UiComponent, group: UiInspectorSearchGroup, properties: ReadonlySet<string>, fields?: UiInspectorContentFields): string[] {
   const contentTitle = group === 'content' ? uiInspectorContentTitle(component) : undefined;
   if (group === 'content' && !contentTitle) return [];
-  const labels = new Set(group === 'content' && (component.kind === 'text' || component.kind === 'image' && component.objectId) ? ['内容'] : groupLabels[group]);
+  const labels = new Set(group === 'content' && (component.kind === 'text' || component.kind === 'image' && component.objectId || collectionSupports(component)) ? ['内容'] : groupLabels[group]);
   if (contentTitle) labels.add(contentTitle);
-  // Source names are searchable in their own section as well as the compact
-  // association summary. Reading the index never migrates legacy graph links.
-  for (const [property, control] of Object.entries(component.propertyControls ?? {})) {
-    const behavior = uiButtonPropertyBehavior(property);
-    if (group === 'interaction' && (behavior === 'sound' || component.kind === 'button' && behavior === 'tooltip')) continue;
-    const known = Object.hasOwn(uiProperties, property);
-    const key = known ? uiPropertyControlKey(project, component, property as UiProperty) : undefined;
-    if (group !== 'bindings' && (!key || hiddenButtonTextProperty(component, key) || propertyGroup(component, key) !== group)) continue;
-    labels.add(property); labels.add(key ? uiProperties[key].name : property);
-    for (const name of ['控制来源', '关联参数', '恢复默认设置', control.mode === 'sync' ? '同步' : '跟随', uiPropertyControlModes[control.mode]]) labels.add(name);
-    labels.add(uiPropertyControlSourceName(project, control));
-    if (property === 'text') for (const name of ['显示格式', '小数位', '前缀', '后缀', '百分比', '单位']) labels.add(name);
-  }
+  for (const property of properties) labels.add(property);
+  if (group === 'layout' || group === 'children' || group === 'bindings' || group === 'region') return [...labels];
   const states = uiInspectorAppearanceStates(project, component);
-  for (const property of uiDesignProperties) {
-    const behavior = uiButtonPropertyBehavior(property);
-    if (group === 'interaction' && (behavior === 'sound' || component.kind === 'button' && behavior === 'tooltip')) continue;
-    if (hiddenButtonTextProperty(component, property) || propertyGroup(component, property) !== group || !uiDesignPropertyApplies(component, property, project)) continue;
-    // State colors are authored through the state selector, not as permanently
-    // visible fields on ordinary text/panels or a progress fill.
-    if (['hoverTextColor', 'selectedTextColor', 'disabledTextColor', 'hoverBackground', 'pressedBackground', 'selectedBackground', 'disabledBackground'].includes(property)
-      && states.length === 1 && !(component.kind === 'progress' && property === 'selectedBackground')) continue;
-    const info = uiProperties[property];
-    labels.add(property); labels.add(info.name);
-    if (info.unit) labels.add(info.unit);
-    for (const label of propertyLabels[property] ?? []) labels.add(label);
-    for (const label of Object.values(info.options ?? {})) labels.add(label);
-  }
-  const control = uiControlDefinition(project, component), isControl = component.kind === 'preference' || component.kind === 'preferenceChoice';
+  const control = uiControlDefinition(project, component), isControl = uiInspectorIsInput(component);
+  const imageMode = uiInspectorImageMode(component);
   if (group === 'content') {
-    if (component.kind === 'image') for (const label of ['图像类型', '图片', '自定义色块']) labels.add(label);
+    if (imageMode) for (const label of ['图像类型', ...Object.values(uiImageModeNames), '图像', '纯色', '底图', '底板', '地板']) labels.add(label);
     if (uiInspectorUsesTextSection(component)) {
       for (const label of ['文字格式', '恢复文字外观', '恢复文字样式']) labels.add(label);
       if (states.length > 1) for (const label of ['预览状态', '文字预览状态', '文字颜色状态']) labels.add(label);
       if (uiDesignPropertyApplies(component, 'outlineWidth', project)) labels.add('恢复文字效果');
     }
     if (component.kind === 'staffRoll') for (const label of ['名单文字', '制作人员', '演职员']) labels.add(label);
-    if (component.kind === 'image' && component.objectId) {
-      for (const label of ['图片来源', '固定图片', '参数为空时显示']) labels.delete(label);
-      for (const label of ['图像', '默认图片', '空图片', '纯色', '底图', '底板', '地板', '运行时赋图']) labels.add(label);
-      if (component.assetParameterId) for (const label of ['assetParameterId', '旧素材参数', '解除旧素材关联', '查看来源参数', project.variables.find(item => item.id === component.assetParameterId)?.name ?? '素材参数失效']) labels.add(label);
-    } else if (component.kind === 'image' || component.kind === 'video') for (const label of ['assetParameterId', '素材绑定', '素材参数', '素材来源参数']) labels.add(label);
-    if (component.kind === 'image' && (component.objectId || component.parentId)) for (const label of uiInteractionIconSearch) labels.add(label);
-    if (component.kind === 'text') {
+    if (imageMode === 'image' && component.objectId) {
+      for (const label of ['无默认图片', '空图片', '运行时赋图']) labels.add(label);
+      labels.add(component.recordImage ? '备用图片' : fields?.mediaDriven ? '参数为空时显示' : '默认图片');
+      if (fields?.thumbnail) labels.add('使用本行缩略图');
+      if (uiLegacyImageFill(component)) { labels.add('旧版图片底色'); labels.add('仅显示图片'); }
+      if (!fields?.mediaDriven && !component.recordImage && component.assetParameterId) for (const label of ['assetParameterId', '旧素材参数', '解除旧素材关联', '查看来源参数', project.variables.find(item => item.id === component.assetParameterId)?.name ?? '素材参数失效']) labels.add(label);
+    } else if (imageMode === 'image' || component.kind === 'video') {
+      for (const label of ['assetParameterId', '素材绑定', '素材参数', '素材来源参数']) labels.add(label);
+      if (imageMode === 'image') for (const label of ['图片来源', '固定图片', '参数为空时显示']) labels.add(label);
+    }
+    if (imageMode === 'image' && component.style?.imageFit === 'nineSlice') for (const label of uiInspectorSlicingLabels) labels.add(label);
+    if (imageMode === 'image' && (component.objectId || component.parentId)) for (const label of uiInteractionIconSearch) labels.add(label);
+    if (fields?.textLayout) for (const label of ['文字排版', '正文（从顶部滚动）', '标题（垂直居中）']) labels.add(label);
+    if (fields?.text) {
       labels.add('文字内容');
       if (component.binding) { labels.add(bindingNames[component.binding]); labels.add('解除旧绑定'); }
       else if (!component.propertyControls?.text) labels.add('固定文字');
@@ -257,7 +295,8 @@ export function uiInspectorSearchLabels(project: Project, component: UiComponent
     // these fields are intentionally excluded from the generic design adapter.
     if (component.kind === 'spine') for (const label of ['骨骼素材', '骨骼动画名称', '自动播放']) labels.add(label);
     if (isControl) {
-      for (const label of ['标题', '控件标题', 'parameterId', '当前值', '值来源', '绑定设置或参数', '默认设置或参数', '玩家设置', '初始值', '在参数集中查看', '绑定失效', '重新选择来源']) labels.add(label);
+      if (fields?.title) { labels.add('标题'); labels.add('控件标题'); }
+      for (const label of ['parameterId', '当前值', '值来源', '绑定设置或参数', '默认设置或参数', '玩家设置', '初始值', '在参数集中查看', '绑定失效', '重新选择来源']) labels.add(label);
       if (control?.range || component.controlRange) {
         for (const property of ['minimum', 'maximum', 'step'] as const) { labels.add(property); labels.add(uiProperties[property].name); }
         for (const label of ['自定义控件范围', '控件数值范围', '应用整个控件范围', '恢复绑定源范围', '最小值', '最大值', '范围如何生效']) labels.add(label);
@@ -268,12 +307,11 @@ export function uiInspectorSearchLabels(project: Project, component: UiComponent
   }
   if (group === 'appearance') {
     if (states.length > 1) for (const label of ['预览状态', '外观预览状态']) labels.add(label);
-    if (uiInspectorSkinApplies(project, component)) {
-      if (component.kind !== 'image') for (const state of states) labels.add(uiInspectorStateNames[state] + '图片');
-      if (component.kind !== 'image') for (const label of ['图片缩放', '图片缩放方式', '九宫格边距', '左边距', '上边距', '右边距', '下边距', '恢复图片缩放']) labels.add(label);
-      if (component.kind !== 'image') labels.add('图片亮度 %');
+    if (uiInspectorSkinApplies(project, component) && !imageMode) {
+      for (const label of uiInspectorSkinSearchLabels(project, component)) labels.add(label);
     }
-    if (component.kind === 'image') for (const label of ['色块颜色', '乘色', '取图', '原图', '裁剪', '左 %', '上 %', '宽 %', '高 %', '左右翻转', '上下翻转']) labels.add(label);
+    if (imageMode === 'color') labels.add('色块颜色');
+    if (imageMode === 'image') for (const label of ['乘色', '取图范围', '原图', '裁剪', '左 %', '上 %', '宽 %', '高 %', '左右翻转', '上下翻转']) labels.add(label);
     if (component.kind === 'progress') for (const label of ['轨道颜色', '填充颜色']) labels.add(label);
     if (control?.slider) labels.add('滑条外观');
     if (control?.choice && !component.parameterId) {
@@ -284,21 +322,70 @@ export function uiInspectorSearchLabels(project: Project, component: UiComponent
     if (isControl && component.selector && !(control?.choice && !component.parameterId)) labels.add('已保存下拉外观');
   }
   if (group === 'visibility') {
+    for (const label of uiInspectorConditionLabels(project, component, 'visibleWhen')) labels.add(label);
     if (component.kind === 'flowchart') labels.add('整图不透明度 %');
-    if (component.page === 'say') { labels.add('playerOpacity'); labels.add('跟随玩家对话框透明度'); }
+    if (collectionSupports(component)) labels.add('整个列表不透明度 %');
+    if (component.page === 'say' && properties.has('opacity')) { labels.add('playerOpacity'); labels.add('跟随玩家对话框透明度'); }
   }
   if (group === 'interaction') {
-    for (const event of uiInspectorControlEvents(project, component)) { labels.add(event.label); labels.add(`添加${event.label}事件`); labels.add(`编辑${event.label}事件`); }
-    if (component.kind === 'button' || control) for (const label of ['允许玩家操作', 'enabledWhen', '可操作条件', '添加可操作条件', '应用可操作条件', '清除可操作条件', '禁用', '启用']) labels.add(label);
+    const events = uiInspectorControlEvents(project, component);
+    if (events.length) labels.add('控件事件');
+    for (const event of events) {
+      labels.add(event.label);
+      labels.add('添加' + event.label + '事件');
+      labels.add('编辑' + event.label + '事件');
+    }
+    if (component.kind === 'button' || control) {
+      labels.add('允许玩家操作');
+      for (const label of interactionSettingsLabels(project, component)) labels.add(label);
+    }
     if (component.kind === 'button') {
-      for (const label of ['点击后', '点击行为', '点击动作', '点击操作', '点击执行顺序', '调用蓝图', '更多按钮事件', '其他触发时机', 'selectedWhen', '选中状态条件', '添加选中状态条件', '应用选中状态条件', '清除选中状态条件', '流程出口与事件诊断', '流程图出口', '出口名称']) labels.add(label);
-      if (component.action === 'setPlayerPreference') for (const label of ['绑定设置或参数', '玩家设置', '设置值', '配音角色']) labels.add(label);
+      const source = uiRepeatSource(project, component);
+      if (source) {
+        const action = gameListEntry(source).action;
+        labels.add('点击本行');
+        labels.add('本行操作');
+        if (action) labels.add(action.name);
+      } else {
+        for (const label of ['点击后', '点击行为', '点击动作', '点击操作', '点击执行顺序', '调用蓝图', '选择点击时动作', '添加操作', '确认框', '界面变换']) labels.add(label);
+        const plan = uiButtonClickPlan(project.ui, component)?.plan;
+        if (plan) {
+          labels.add(plan.name);
+          for (const step of uiClickPlanRows(plan)) labels.add(uiClickStepLabel(project, step));
+        } else if (component.action) labels.add(uiActionInfo[component.action].name);
+        if (component.confirmBeforeClick) for (const label of ['执行前二次确认', '提示文字', '转换为确认操作']) labels.add(label);
+        if (component.action === 'setPlayerPreference') for (const label of ['绑定设置或参数', '玩家设置', '设置值', '配音角色']) labels.add(label);
+      }
     }
     for (const label of uiInspectorSoundSearchLabels(project, component)) labels.add(label);
     if (isControl && component.readOnly !== undefined) labels.add('禁止用户改值');
   }
-  addCollectionLabels(component, group, labels);
   return [...labels];
+}
+
+function sectionLabels(project: Project, component: UiComponent, description: UiInspectorMemberDescription, section: UiInspectorSection, index: ReturnType<typeof propertyIndex>) {
+  const labels = [section.title, section.summary ?? '', ...(section.keywords ?? [])];
+  if (section.editors.includes('collection-parts') && description.collection) {
+    return [...labels, ...uiInspectorPartLabels(component, description.collection)];
+  }
+  if (section.group === 'visibility' && !section.editors.includes('visibility')) {
+    return [...labels, ...designPropertyLabels('opacity')];
+  }
+  if (section.editors.includes('stage')) return [...labels, '演出', '舞台', '背景', '立绘', '显示方式', '完整显示', '填充裁切'];
+  if (section.editors.includes('indicator')) return [...labels, '继续图标', '句末', '台词文字组件', '继续提示目标文字', '图片来源', '图片参数', '提示图片', '图片宽度'];
+  if (section.editors.includes('audio')) labels.push('音乐', '音效', '语音', '混音分组', '自动播放', '默认背景音乐');
+  if (section.editors.includes('flow')) labels.push('展示方式', '剧情节点', '节点外观', '排列与连线', '浏览部件', '玩家操作');
+  return [...labels, ...fieldLabels(project, component, section.group, index[section.group], description.fields)];
+}
+
+export function uiInspectorSearchLabels(project: Project, component: UiComponent, group: UiInspectorSearchGroup): readonly string[] {
+  if (group === 'layout' || group === 'children' || group === 'bindings' || group === 'content' && component.kind === 'button') {
+    return fieldLabels(project, component, group, propertyIndex(project, component)[group]);
+  }
+  const description = uiInspectorMemberDescription(project, component);
+  const index = propertyIndex(project, component, description.fields);
+  const sections = description.sections.filter(section => section.group === group);
+  return [...new Set(sections.flatMap(section => sectionLabels(project, component, description, section, index)))];
 }
 
 /** Template roots reuse the real title's index, including its source parameters
@@ -307,16 +394,35 @@ export function uiInspectorTextSearchLabels(project: Project, component: UiCompo
   return uiInspectorUsesTextSection(component) ? uiInspectorSearchLabels(project, component, 'content') : [];
 }
 
-export function uiObjectMemberSearchLabels(project: Project, member: UiComponent): readonly string[] {
-  const labels = new Set<string>();
-  if (member.objectId && !member.audioSource && !member.dialogueIndicator) for (const label of ['区域', '跟随对象', '自定义区域', '横向', '纵向', '宽', '高']) labels.add(label);
-  if (member.audioSource) for (const label of ['音频播放', '音乐', '音效', '语音', '混音分组', '循环播放', '自动播放', '音量', '淡入', '淡出', '默认背景音乐']) labels.add(label);
-  if (member.name) labels.add(member.name);
-  for (const group of ['content', 'appearance', 'interaction', 'visibility', 'collection-layout', 'bindings'] as const) {
-    for (const label of uiInspectorSearchLabels(project, member, group)) labels.add(label);
+export function uiInspectorMemberSearch(project: Project, member: UiComponent, description: UiInspectorMemberDescription) {
+  const index = propertyIndex(project, member, description.fields);
+  const names = [member.name, uiInstalledComponentType(member), uiControlKindName(project, member)].filter((name): name is string => !!name);
+  const labels = new Set([...names, description.summary, '启用组件', '停用组件']);
+  const sections = new Map<string, string[]>();
+  if (member.propertyControls) {
+    for (const repair of uiPropertyControlProblems(project, member)) {
+      labels.add('待修复关联');
+      labels.add(repair.message);
+      labels.add(uiPropertyControlSourceName(project, member.propertyControls[repair.property]));
+    }
   }
-  if (member.stageDisplay) for (const label of ['演出显示', '演出', '舞台', '背景', '立绘', '完整显示', '填充裁切']) labels.add(label);
-  if (member.dialogueIndicator) for (const label of ['对白继续提示', '继续图标', '句末', '对白', '图片来源', '图片参数']) labels.add(label);
-  if (member.kind === 'image') for (const label of ['图像', '图片', '底板', '底图', '背景颜色', '边框', '圆角']) labels.add(label);
-  return [...labels];
+  for (const section of description.sections) {
+    const keywords = sectionLabels(project, member, description, section, index);
+    if (description.click && section.group === 'appearance' && uiInspectorUsesTextSection(member)) {
+      keywords.push(...fieldLabels(project, member, 'content', index.content));
+      if (!member.binding && !member.propertyControls?.text) keywords.push(member.text);
+    }
+    if (description.click && section.group === 'interaction') keywords.push(...buttonBehaviorLabels(project, member));
+    if (keywords.includes('控制来源')) keywords.push(...groupLabels.bindings);
+    if (member.kind === 'image' && section.group === 'appearance') keywords.push('边框', '圆角');
+    if (member.kind === 'image' && section.group === (description.fields.imageMode === 'color' ? 'appearance' : 'content')) keywords.push('背景颜色');
+    if (section.editors.includes('text-style') && member.kind === 'staffRoll') keywords.push(member.text);
+    sections.set(section.id, keywords);
+    for (const keyword of keywords) labels.add(keyword);
+  }
+  return { labels: [...labels], names, sections };
+}
+
+export function uiObjectMemberSearchLabels(project: Project, member: UiComponent): readonly string[] {
+  return uiInspectorMemberSearch(project, member, uiInspectorMemberDescription(project, member)).labels;
 }

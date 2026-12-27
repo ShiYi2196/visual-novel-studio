@@ -24,9 +24,10 @@
 .blueprint-wire-selection > span { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .generic-blueprint-workspace .blueprint-wire-selection > button { border: 1px solid var(--editor-border); background: var(--editor-raised); color: var(--editor-raised-text); border-radius: 4px; padding: 4px 8px; min-height: 26px; font-size: 11px; }
 #root .blueprint-neighbors { min-width: 0; margin: 7px 0; border: 1px solid var(--editor-border); border-radius: 5px; background: var(--editor-panel); color: var(--editor-panel-text); }
-#root .blueprint-neighbors > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px; min-height: 28px; font-size: 11px; }
-#root .blueprint-neighbors > summary span { font-size: 10px; }
-#root .blueprint-neighbors > summary::after { font-size: 10px; }
+#root .blueprint-neighbors > summary { display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between; gap: 4px; padding: 5px; min-height: 28px; font-size: 11px; white-space: nowrap; }
+#root .blueprint-neighbors > summary > svg { flex-shrink: 0; }
+#root .blueprint-neighbors > summary span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+#root .blueprint-neighbors > summary::after { flex-shrink: 0; font-size: 10px; }
 .blueprint-neighbor-links { display: grid; gap: 4px; padding: 0 5px 5px; }
 .blueprint-neighbor-row { display: grid; grid-template-columns: minmax(0, 1fr) 26px; gap: 3px; }
 .blueprint-neighbor-links .blueprint-neighbor-wire { justify-content: center; padding: 2px; }

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { GameListKey, Project, UiComponent } from '../core/model';
 import { gameListData, gameListEntry, gameLists } from '../core/game-data';
 import { uiRepeatGrowingText, uiRepeatPageSize, uiRepeatParts, uiRepeatProblem, uiRepeatRow, uiSystemRepeat } from '../core/ui-repeat';
+import { uiInspectorObjectGroups } from '../core/ui-inspector-search';
 import { addUiRepeatContent } from '../core/ui-repeat-authoring';
 import { systemRowPageSizeLimit } from '../core/ui-system-list-schema';
 import { Field } from './components';
@@ -81,8 +82,7 @@ export function UiRepeatFields({ project, component, peers, edit, commit, assetU
     </>}
   </>;
   if (embedded) return <>{body}</>;
-  return <UiPropertyGroup id="repeat" title="每条记录显示一行" icon={<List size={15} />} summary={list ? `每条${list.name}一行` : '不重复'} defaultOpen={defaultOpen ?? !!repeat}
-    searchKeywords="按数据重复 每条记录显示一行 列表 重复 台词记录 数据来源 每一行 行间距 滚动条 最多显示条数">
+  return <UiPropertyGroup {...uiInspectorObjectGroups.repeat} icon={<List size={15} />} summary={list ? '每条' + list.name + '一行' : '不重复'} defaultOpen={defaultOpen ?? !!repeat}>
     {body}
   </UiPropertyGroup>;
 }

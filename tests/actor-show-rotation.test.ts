@@ -9,7 +9,6 @@ import { actorShowRotationFormat, withAuthorWorkflowFormat, withStoredTextFormat
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { changeTextCharacterPlacement } from '../src/core/text-command-placement';
 import { actionText, applyTextScript, projectToText, textCommandAction } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 type Show = Extract<StageAction, { kind: 'show' }>;
 
@@ -79,9 +78,6 @@ test('新格式仅由显示旋转实参触发，不由普通变换、镜头或�
   const result = expandPreviewActions(project, [{ kind: 'blueprint', blueprintId: plainGraph.id }], previewActionContext(project))[0];
   assert.ok(result?.kind === 'show');
   assert.equal(result.rotation, -68);
-  const compiled = compileProject(withAuthorWorkflowFormat(project));
-  assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /vn_bp_show_speaker\([^\n]+rotation=-68\)/);
 });
 
 test('仅角度变化不去重，旋转作为旧移动、命名动画和附加曲线的基础姿态', () => {

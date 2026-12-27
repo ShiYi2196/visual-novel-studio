@@ -1,10 +1,10 @@
+import { validateProject } from '../src/core/validate';
 import { parseProject } from '../src/desktop/project-store';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, uiComponentSchema, type VisualObject } from '../src/core/model';
 import { chapterCompositionBlueprint } from '../src/core/chapter-composition-blueprint';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { chapterComposition } from '../src/core/chapter-composition';
 
@@ -39,8 +39,7 @@ test('generated chapter image parameter drives title and glyph without changing 
   assert.equal(children.find(child => child.glyphParticles)!.glyphParticles!.assetId, 'new');
   assert.equal(children.find(child => child.name === '章节背景')!.assetId, 'old');
   assert.equal(graph.exposedInputs.filter(pin => pin.dataType === 'asset').length, 2);
-  const compiled = compileProject(restored);
-  assert.equal(compiled.diagnostics.filter(issue => issue.severity === 'error').length, 0);
+  assert.equal(validateProject(restored).filter(issue => issue.severity === 'error').length, 0);
 });
 
 test('custom chapter title components share content while retaining separate style pairs', () => {
@@ -89,14 +88,13 @@ test('text chapter generates matching title and subtitle emitters with independe
   assert.equal(output.filter(child => child.text === '新副标题').length, 2);
   assert.ok(output.filter(child => child.text === '新标题').every(child => child.fontSize === 72 && child.fontAssetId === 'new_font' && child.textAlign === 'right' && child.textVerticalAlign === 'bottom'));
   assert.ok(output.filter(child => child.text === '新副标题').every(child => child.fontSize === 24 && child.fontAssetId === undefined));
-  assert.deepEqual(compileProject(restored).diagnostics.filter(item => item.severity === 'error'), []);
+  assert.deepEqual(validateProject(restored).filter(item => item.severity === 'error'), []);
 });
-
 
 test('custom title copies outline and shadow to its text and glyph through save and script', () => {
   const project = createProject();
   project.ui.pages = { chapterTitle: { layout: 'custom' } };
-  const effects = { outlineWidth: 3, outlineColor: '#ff0000', outlineOpacity: .8, shadowX: 12, shadowY: 6, shadowColor: '#0000ff', shadowOpacity: .5 };
+  const effects = { outlineWidth: 3, outlineColor: '#ff0000', outlineOpacity: .8, shadowX: 12, shadowY: 6, shadowBlur: 8, shadowSpread: 2, shadowColor: '#0000ff', shadowOpacity: .5 };
   project.ui.components = [uiComponentSchema.parse({ id: 'styled', kind: 'chapterTitle', page: 'chapterTitle', x: .1, y: .1, width: .8, height: .3, style: { fontSize: 96, ...effects } })];
   const generated = chapterComposition(project, { title: '文字', subtitle: '', duration: 7, effect: 'ink' });
   assert.ok(!generated.warnings.some(w => w.includes('描边')));
@@ -105,9 +103,8 @@ test('custom title copies outline and shadow to its text and glyph through save 
   const root = restored.nodes.filter(n => n.kind === 'passage').find(n => n.id === passage.id)!.lines[0].actions.at(-1) as VisualObject;
   const styled = root.children![1].children!.filter(c => c.content === 'text' || c.glyphParticles?.source === 'text');
   assert.equal(styled.length, 2); for (const item of styled) assert.deepEqual(item.textEffects, effects);
-  assert.equal(compileProject(restored).diagnostics.filter(d => d.severity === 'error').length, 0);
+  assert.equal(validateProject(restored).filter(d => d.severity === 'error').length, 0);
 });
-
 
 test('custom subtitle uses measured multi-line title geometry and independent style bindings', () => {
   const project = createProject(); project.ui.pages = { chapterTitle: { layout: 'custom' } };
@@ -124,7 +121,6 @@ test('custom subtitle uses measured multi-line title geometry and independent st
   assert.deepEqual(glyph.glyphParticles!.rect, { x: subtitle.keyframes[0].x - subtitle.width / 2, y: subtitle.keyframes[0].y - subtitle.height / 2, width: subtitle.width, height: subtitle.height });
 });
 
-
 test('generated custom text and glyph retain their original UI clipping area', () => {
   const project = createProject(); project.ui.pages = { chapterTitle: { layout: 'custom' } };
   project.ui.components = [uiComponentSchema.parse({ id: 'clipped', page: 'chapterTitle', kind: 'chapterTitle', x: .1, y: .1, width: .2, height: .1, style: { fontSize: 48 } })];
@@ -134,7 +130,6 @@ test('generated custom text and glyph retain their original UI clipping area', (
   assert.ok(Math.abs(title.textClip!.height - .5) < .01); assert.ok(subtitle.textClip!.y + subtitle.textClip!.height < 0);
   for (const text of [title, subtitle]) assert.deepEqual(children.find(c => c.glyphParticles && c.text === text.text)!.textClip, text.textClip);
 });
-
 
 test('zero and oversized measured text generate valid editable objects without moving visible text', () => {
   for (const height of [0, .00001, 8]) {
@@ -159,7 +154,6 @@ test('zero and oversized measured text generate valid editable objects without m
   }
 });
 
-
 test('empty and multiline standalone chapter titles round trip without breaking following commands', () => {
   for (const title of ['', '第一行\n第二行', ' A｜B|C=值 "引号" ']) {
     const project = createProject();
@@ -177,7 +171,6 @@ test('empty and multiline standalone chapter titles round trip without breaking 
   }
 });
 
-
 test('title effects share blueprint inputs with glyphs while subtitle effects stay independent', () => {
   const project = createProject();
   const { graph } = chapterCompositionBlueprint(project, { title: '标题', subtitle: '副标题', duration: 7, effect: 'ink' });
@@ -190,9 +183,8 @@ test('title effects share blueprint inputs with glyphs while subtitle effects st
   assert.equal(pair.length,2);
   for(const object of pair) assert.deepEqual(object.textEffects,{outlineWidth:5,outlineColor:'#ff0000',outlineOpacity:.4,shadowX:-8,shadowY:6,shadowBlur:9,shadowColor:'#0000ff',shadowOpacity:.8});
   for(const object of children.filter(c=>c.text==='副标题')) {assert.equal(object.textEffects!.outlineWidth,0);assert.equal(object.textEffects!.shadowX,0);assert.equal(object.textEffects!.shadowBlur,0);}
-  assert.equal(compileProject(saved).diagnostics.filter(d=>d.severity==='error').length,0);
+  assert.equal(validateProject(saved).filter(d=>d.severity==='error').length,0);
 });
-
 
 test('multiple custom title components retain their full style interfaces beyond 32 inputs and 66 node pins', () => {
   const project=createProject();project.ui.pages={chapterTitle:{layout:'custom'}};
@@ -205,5 +197,5 @@ test('multiple custom title components retain their full style interfaces beyond
   const children=root.children![1].children!,texts=children.filter(c=>c.content==='text'&&c.text==='标题');
   assert.deepEqual(texts.map(t=>t.textEffects!.outlineWidth),[1,2,3,4,9]);
   assert.deepEqual(children.filter(c=>c.glyphParticles&&c.text==='标题').map(t=>t.textEffects!.outlineWidth),[1,2,3,4,9]);
-  assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+  assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
 });

@@ -15,8 +15,6 @@ import { uiButtonClickPlan } from '../src/core/ui-click-steps';
 import { uiFlowTargetKey, uiFlowTargetName, uiPageFlowEvents } from '../src/core/ui-page-flow';
 import { uiStoryPlaybackDeletionProblem } from '../src/core/ui-story-playback-target';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
-import { storyEntryExpression } from '../src/runtime/new-game-runtime';
 import { storyEntryStartFixture, storyEntryStartIds } from './fixtures/story-entry-start';
 import { uiStoryPlaybackFixture } from './fixtures/ui-story-playback';
 import { validateProject } from '../src/core/validate';
@@ -175,21 +173,4 @@ test('无效目标拒绝在重置前，旧调用与转场仍有清晰诊断', ()
   start.properties.entryTransition = '{"mode":"fade","duration":0.3,"color":"#000000"}';
   assert.equal(newGameNodeOptions(start).transition?.duration, .3);
   const dynamic = blueprintNodeDefaults('playStory');
-  assert.equal(storyEntryExpression(dynamic, () => 'dynamic_story()'), 'vn_story_entry_node("passage", dynamic_story())');
-});
-
-test('生成运行时使用真正新上下文和session一次性传值，重置只针对本局作者参数', () => {
-  const project = storyEntryStartFixture(), compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = compiled.files['game/story.rpy'];
-  assert.match(source, /renpy\.full_restart\(transition=None, label="start", target="start"\)/);
-  assert.match(source, /renpy\.session\.pop\(vn_new_game_key, None\)/);
-  assert.doesNotMatch(source, /persistent\.[^\n]*(?:new_game_request|new_game_key)/);
-  const start = source.slice(source.indexOf('label start:'), source.indexOf('label vn_node_'));
-  assert.ok(start.indexOf('$ vn_var_coins = 7') < start.indexOf('call vn_new_game_initialize'));
-  assert.equal(start.match(/call vn_game_flow_before_new_game/g)?.length, 1);
-  assert.doesNotMatch(start, /persistent\.vn_var_(?:default_count|custom_count)\s*=/);
-  assert.match(source, /def vn_story_return_at_end\(\):/);
-  assert.match(source, /if vn_story_return_at_end\(\):\n        return/);
-  assert.match(Object.values(compiled.files).join('\n'), /VnStartGame\(/);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { createStorageFixture, storageMetadata, storageTreeHashes } from '../scripts/lib/extension-storage-fixture';
+import { storageMetadata, storageTreeHashes } from '../scripts/lib/extension-storage-fixture';
 import { readSavedProjectSource } from '../scripts/lib/saved-project-data';
 import { createProject } from '../src/core/model';
 import { ExtensionLibrary } from '../src/desktop/extension-library';
@@ -11,6 +11,8 @@ import { saveNewProject } from '../src/desktop/project-first-save';
 import { autosaveProject, loadProject, parseProject, saveProject } from '../src/desktop/project-store';
 import { pageBlueprintDiskFormat } from '../src/desktop/ui-page-asset-store';
 import { resolveSharedExtensionMedia } from '../src/desktop/shared-extension-media';
+import { control, objectControls } from './helpers/extension-packages';
+import { createStorageFixture } from './helpers/extension-storage';
 
 async function setup(context: TestContext) {
   const parent = path.resolve(process.env.VNS_TEST_TEMP_ROOT ?? 'artifacts/package-workflow-2026-11-27', 'first-save-unit');
@@ -36,12 +38,13 @@ async function setup(context: TestContext) {
 test('新作首次保存校验共享扩展素材，保存后可重开且不复制包库', async context => {
   const { project, target } = await setup(context);
   const marker = '首次保存的页面正文不能留在主文件内';
-  project.ui.customPages.push({ id: 'first_page', name: '旅行手记', modal: false, components: [{ id: 'first_text', kind: 'text', page: 'custom', text: marker, x: .1, y: .2, width: .3, height: .1 }] });
+  project.ui.customPages.push({ id: 'first_page', name: '旅行手记', modal: false,
+    components: objectControls(control('first_text', 'custom', 'text', { text: marker, y: .2, width: .3, height: .1 })) });
   const snapshot = structuredClone(project);
   const saved = await saveNewProject(target, project);
   assert.equal(saved.path, target);
   assert.equal(saved.recovered, false);
-  assert.ok(saved.project.schemaVersion >= 10);
+  assert.equal(saved.project.schemaVersion, 13);
   assert.deepEqual(project, snapshot);
   const published = await readSavedProjectSource(target), index = JSON.parse(published.bytes.toString('utf8'));
   assert.equal(index.schemaVersion, pageBlueprintDiskFormat);

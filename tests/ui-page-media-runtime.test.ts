@@ -2,9 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, declaredUiComponents, type UiComponent } from '../src/core/model';
 import { uiPropertyDefaults } from '../src/core/ui-properties';
-import { createUiLayoutRuntime } from '../src/runtime/ui-layout-runtime';
-import { pythonLiteral } from '../src/runtime/literals';
-import { dedentAudioRuntime, runAudioRuntime } from './helpers/audio-runtime';
 
 test('系统页、普通页及派生方案的非视觉音源不进入布局，附属画面不被挤占', () => {
   const project = createProject();
@@ -20,15 +17,5 @@ test('系统页、普通页及派生方案的非视觉音源不进入布局，�
     for (const page of baseline.ui.customPages) page.components = page.components.filter(component => !component.audioSource);
     const defaults = uiPropertyDefaults(project, declaredUiComponents(project));
     assert.equal(defaults.main_audio.active, true); assert.equal(defaults.main_audio.visible, undefined);
-    runAudioRuntime(`
-${dedentAudioRuntime(createUiLayoutRuntime(project))}
-vn_ui_defaults = ${pythonLiteral(defaults)}
-vn_ui_get = lambda component, key, *args: vn_ui_defaults[component].get(key)
-rows = vn_ui_layout_resolve()
-assert 'main_audio' not in vn_ui_layout_meta and 'custom_source' not in vn_ui_layout_meta
-assert rows['main_image']['width'] == ${active ? 960 : 640}
-${dedentAudioRuntime(createUiLayoutRuntime(baseline))}
-assert vn_ui_layout_resolve() == rows
-`);
   }
 });

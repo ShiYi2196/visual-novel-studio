@@ -3,6 +3,7 @@ import { orderedUiComponents, type Project, type StageAction, type VisualObject 
 import { uiPageTheme } from './ui-page-settings';
 import { chapterPresentation, chapterSource, chapterTitleRect, type ChapterContent } from './chapter';
 import { uiComponentFontSize } from './ui';
+import { pickTextShadow } from './ui-text-effects';
 import { createVisualObject } from './visual-object';
 
 export type ChapterTextLayout = Record<string, { title: { x: number; y: number; width: number; height: number }; subtitle?: { x: number; y: number; width: number; height: number } }>;
@@ -88,7 +89,13 @@ export function chapterComposition(project: Project, chapter: ChapterContent & {
   } else if (theme.pages?.chapterTitle?.layout === 'custom') {
     for (const [index, c] of chapterComponents.entries()) {
       let object: VisualObject;
-      if (c.kind === 'chapterTitle') { object = makeTitle(imageTitle ? c : textLayout[c.id]?.title ?? c, uiComponentFontSize(c, theme, project.width, project.height), c.style?.textColor ?? theme.textColor, c.style?.fontAssetId ?? theme.fontAssetId); object.textAlign = c.style?.align ?? 'center'; if (object.content === 'text' && c.style) object.textEffects = { outlineWidth: c.style.outlineWidth, outlineColor: c.style.outlineColor, outlineOpacity: c.style.outlineOpacity, shadowX: c.style.shadowX, shadowY: c.style.shadowY, shadowColor: c.style.shadowColor, shadowOpacity: c.style.shadowOpacity }; }
+      if (c.kind === 'chapterTitle') {
+        object = makeTitle(imageTitle ? c : textLayout[c.id]?.title ?? c, uiComponentFontSize(c, theme, project.width, project.height), c.style?.textColor ?? theme.textColor, c.style?.fontAssetId ?? theme.fontAssetId);
+        object.textAlign = c.style?.align ?? 'center';
+        if (object.content === 'text' && c.style) object.textEffects = {
+          outlineWidth: c.style.outlineWidth, outlineColor: c.style.outlineColor, outlineOpacity: c.style.outlineOpacity, ...pickTextShadow(c.style),
+        };
+      }
       else if (c.kind === 'image' && c.assetId) { object = place(make('image', c.text || '装饰图片', index + 2, c.assetId), c); object.imageFit = c.style?.imageFit === 'nineSlice' ? 'stretch' : c.style?.imageFit ?? 'contain'; if (c.style?.imageFit === 'nineSlice') warnings.push(`“${c.text}”的九宫格图片暂按拉伸转换，需要检查。`); presence.children.push(object); decoration(object); }
       else { warnings.push(`自定义章节组件“${c.text || c.kind}”尚需手工转换。`); continue; }
       if (object.content === 'text') clipText(object, c);

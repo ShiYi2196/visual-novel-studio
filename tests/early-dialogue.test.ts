@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, type StageAction } from '../src/core/model';
@@ -6,7 +7,6 @@ import { performancePreviewAudio } from '../src/core/preview-audio';
 import { actionText, textCommandAction, applyTextScript, projectToText } from '../src/core/text-script';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
 import { performanceTimeline } from '../src/core/performance-timeline';
-import { compileProject } from '../src/runtime/compiler';
 
 test('dialogue marker starts once without consuming later waits', () => {
  const actions: StageAction[] = [{kind:'pause',seconds:1}, {kind:'startDialogue'}, {kind:'pause',seconds:2}, {kind:'startDialogue'}];
@@ -32,12 +32,12 @@ test('dialogue marker roundtrips through text and timeline blueprints', () => {
  const timeline=performanceTimeline(p,graph); assert.equal(timeline.reason,undefined); assert.equal(timeline.clips.find(c=>graph.nodes.find(n=>n.id===c.nodeId)?.type==='startDialogue')?.at,1);
  n.lines[0].actions=[{kind:'blueprint',blueprintId:graph.id}];
  assert.equal(linePlaybackPlan(initialPreviewStage(),linePreviewSnapshot(p,{nodeId:n.id,lineId:'a'}).actions).dialogueAt,1000);
- const compiled=compileProject(p); assert.deepEqual(compiled.diagnostics.filter(d=>d.severity==='error'),[]);
- assert.match(compiled.files['game/story.rpy'],/\$ vn_start_dialogue\(\)/);
+ assert.deepEqual(validateProject(p).filter(d=>d.severity==='error'),[]);
 });
-test('performance audition excludes all music buses and preserves timed sound and voice', () => {
+test('演出试听仅按开关排除背景音乐轨，定时短片段按自己的播放身份发声', () => {
  const events = [{id:'bgm',channel:'music' as const,at:-200}, {id:'clip',key:'clip:music',channel:'music' as const,at:100}, {channel:'music' as const,at:300}, {id:'hit',channel:'sound' as const,at:400}, {id:'voice',channel:'voice' as const,at:700}];
- assert.deepEqual(performancePreviewAudio(events),events.slice(3));
+ assert.deepEqual(performancePreviewAudio(events),[events[1], ...events.slice(3)]);
+ assert.deepEqual(performancePreviewAudio(events,true),events);
 });
 test('retired automatic speaker command is no longer installed or parsed', () => {
  const p=createProject();

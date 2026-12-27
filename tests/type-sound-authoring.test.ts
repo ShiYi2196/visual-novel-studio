@@ -1,9 +1,9 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema, type Project, type TextPresentation } from '../src/core/model';
 import { editTextTypeSound, effectiveTextStyle, mergeTextStyles, speakerTextStyle, textRevealPlan, textRuntimeLook, textTypeSoundMode, typeSoundTimes } from '../src/core/text-presentation';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject('打字音来源');
@@ -32,9 +32,7 @@ test('choosing no sound silences the line in schema, preview and compiled dialog
   assert.equal(textTypeSoundMode(savedLine.textPresentation, style), 'mute');
   assert.deepEqual(typeSoundTimes(style, line.text, textRevealPlan(style, line.text, 30)), []);
   assert.equal(textRuntimeLook(saved, style, line.text)?.typeSound, undefined);
-  const built = compileProject(saved);
-  assert.deepEqual(built.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.ok(!built.files['game/story.rpy'].includes('"typeSound"'));
+  assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
 });
 
 test('no sound overrides a character sound even when the line has never set a local sound ID', () => {

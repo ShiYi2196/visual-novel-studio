@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { makeId, maxBlueprintInputs, maxBlueprintOutputs, type BlueprintGraph, type BlueprintPin, type Project, type BlueprintValue } from '../core/model';
 import { blueprintUsages, type BlueprintUsage } from '../core/blueprint-usages';
-import { inspectBlueprintInterfaceChange, type BlueprintInterfaceChange } from '../core/blueprint-interface';
+import { inspectBlueprintInterfaceChange, supportsBlueprintParameterPromotion, type BlueprintInterfaceChange } from '../core/blueprint-interface';
+import { blueprintOutputCoverage, blueprintOutputWriters, type BlueprintOutputEndpoint } from '../core/blueprint-output-route';
+import { blueprintOutputRepair, type BlueprintOutputRepair } from '../core/blueprint-promote-output';
 import { blueprintTypeNames, defaultBlueprintValue, type BlueprintDataType, type BlueprintNodeType } from '../core/blueprint';
 import { BLUEPRINT_MEMBER_MIME, blueprintMemberAccess, type BlueprintMemberReference } from '../core/blueprint-member-access';
 import { BlueprintParameterValue } from './BlueprintCallFields';
@@ -19,10 +21,65 @@ const referenceTypes: readonly BlueprintDataType[] = ['asset', 'scene', 'charact
 const editedDefault = (type: BlueprintDataType, value: BlueprintValue | undefined) => value === undefined && referenceTypes.includes(type) ? '' : value;
 type InterfacePatch = Extract<BlueprintInterfaceChange, { kind: 'update' }>['patch'];
 
+type LocateOutputGap = (endpoint?: BlueprintOutputEndpoint) => void;
+
+function BlueprintOutputStatus({ project, graph, pin, locate, locateGap, repair }: {
+  project: Project; graph: BlueprintGraph; pin: BlueprintPin; locate(id: string): void; repair?: (request: BlueprintOutputRepair) => void;
+  locateGap?: LocateOutputGap;
+}) {
+  const coverage = useMemo(() => blueprintOutputCoverage(graph, pin.id), [graph, pin.id]);
+  const { writers, problem, gaps } = coverage;
+  const [choice, setChoice] = useState<BlueprintOutputEndpoint>();
+  const gap = gaps.find(item => item.nodeId === choice?.nodeId && item.pinId === choice.pinId) ?? gaps[0];
+  useEffect(() => () => locateGap?.(), [graph, pin.id, locateGap]);
+  useEffect(() => {
+    if (!choice || gaps.some(item => item.nodeId === choice.nodeId && item.pinId === choice.pinId)) return;
+    setChoice(undefined); locateGap?.();
+  }, [choice, gaps, locateGap]);
+  const request = useMemo(() => blueprintOutputRepair(project, graph, pin.id, coverage), [project, graph, pin.id, coverage]);
+  const source = request && graph.nodes.find(node => node.id === request.source.nodeId);
+  const warning = pin.defaultValue === undefined ? '可能没有返回值' : '可能沿用默认值';
+  return <div className="blueprint-output-status" role="group" aria-label={`${pin.name}的写入位置`}>
+    {gaps.length > 1 && <label className="blueprint-output-gaps">{gaps.length} 个出口可能未写入
+      <select aria-label="选择缺口" value={gaps.indexOf(gap)} onChange={event => {
+        const endpoint = gaps[Number(event.target.value)];
+        setChoice(endpoint); locateGap?.(endpoint);
+      }}>
+        {gaps.map((item, index) => <option key={`${item.nodeId}:${item.pinId}`} value={index}>{index + 1}. {item.label}</option>)}
+      </select>
+    </label>}
+    <span aria-live="polite">{problem ? `无法自动检查所有路线。${problem}` : gap ? `「${gap.label}」${gap.beforeReturn ? '返回前' : '结束时'}可能未写入，${warning}` : '每条路线都有写入'}</span>
+    <div className="blueprint-output-links">
+      {writers.length > 0 && <button type="button" className="text-button" onClick={() => locate(writers[0].id)}>定位写入</button>}
+      {gap && <button type="button" className="text-button" onClick={() => locateGap ? locateGap(gap) : locate(gap.nodeId)}>定位缺口</button>}
+      {writers.length > 1 && <span>共 {writers.length} 处写入</span>}
+    </div>
+    {repair && request && source && <div className="blueprint-output-links">
+      <span>沿用「{source.name} · {request.source.label}」补 {request.plan.groups.length} 处</span>
+      <button type="button" className="small-button" onClick={() => repair(request)}>补齐写入</button>
+    </div>}
+  </div>;
+}
+
+export function BlueprintOutputNavigation({ graph, pin, nodeId, locate }: {
+  graph: BlueprintGraph; pin: BlueprintPin; nodeId: string; locate(id: string): void;
+}) {
+  const writers = blueprintOutputWriters(graph, pin.id);
+  const index = writers.findIndex(writer => writer.id === nodeId);
+  if (index < 0 || writers.length < 2) return null;
+  return <div className="blueprint-output-links" role="group" aria-label={`${pin.name}的写入位置`}>
+    <span aria-live="polite">写入位置 {index + 1} / {writers.length}</span>
+    <button type="button" className="text-button" onClick={() => locate(writers[(index + 1) % writers.length].id)}>下一处写入</button>
+  </div>;
+}
+
 /** Inputs and outputs use the same compact member browser as variables; only the selected definition is expanded. */
-export function BlueprintInterfaceMembers({ project, graph, direction, onChange, add, canAddNode = !!add, label: memberLabel }: {
+export function BlueprintInterfaceMembers({ project, graph, direction, onChange, add, canAddNode = !!add, label: memberLabel, locate, locateGap, repair }: {
   project: Project; graph: BlueprintGraph; direction: BlueprintPin['direction']; onChange(change: BlueprintInterfaceChange): boolean;
   add?: (type: BlueprintNodeType, properties: Record<string, BlueprintValue>) => void; canAddNode?: boolean; label?: string;
+  locate?: (id: string) => void;
+  locateGap?: LocateOutputGap;
+  repair?: (request: BlueprintOutputRepair) => void;
 }) {
   const pins = direction === 'input' ? graph.exposedInputs : graph.exposedOutputs;
   const instanceFields = direction === 'input' && !!graph.componentDefinition;
@@ -84,6 +141,7 @@ export function BlueprintInterfaceMembers({ project, graph, direction, onChange,
     </BlueprintMemberList>
     {!draft && selected && <div key={selected.id} className="blueprint-member-details blueprint-interface-card" data-interface-details-id={selected.id}>
       <header><strong>{selected.name}</strong><button type="button" className="blueprint-member-remove" disabled={passOutput} aria-label={`删除${label} ${selected.name}`} title={passOutput ? '请先解除动作模块的放行条件' : '删除' + label} onClick={() => { deleting.current = { id: selected.id, origin: document.activeElement as HTMLElement | null }; if (!onChange({ kind: 'remove', direction, pinId: selected.id })) deleting.current = undefined; }}><Trash2 size={13} /></button></header>
+      {direction === 'output' && locate && supportsBlueprintParameterPromotion(graph) && <BlueprintOutputStatus project={project} graph={graph} pin={selected} locate={locate} locateGap={locateGap} repair={repair} />}
       <label className="blueprint-member-field"><span>名称</span><BlueprintMemberName value={selected.name} label={`${label}名称 ${selected.name}`} problem={value => blueprintMemberNameProblem(value, pins, selected.id)} onCommit={value => edit(selected, { name: value })} /></label>
       {passOutput ? <p className="blueprint-note">类型：开关 · 作为放行条件，必须由本次执行写入。</p> : <label className="blueprint-member-field"><span>类型</span>{typeSelect(selected, `${selected.name}的数据类型`, patch => edit(selected, patch))}</label>}
       {help(selected)}

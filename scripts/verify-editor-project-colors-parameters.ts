@@ -6,7 +6,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
 import { createProject, type Project } from '../src/core/model';
 import { autosaveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 const root = path.resolve('.');
 const output = path.join(root, 'artifacts/editor-project-colors-parameters', new Date().toISOString().replaceAll(':', '-'));
@@ -99,18 +99,20 @@ try {
   await expect(detail.locator('.parameter-lifecycle')).toContainText('恢复该存档中的值');
   await expect(detail.getByText('最小值', { exact: true })).not.toBeVisible();
   let saved = await save(file); const parameterId = saved.variables.find(v => v.name === '好感度')!.id;
-  expect(saved.variables.find(v => v.id === parameterId)?.persistent).toBe(false);
-  const storyRuntime = compileProject(saved).files['game/story.rpy']; expect(storyRuntime).toContain(`default vn_var_${parameterId} = 12`);
+  expect(saved.variables.find(variable => variable.id === parameterId)).toMatchObject({ initial: 12, persistent: false });
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   await detail.getByLabel('保存方式', { exact: true }).selectOption('local');
   await expect(detail.locator('.parameter-lifecycle')).toContainText('不随旧存档回退');
   await detail.locator('summary').filter({ hasText: '分组与引用' }).click();
   await detail.getByLabel('所属参数集', { exact: true }).selectOption('parameters_game');
-  saved = await save(file); expect(saved.variables.find(v => v.id === parameterId)?.persistent).toBe(true);
-  expect(compileProject(saved).files['game/story.rpy']).toContain(`default persistent.vn_var_${parameterId} = 12`);
+  saved = await save(file);
+  expect(saved.variables.find(variable => variable.id === parameterId)).toMatchObject({ initial: 12, persistent: true, parameterSetId: 'parameters_game' });
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   await detail.getByLabel('保存方式', { exact: true }).selectOption('save');
   await detail.getByLabel('所属参数集', { exact: true }).selectOption('parameters_story');
   await detail.getByLabel('所属参数集', { exact: true }).selectOption('parameters_game');
-  saved = await save(file); expect(saved.variables.find(v => v.id === parameterId)?.persistent).toBe(false);
+  saved = await save(file);
+  expect(saved.variables.find(variable => variable.id === parameterId)).toMatchObject({ initial: 12, persistent: false, parameterSetId: 'parameters_game' });
   await detail.locator('summary').filter({ hasText: '界面控件' }).click();
   await detail.getByLabel('滑条最小值', { exact: true }).fill('0');
   await detail.getByLabel('滑条最大值', { exact: true }).fill('100');
@@ -127,7 +129,7 @@ try {
   await detail.locator('summary').filter({ hasText: '界面控件' }).click();
   await detail.getByLabel('可选项', { exact: true }).fill('普通\n简洁');
   await save(file);
-  checks.push('参数存储说明匹配编译结果；移动分组不改变存储；游戏设置组中新变量沿用本机保存默认；数值、开关、文字与内置偏好可编辑');
+  checks.push('参数存储说明与保存的初始值和存储方式一致；移动分组不改变存储；游戏设置组中新变量沿用本机保存默认；数值、开关、文字与内置偏好可编辑');
 
   phase = 'templates and existing projects';
   await close(); await launch();

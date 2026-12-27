@@ -1,6 +1,7 @@
 import { adaptBlueprintNodeToPin, blueprintPinsCompatible, connectBlueprintPins, synchronizeBlueprintNodeValuePins } from './blueprint';
 import type { BlueprintGraph, BlueprintNode, Project } from './model';
 import { isUiObjectBlueprintNode } from './blueprint-ui-object-nodes';
+import { valueNodeDefinition } from './blueprints/value-registry';
 
 export interface BlueprintWireOrigin { nodeId: string; pinId: string; direction: 'input' | 'output' }
 
@@ -11,7 +12,9 @@ export function prepareBlueprintInsertion(project: Project, graph: BlueprintGrap
   synchronizeBlueprintNodeValuePins(project, graph, node);
   const originNode = wire && graph.nodes.find(item => item.id === wire.nodeId), origin = originNode?.pins.find(pin => pin.id === wire?.pinId);
   adaptBlueprintNodeToPin(node, origin);
-  const destination = origin && node.pins.find(pin => origin.direction === 'output' ? blueprintPinsCompatible(origin, pin) : blueprintPinsCompatible(pin, origin));
+  const preferred = origin?.direction === 'output' && valueNodeDefinition(node.type)?.wireInput;
+  const destination = origin && ((preferred && node.pins.find(pin => pin.id === preferred && blueprintPinsCompatible(origin, pin)))
+    || node.pins.find(pin => origin.direction === 'output' ? blueprintPinsCompatible(origin, pin) : blueprintPinsCompatible(pin, origin)));
   if (wire?.direction === 'output' && originNode && isUiObjectBlueprintNode(originNode.type) && destination?.id === 'componentId') {
     delete node.properties.componentId;
     delete destination.defaultValue;

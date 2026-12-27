@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator } from '@playwright/test';
+import { chapterImagePerformanceId } from '../src/core/chapter-performances';
 import { createProject } from '../src/core/model';
 import { textCommandAction } from '../src/core/text-script';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
@@ -180,6 +181,41 @@ await runDesktopAcceptance({ label: '文本输入恢复', artifactFolder: 'resou
         await context.setTheme('codexLight');
         await field.focus(); await field.press('Control+Shift+Space');
         await context.capture('phase-names-light');
+      });
+      await context.check('图片章节调用提示必填题图，选择素材后按编号保存', async () => {
+        await field.press('Escape');
+        const placeCaret = (marker: string, after: boolean) => field.evaluate((input: HTMLTextAreaElement, target) => {
+          const start = input.value.indexOf(target.marker);
+          if (start < 0) throw new Error('缺少指令 ' + target.marker);
+          const offset = start + (target.after ? target.marker.length : 0);
+          input.focus();
+          input.setSelectionRange(offset, offset);
+          input.dispatchEvent(new Event('select', { bubbles: true }));
+        }, { marker, after });
+        await placeCaret('@显示角色', false);
+        await page.keyboard.insertText('@章节进入演出：\n');
+        await expect(field).toHaveValue(/@章节进入演出：\n@显示角色/);
+        await placeCaret('@章节进入演出：', true);
+        await field.press('Control+Shift+Space');
+        const menu = page.getByRole('note', { name: '指令参数提示', exact: true });
+        const title = menu.getByRole('button', { name: '填写章节题图', exact: true });
+        await expect(title).toHaveAttribute('aria-description', /必填/);
+        await title.click();
+        await expect(menu.getByLabel('章节题图参数值', { exact: true })).toBeVisible();
+        const options = page.getByRole('listbox', { name: '文本补全建议', exact: true });
+        const image = options.getByRole('option', { name: '阶段立绘', exact: true });
+        await expect(image).toBeVisible();
+        await expect(options.getByRole('option', { name: /^无/ })).toHaveCount(0);
+        await context.capture('chapter-image-required');
+        await image.click();
+        await expect(field).toHaveValue(/@章节进入演出：章节题图=阶段立绘\n@显示角色/);
+        await expect(page.locator('.text-issue.error')).toHaveCount(0);
+        const saved = await context.save();
+        const command = saved.scriptText!.content.split('\n').find(line => line.startsWith('@章节进入演出'))!;
+        assert.match(command, /章节题图【title_image】=阶段立绘【portrait】/);
+        assert.deepEqual(textCommandAction(saved, command, true), {
+          kind: 'blueprint', blueprintId: chapterImagePerformanceId, inputs: { title_image: 'portrait' },
+        });
       });
     },
   } },

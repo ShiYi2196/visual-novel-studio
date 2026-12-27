@@ -14,10 +14,9 @@ export const settingsTopics = [
   { section: 'play', label: '试玩方式', keywords: '预览 F5 窗口 内嵌 编辑器内 独立窗口', selector: '.settings-play-mode select' },
   { section: 'play', label: '从这里开始', keywords: '试玩 预览起点 当前段落 起点', selector: '[aria-label="从这里开始"]' },
   { section: 'play', label: '测试初始状态', keywords: '试玩 参数 变量 初始值', selector: '.settings-test-states summary' },
-  { section: 'export', label: '导出平台', keywords: 'Windows Android 游戏导出 打包 ZIP EXE APK AAB', selector: '.export-platforms button[aria-pressed=true]' },
-  { section: 'export', label: '导出文件位置', keywords: '路径 保存位置 输出目录 文件名', selector: '.export-location-row input' },
-  { section: 'export', label: '游戏图标', keywords: 'PNG 图标大小 启动图标', selector: '.settings-export-icon' },
-  { section: 'export', label: '导出环境', keywords: '运行时 SDK JDK RenPy 构建工具 签名', selector: '.export-check-heading' },
+  { section: 'export', label: '导出平台', keywords: 'Windows Godot 游戏导出 发布引擎 打包 EXE PCK', selector: '.export-select-windows, .export-group-title' },
+  { section: 'export', label: '导出文件位置', keywords: '路径 保存位置 输出目录 文件名', selector: '.export-select-windows, .export-location-row input' },
+  { section: 'export', label: 'Godot 发布检查', keywords: '导出环境 发行模板 作品目录 游戏内容', selector: '.export-select-windows, .export-check-heading' },
   { section: 'ai', label: 'AI 服务', keywords: 'API 地址 密钥 模型 本地服务 连接设置', selector: '.ai-settings-heading h3' },
   { section: 'editor', label: '编辑器配色', keywords: '编辑器外观 风格 深色 浅色 夜间 颜色', selector: '.editor-theme-picker button[aria-pressed=true]' },
 ] as const satisfies readonly { section: SettingsSection; label: string; keywords: string; selector: string }[];

@@ -1,4 +1,7 @@
 import type { UiVideoOperation } from './ui-video';
+import { createStoryObjectPreview } from './story-object-preview';
+import { blueprintOutputProblem } from './blueprint-results';
+import { blueprintInputBindingProblem, hasBoundBlueprintInputs } from './blueprint-input-bindings';
 import type { AudioSourceOperation } from './audio-source-schema';
 import type { PreviewPlanOperation } from './ui-click-plan-preview';
 import { blueprintTransformFields } from './blueprint-ui-transform';
@@ -13,16 +16,18 @@ import { uiPageClosedOperationProblem, uiPageContractProblem, uiPageInputValues,
 import type { BlueprintTaskPreviewHost, PreviewTaskSubmission } from './blueprint-task-preview';
 import { blueprintTaskVersion, blueprintTaskScope, blueprintTaskPageId, blueprintTaskFinished, blueprintTaskProblems, transitionBlueprintThrottle, validBlueprintTaskValue } from './blueprint-tasks';
 import { evaluateBlueprintChoice, selectBlueprintChoice } from './blueprint-choice';
-import { evaluateBlueprintNumeric } from './blueprint-numeric';
+import { evaluateBlueprintNumeric, isBlueprintNumericType, type BlueprintNumericResult } from './blueprint-numeric';
+import { createValidatedNumericProfileBindings, numericNodeDefinition, numericNodeDefinitions } from './blueprints/numeric-registry';
 import { blueprintFlowControlInitial, blueprintFlowControlPageId, blueprintFlowControlScope, transitionBlueprintFlowControl } from './blueprint-flow-control';
 import type { BlueprintTraceRecorder, BlueprintTraceData, BlueprintTraceFrame, BlueprintTraceLocation } from './blueprint-trace';
 import { createBlueprintPlaybackOrigins } from './blueprint-playback-origins';
 import { blueprintStateScope, blueprintStateVariable, blueprintStatePageId, validBlueprintStateValue } from './blueprint-state';
 import { uiPage, uiPageOpenProblem } from './ui-pages';
 import { projectGraphs } from './project-resources';
-import { parseActorMotionSelection, resolvePreviewActorMotions } from './actor-motion';
+import { notePreviewFocus, parseActorMotionSelection, resolvePreviewActorMotions } from './actor-motion';
+import { createLineCuePreview, preparePreviewCues, previewLineActor, previewLineCueExpansion, type PreviewLineSource } from './line-cue-preview';
 import { evaluateBlueprintLogic } from './blueprint-logic';
-import { parseActorTransitions, resolveActorTransitions } from './actor-transitions';
+import { parseActorTransitions } from './actor-transitions';
 import { createTimelinePlaybackLayout } from './performance-timeline';
 import type { UiStoryBeat, UiStoryPlayRequest } from './ui-story-preview';
 import { createTimelinePlaybackScope } from './timeline-playback-scope';
@@ -32,7 +37,7 @@ import { canLaunchTimeline } from './timeline-launch';
 import { nodeMoveOffsets, nodeAfterOffsets } from './move-offsets';
 import { applyVisualInputs, visualInputFields } from './visual-object';
 import { materializeVisualCompositions } from './visual-composition';
-import { actionSchema, type BlueprintNode, type LineCueAction, type LinePerformanceCue, type Project, type StageAction, type VariableValue } from './model';
+import { actionSchema, type BlueprintNode, type LineCueAction, type Project, type StageAction, type VariableValue } from './model';
 import { blueprintInputValue, blueprintPinsCompatible, blueprintScreens } from './blueprint';
 import { sceneOwnedClickPlan } from './blueprint-interaction';
 import { uiStoryPlaybackTarget } from './ui-story-playback-target';
@@ -46,10 +51,10 @@ import { validPlayerPreference, playerPreferences, type PlayerPreference } from 
 import { gameRuntimeBindingValue } from './game-runtime';
 import { gameRuntimePreviewSettings, validGameRuntimeValue } from './game-runtime-preview';
 import { rawSavedBlueprintAction, speakerExpression } from './blueprint-authoring';
-import { actionTiming, performanceTiming } from './performance-timing';
+import { performanceTiming } from './performance-timing';
 import { portraitPlacement } from './portrait';
 import { characterDisplayPreset, characterFramingPreset, resolveShowAction, resolveShowTarget } from './character-presets';
-import { actorKey, actorReference, parseActorInstance, type ShowActor } from './actor-instance';
+import { actorKey, parseActorInstance, type ShowActor } from './actor-instance';
 import { uiPageReason, type UiPageCompletion, type UiPageReason } from './ui-page-session';
 import { openingInputFromModal, resolveUiPageOpening, uiPageOpeningProblem, type UiPageOpening } from './ui-page-opening';
 import { blueprintUiPropertyDefinition, type BlueprintUiPropertyAssignment } from './blueprint-ui-property-batch';
@@ -61,12 +66,21 @@ import { componentDefinitionV2 } from './component-v2-contract';
 import { previewStageObjectData, previewStageObjectOperation, type StagePreviewHost } from './stage-object-preview';
 import { stageObjectNodeTypes } from './stage-object-schema';
 import { explicitlyShowsExpression, noteImplicitActorExpression } from './character-appearance';
-import { lineStoryCueProblem, previewLineParameter } from './line-story-cue';
+import { lineStoryCueProblem } from './line-story-cue';
 import { isGlobalGameDataKey } from './game-data-keys';
 import { gameDataEntry } from './game-data';
 
+export type PreviewNumericHandler = (input: (pin: string) => unknown, mode?: unknown) => BlueprintNumericResult;
+/** The validated functions here are the functions actually invoked by preview-flow. */
+export const previewFlowNumericBindings = createValidatedNumericProfileBindings<PreviewNumericHandler>('preview-flow', numericNodeDefinitions, numericNodeDefinitions.map(definition => ({
+  storedType: definition.storedType, definitionId: definition.id, contractVersion: definition.contractVersion, semanticVersion: definition.semanticVersion,
+  handler: (input, mode) => evaluateBlueprintNumeric(definition.storedType, input, mode),
+})));
+
 export interface PreviewActionOrigin { nodeId: string; lineId: string; actionIndex: number; direct: boolean; sceneId?: string; blueprintId?: string; blueprintNodeId?: string; visualTimeScales?: Record<string, number> }
 export interface PreviewActionContext {
+  occupiedExit?: string;
+  storyObjects?: ReturnType<typeof createStoryObjectPreview>;
   gameData?: (key: import('./game-data-keys').GlobalGameDataKey) => VariableValue | undefined;
   uiObjectReferences?: PreviewUiObjectReferences;
   componentEntryAllowed?: (graphId: string) => boolean;
@@ -83,11 +97,21 @@ export interface PreviewActionContext {
   samplingGraphIds?: ReadonlySet<string>;
   /** Explicit global writes let an interactive host transfer parameter animation ownership. */
   setParameter?: (parameterId: string, value: VariableValue) => boolean;
+  setParameters?: (changes: Record<string, VariableValue>) => boolean;
   pageInterface?: { phase: () => string | undefined; get: (pageId: string, direction: 'inputs' | 'outputs', parameterId: string) => BlueprintValue | undefined; setOutput: (pageId: string, parameterId: string, value: BlueprintValue) => boolean; preventClose: (pageId: string) => boolean }; tasks?: BlueprintTaskPreviewHost; time?: () => number; trace?: BlueprintTraceRecorder; pageState?: { throttle?: (pageId: string, graphId: string, nodeId: string, entry: string, seconds: unknown) => ReturnType<typeof transitionBlueprintThrottle>; control?: (pageId: string, graphId: string, node: BlueprintNode, entry: string) => ReturnType<typeof transitionBlueprintFlowControl>; instance?: (pageId: string) => number | undefined; get: (pageId: string, variableId: string) => VariableValue | undefined; set: (pageId: string, variableId: string, value: VariableValue) => boolean };
   /** Resolve one authored call before expanding its child. */
   captureBlueprintCall?: { graphId: string; nodeId: string; inputs?: Record<string, BlueprintValue> };
   /** Internal duration sampling, before row layout exists. */ samplingTimelineNode?: boolean; yieldStageActions?:boolean; preferences?: Partial<Record<PlayerPreference,VariableValue>>; characterVolumes?: Record<string,number>; ui?: {playSpine?:(id:string,animation:unknown,loop:unknown,restart:unknown)=>boolean;pauseSpine?:(id:string,paused:unknown)=>boolean;video?:(id:string,operation:UiVideoOperation,value?:boolean)=>boolean;getOption?:(id:string,index:unknown,valueType:unknown)=>UiControlOptionResult|undefined;editOptions?:(id:string,operation:unknown,input:UiControlOptionEdit)=>boolean;requestFocus?:(id:string,focused:boolean)=>boolean|undefined;setRange?:(id:string,range:UiControlRange)=>boolean;resetRange?:(id:string)=>boolean;get:(id:string,property:string)=>VariableValue|undefined;getDefault?:(id:string,property:string)=>VariableValue|undefined;resetProperty?:(id:string,property:string)=>boolean;set:(id:string,property:string,value:VariableValue|undefined,writeMode?:string)=>boolean;setMany?:(id:string,assignments:readonly BlueprintUiPropertyAssignment[])=>boolean;reset:(id:string)=>boolean;stopAnimation?:(id:string,property:string,finish:boolean)=>boolean;stopPlayback?:(id:string,finish:boolean)=>boolean}; actionOrigins?: Map<StageAction, PreviewActionOrigin>; visualTimeScales?: Map<string, number>; variables: Record<string, VariableValue>; incomplete: boolean; speakerId?: string; actors: Map<string, ShowActor> }
 export const previewActionContext = (project: Project): PreviewActionContext => ({ variables: Object.fromEntries(project.variables.map(v => [v.id, v.initial])), incomplete: false, actors: new Map() });
+
+export function storyPreviewContext(project: Project): PreviewActionContext {
+  const storyObjects = createStoryObjectPreview(project);
+  return { ...previewActionContext(project), preferences: {}, characterVolumes: {}, ...(storyObjects ? { storyObjects } : {}) };
+}
+
+export function copyStoryPreferences(context: PreviewActionContext) {
+  return { preferences: context.preferences && { ...context.preferences }, characterVolumes: context.characterVolumes && { ...context.characterVolumes } };
+}
 
 export type PreviewUiAnimationRequest = { kind:'animateUi'; componentId:string; property:string; value:VariableValue|undefined; duration:VariableValue|undefined; easing:string; wait:VariableValue|undefined };
 type PreviewUiPresetRequest = { kind: 'playUiPreset'; componentId: string; presetId: string; duration: VariableValue | undefined; speed: VariableValue | undefined; wait: VariableValue | undefined };
@@ -99,59 +123,17 @@ export interface PreviewInteractionCompletion extends UiPageCompletion { actionI
 export type PreviewUiResult = string | boolean | PreviewInteractionCompletion | undefined;
 export type PreviewActionIterator = Generator<PreviewUiRequest, void, PreviewUiResult>;
 
-interface PreviewPlayback { project: Project; unsupportedTimelines: Set<string>; samplingLineCue?: boolean }
+interface PreviewPlayback { project: Project; unsupportedTimelines: Set<string>; samplingLineCue?: boolean; staticPreview?: boolean; lineSource?: PreviewLineSource }
 type PreviewOrigins = (Omit<PreviewActionOrigin, 'direct'> | undefined)[];
 // A generated timeline join waits for existing clips. Keep this distinction
 // outside StageAction so authoring data and ordinary pauses stay unchanged.
 const timelineWaitActions = new WeakMap<StageAction, readonly StageAction[]>();
 export const previewTimelineWaitActions = (action: StageAction) => timelineWaitActions.get(action);
-const lineCueExpansions = new WeakMap<LinePerformanceCue, { actions: StageAction[]; unknown: boolean }>();
 const deferredLineSheets = new WeakSet<StageAction>();
 const interruptedPreviewSequences = new WeakSet<StageAction[]>();
-export const previewLineCueExpansion = (cue: LinePerformanceCue) => lineCueExpansions.get(cue);
+export { previewLineCueExpansion };
 export const previewLineSheetDeferred = (action: StageAction) => deferredLineSheets.has(action);
 export const previewSequenceInterrupted = (actions: StageAction[]) => interruptedPreviewSequences.has(actions);
-
-function blueprintReadVariables(project: Project, graphId: string, visited = new Set<string>()): Set<string> {
-  if (visited.has(graphId)) return new Set();
-  visited.add(graphId);
-  const graph = projectGraphs(project).find(item => item.id === graphId), result = new Set<string>();
-  if (!graph) return result;
-  for (const node of graph.nodes) {
-    if (node.type === 'getVariable' && typeof node.properties.variableId === 'string') result.add(node.properties.variableId);
-    if (['callFunction', 'callMacro', 'startTask', 'debounce', 'waitTask'].includes(node.type) && typeof node.properties.graphId === 'string') {
-      for (const id of blueprintReadVariables(project, node.properties.graphId, new Set(visited))) result.add(id);
-    }
-  }
-  return result;
-}
-
-/** Mark only proven cross-sheet parameter dependencies as unknown in previews. */
-export function markCrossSheetLineDependencies(project: Project, actions: StageAction[]) {
-  const sheets = actions.filter((action): action is Extract<StageAction, { kind: 'linePerformance' }> => action.kind === 'linePerformance');
-  if (sheets.length < 2) return;
-  const writes = new Map<Extract<StageAction, { kind: 'linePerformance' }>, Array<{ id: string; at: number; order: number }>>();
-  const reads = new Map<Extract<StageAction, { kind: 'linePerformance' }>, Array<{ cue: LinePerformanceCue; ids: Set<string>; at: number; order: number }>>();
-  let cursor = 0, order = 0;
-  for (const action of actions) {
-    if (action.kind === 'linePerformance') {
-      const writeList: Array<{ id: string; at: number; order: number }> = [], readList: Array<{ cue: LinePerformanceCue; ids: Set<string>; at: number; order: number }> = [];
-      for (const cue of [...action.cues].sort((left, right) => left.at - right.at)) {
-        if (cue.action.kind === 'storyCue' && cue.action.command.operation !== 'route') writeList.push({ id: cue.action.command.variableId, at: cursor + cue.at * 1000, order: order++ });
-        if (cue.action.kind === 'blueprint') readList.push({ cue, ids: blueprintReadVariables(project, cue.action.blueprintId), at: cursor + cue.at * 1000, order: order++ });
-      }
-      writes.set(action, writeList); reads.set(action, readList);
-      if (action.waitForEnd) cursor += Math.max(0, ...action.cues.map(cue => cue.at * 1000 + actionTiming(cue.action).duration * 1000));
-    } else {
-      const timing = actionTiming(action);
-      if (timing.wait) cursor += timing.duration * 1000;
-    }
-  }
-  for (const [readerSheet, readerList] of reads) for (const reader of readerList) {
-    const depends = [...writes].some(([writerSheet, writeList]) => writerSheet !== readerSheet && writeList.some(write => reader.ids.has(write.id) && (write.at < reader.at || write.at === reader.at && write.order < reader.order)));
-    if (depends) lineCueExpansions.set(reader.cue, { actions: [], unknown: true });
-  }
-}
 
 function createPreviewPlayback(project: Project, reuseDisplayedLayout = false) {
   const scopeFor = createTimelinePlaybackScope(project);
@@ -179,22 +161,25 @@ function createPreviewPlayback(project: Project, reuseDisplayedLayout = false) {
  * Variables, speakers, actors and call arguments are still evaluated for every line. */
 export function createPreviewActionExpander(project: Project, reuseDisplayedLayout = false) {
   let playbackFor: ReturnType<typeof createPreviewPlayback> | undefined;
-  return (source: StageAction[], context: PreviewActionContext, origins?: PreviewOrigins): StageAction[] => {
+  return (source: StageAction[], context: PreviewActionContext, origins?: PreviewOrigins, lineSource?: PreviewLineSource): StageAction[] => {
     if (!source.length) return [];
     if (context.captureBlueprintCall || context.samplingTimelineNode) return expandPreviewActions(project, source, context, origins);
     playbackFor ??= createPreviewPlayback(project, reuseDisplayedLayout);
-    return collectPreviewActions(previewActionRunner(project, source, context, origins, undefined, playbackFor(source)), context);
+    return collectPreviewActions(previewActionRunner(project, source, context, origins, undefined, { ...playbackFor(source), staticPreview: true, lineSource }), context);
   };
 }
 
 /** Static callers stop at player input instead of applying the continuation early. */
 export function expandPreviewActions(project: Project, source: StageAction[], context: PreviewActionContext, origins?: (Omit<PreviewActionOrigin, 'direct'> | undefined)[]): StageAction[] {
-  return collectPreviewActions(previewActionRunner(project, source, context, origins), context);
+  const playback = context.captureBlueprintCall || context.samplingTimelineNode ? undefined : { ...createPreviewPlayback(project)(source), staticPreview: true };
+  return collectPreviewActions(previewActionRunner(project, source, context, origins, undefined, playback), context);
 }
 
 function collectPreviewActions(runner: ReturnType<typeof previewActionRunner>, context: PreviewActionContext): StageAction[] {
   for (let step = runner.iterator.next(); !step.done; step = runner.iterator.next('')) {
+    if (step.value.kind === 'stage') continue;
     context.incomplete = true;
+    if (runner.actions.some(action => action.kind === 'linePerformance')) { runner.appendDeferredSheets(); runner.iterator.return(); break; }
     if (step.value.kind === 'startGame' || step.value.kind === 'playStory' || step.value.kind === 'storyBeat' || step.value.kind === 'awaitTask' || step.value.kind === 'taskCheckpoint' || step.value.kind === 'animateUi' || step.value.kind === 'playUiClip' || step.value.kind === 'playUiPreset' || step.value.kind === 'confirm' || step.value.kind === 'dataDialog' || step.value.kind === 'finishDialog' || step.value.kind === 'clickPlan' || step.value.kind === 'menu' || step.value.kind === 'openPage' && step.value.wait) { runner.appendDeferredSheets(); runner.iterator.return(); break; }
   }
   return runner.actions;
@@ -220,13 +205,28 @@ export function previewActionRunner(project: Project, source: StageAction[], con
     const frame = traceStack.at(-1);
     context.trace.record(traceSources.stack(traceStack), traceSources.data({ nodeId: frame ? traceNodes.get(frame.id) : undefined, ...data }, frame?.graphId));
   };
-  const fail = (reason: string, nodeId?: string, code = 'executionFailed') => { context.incomplete = true; failures++; failureReason ??= code; observe({ kind: 'stop', reason, ...(nodeId ? { nodeId } : {}) }); };
+  let lineClock: ReturnType<typeof createLineCuePreview> | undefined;
+  const fail = (reason: string, nodeId?: string, code = 'executionFailed') => {
+    if (lineClock || playback?.samplingLineCue) propertyBatchFailed = true;
+    context.incomplete = true; failures++; failureReason ??= code;
+    observe({ kind: 'stop', reason, ...(nodeId ? { nodeId } : {}) });
+  };
   // A rejected v1 transaction propagates through this entire invocation, like
   // its native exception. Existing single-property failures keep their behavior.
   const rejectPropertyBatch = (reason: string, nodeId: string) => { propertyBatchFailed = true; fail(reason, nodeId); };
   const invalidReference = Symbol('invalidUiObjectReference');
   const rejectReference = (reason: string, nodeId: string): never => { rejectPropertyBatch(reason, nodeId); throw invalidReference; };
   const actions: StageAction[] = [];
+  const beginLineClock = (owner: PreviewActionContext) => {
+    if (!owner.storyObjects) {
+      owner.storyObjects = createStoryObjectPreview(project, true)!;
+      if (playback?.lineSource?.selected !== false) owner.storyObjects.beginCapture(owner);
+      if (actions.length) owner.storyObjects.advanceTo(owner, performanceTiming(actions).at);
+    }
+    return createLineCuePreview(project, owner, owner.storyObjects, actions.length, (entry, branch) =>
+      previewActionRunner(project, [entry], branch, undefined, undefined, { project, unsupportedTimelines, samplingLineCue: true }), playback?.lineSource);
+  };
+  if (playback?.staticPreview && source.some(action => action.kind === 'linePerformance')) lineClock = beginLineClock(context);
   const rootOutputs: Record<string, Record<string, ComponentValue>> = {};
   const pageValues = (values: Record<string, ComponentValue>): Record<string, BlueprintValue> => Object.fromEntries(Object.entries(values).filter((entry): entry is [string, BlueprintValue] => !Array.isArray(entry[1])));
   const reportedValues = (values: Record<string, ComponentValue>): Record<string, BlueprintValue> => Object.fromEntries(Object.entries(pageValues(values)).map(([key, result]) => [key, context.uiObjectReferences?.id(result) ?? result]));
@@ -234,12 +234,18 @@ export function previewActionRunner(project: Project, source: StageAction[], con
   const activeGraphs = new Set<string>();
   let budget = taskOptions?.cooperative ? 100000 : 1024;
   const checkpoint = function* (nodeId: string): Generator<PreviewUiRequest, boolean, PreviewUiResult> {
-    if (context.executionAlive?.() === false) return false;
+    if (lineClock?.stopped() || context.executionAlive?.() === false) return false;
     if (taskOptions?.cooperative) yield { kind: 'taskCheckpoint' };
     if (--budget < 0) { fail(taskOptions?.cooperative ? '任务达到 100000 个执行步骤的上限，已失败；未执行剩余节点。' : '当前静态预演达到执行步数上限；请使用按时间预演或实际游戏。', nodeId, 'stepLimit'); return false; }
     return true;
   };
   let origin: Omit<PreviewActionOrigin, 'direct'> | undefined, originalKind: StageAction['kind'] | undefined, sourceIndex = -1;
+  const prepareActor = (action: StageAction) => {
+    if (action.kind !== 'show' && action.kind !== 'hide' && action.kind !== 'playActorMotion') return;
+    const overrides = actorOverrides.length ? Object.assign({}, ...actorOverrides) : undefined;
+    const { rules } = resolvePreviewActorMotions(project, action, overrides);
+    if (action.kind === 'show' && rules) action.actorTransitions = rules;
+  };
   const prepareLineCue = (source: LineCueAction): LineCueAction => {
     let action = source;
     if (action.kind === 'show') {
@@ -251,17 +257,13 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       }
     }
     if (action.kind === 'visual') action = applyVisualInputs(materializeVisualCompositions(project, action), {});
-    if (action.kind === 'show' || action.kind === 'hide' || action.kind === 'playActorMotion') {
-      const motions = resolvePreviewActorMotions(project, action);
-      if (action.kind === 'show') {
-        const rules = resolveActorTransitions(project, action.characterId, action, actorOverrides.length ? Object.assign({}, ...actorOverrides) : undefined, !!(motions.motion || motions.exit));
-        if (rules) action = { ...action, actorTransitions: rules };
-      }
-    }
+    if (action.kind === 'show') action = resolveShowAction(project, { ...action });
+    prepareActor(action);
     if (source.kind === 'show' && action.kind === 'show' && !explicitlyShowsExpression(source)) noteImplicitActorExpression(action);
     return action;
   };
-  const emit = function* (action: unknown, timelineActions?: readonly StageAction[]):PreviewActionIterator {
+  const emit = function* (action: unknown, timelineActions?: readonly StageAction[], hideOthers = false):PreviewActionIterator {
+    if (propertyBatchFailed || lineClock?.stopped()) return;
     let implicitExpression = false;
     if (action && typeof action === 'object' && 'kind' in action && action.kind === 'show') {
       const show = action as Extract<StageAction, { kind: 'show' }>;
@@ -287,60 +289,96 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       const action = parsed.data.kind === 'show' ? resolveShowAction(project, parsed.data) : parsed.data;
       if (implicitExpression && action.kind === 'show') noteImplicitActorExpression(action);
       if (action.kind === 'linePerformance') {
-        const branch = { ...previewActionContext(project), variables: { ...context.variables }, actors: new Map(context.actors), speakerId: context.speakerId };
-        let unknown = false, leftLine = false;
-        const branchPlayback = { project, unsupportedTimelines, samplingLineCue: true };
-        for (const cue of [...action.cues].sort((left, right) => left.at - right.at)) {
-          if (unknown || leftLine) { lineCueExpansions.set(cue, { actions: [], unknown }); continue; }
-          const expanded = expandStageAction(project, cue.action).filter((entry): entry is LineCueAction => entry.kind !== 'linePerformance');
-          const prepared = expanded.flatMap(entry => {
-            try {
-              const member = prepareLineCue(entry);
-              if (member.kind === 'show' || member.kind === 'hide' || member.kind === 'playActorMotion') resolvePreviewActorMotions(project, member);
-              return [member];
-            } catch { return []; }
-          });
-          const output: StageAction[] = [];
-          for (const entry of prepared) {
-            if (entry.kind === 'storyCue') {
-              if (lineStoryCueProblem(project, entry)) { output.push(entry); continue; }
-              output.push(entry);
-              if (entry.command.operation === 'route') { leftLine = true; break; }
-              branch.variables[entry.command.variableId] = previewLineParameter(entry.command, branch.variables[entry.command.variableId]);
-              continue;
-            }
-            if (entry.kind === 'blueprint' && !context.samplingTimelineNode && !playback?.samplingLineCue) {
-              const nested = collectPreviewActions(previewActionRunner(project, [entry], branch, undefined, undefined, branchPlayback), branch);
-              output.push(...nested);
-              if (branch.incomplete) { unknown = true; break; }
-            } else output.push(entry);
-          }
-          lineCueExpansions.set(cue, { actions: output.filter(entry => entry.kind !== 'linePerformance'), unknown });
+        if (playback?.samplingLineCue) { rejectPropertyBatch('本句时间轴中的蓝图不能再嵌套本句演出。', action.id); return; }
+        preparePreviewCues(project, action, prepareLineCue);
+        if (playback?.staticPreview) lineClock ??= beginLineClock(context);
+        else if (!context.samplingTimelineNode && action.cues.some(cue => previewLineCueExpansion(cue)?.actions.some(entry => entry.kind === 'blueprint'))) {
+          const isolated = beginLineClock({ ...context, ...copyStoryPreferences(context), storyObjects: context.storyObjects?.fork(), variables: { ...context.variables }, actors: new Map(context.actors) });
+          isolated.action(action);
+          isolated.finish(false);
         }
       }
       if (action.kind === 'show' && !action.lifetime) action.lifetime = context.actors.get(actorKey(action))?.lifetime;
-      const motions = action.kind === 'show' || action.kind === 'hide' || action.kind === 'playActorMotion' ? resolvePreviewActorMotions(project, action) : undefined;
-      if (action.kind === 'show') { const rules = resolveActorTransitions(project, action.characterId, action, actorOverrides.length ? Object.assign({}, ...actorOverrides) : undefined, !!(motions?.motion || motions?.exit)); if (rules) action.actorTransitions = rules; }
+      const priorActor = lineClock && previewLineActor(context, action);
+      prepareActor(action);
+      if (hideOthers && action.kind === 'show') {
+        const keep = actorKey(action);
+        const others = [...context.actors].filter(([id, actor]) => id !== keep && actor.lifetime !== 'persistent');
+        notePreviewFocus(action, context.actors.get(keep), others.map(([, actor]) => actor));
+        for (const [id] of others) context.actors.delete(id);
+      }
       actions.push(action);
       if (timelineActions) timelineWaitActions.set(action, timelineActions);
       if (origin) context.actionOrigins?.set(action, { ...origin, direct: activeGraphs.size === 0 && originalKind === action.kind });
       if (action.kind === 'show') context.actors.set(actorKey(action), action);
       if (action.kind === 'hide') context.actors.delete(actorKey(action));
       if (action.kind === 'background') for (const [id, actor] of context.actors) if (actor.lifetime !== 'persistent') context.actors.delete(id);
+      if (lineClock) lineClock.action(action, priorActor);
+      else if (!context.samplingTimelineNode) context.storyObjects?.action(context, action, previewLineCueExpansion);
       if(context.yieldStageActions)yield {kind:'stage',action};
     }
     catch { fail('该节点的输入、目标或预览能力不可用。'); }
   };
+  const receive = (bindings: Record<string, string>, results: Record<string, ComponentValue>) => {
+    const changes: Record<string, VariableValue> = {};
+    for (const [outputId, variableId] of Object.entries(bindings)) {
+      if (!Object.hasOwn(results, outputId)) continue;
+      const variable = project.variables.find(item => item.id === variableId);
+      const value = results[outputId];
+      if (!variable || !validBlueprintStateValue(variable.type, value) || context.componentRuntime?.variableAllowed?.(variableId, 'write') === false) return false;
+      const slot = runtimeSettings()?.parameters.get(variableId);
+      if (slot && !validGameRuntimeValue(slot.key, value)) return false;
+      changes[variableId] = value;
+    }
+    const writes = Object.entries(changes);
+    if (!writes.length) return true;
+    if (context.setParameters) return context.setParameters(changes);
+    if (context.setParameter) return writes.length === 1 && context.setParameter(writes[0][0], writes[0][1]);
+    Object.assign(context.variables, changes);
+    context.storyObjects?.record(changes);
+    return true;
+  };
   const expand = function* (source: StageAction[], locations?: typeof origins): PreviewActionIterator {
     for (const [index, raw] of source.entries()) {
-      sourceIndex = index;
-      if (propertyBatchFailed) return;
+      if (!activeGraphs.size) sourceIndex = index;
+      if (propertyBatchFailed || lineClock?.stopped()) return;
       if (locations) { origin = locations[index]; originalKind = raw.kind; }
       for (const action of expandStageAction(project, raw)) {
-      if (propertyBatchFailed) return;
-      if (action.kind === 'blueprint') { if (action.actorTransitions) actorOverrides.push(action.actorTransitions); rootOutputs[action.blueprintId] = yield* run(action.blueprintId, action.inputs); if (action.actorTransitions) actorOverrides.pop(); }
-      else if (action.kind === 'visual') yield* emit(applyVisualInputs(materializeVisualCompositions(project, action), {}));
-      else yield* emit(action);
+        if (propertyBatchFailed || lineClock?.stopped()) return;
+        if (action.kind === 'blueprint') {
+          const bindings = action.outputs;
+          let inputs = action.inputs;
+          if (playback?.samplingLineCue && (hasBoundBlueprintInputs(action) || Object.keys(bindings ?? {}).length)) {
+            fail('时间轴蓝图只支持固定输入，不能绑定主指令参数或接收结果。'); return;
+          }
+          if (bindings || hasBoundBlueprintInputs(action)) {
+            const graph = projectGraphs(project).find(item => item.id === action.blueprintId);
+            if (!graph) { fail('调用的蓝图已不存在。'); return; }
+            const issue = blueprintInputBindingProblem(project, graph, inputs, action.inputBindings) ?? blueprintOutputProblem(project, graph, bindings);
+            if (issue || raw !== action) { fail(issue ?? '请在本句主指令中绑定蓝图参数。'); return; }
+            if (action.inputBindings) {
+              inputs = { ...inputs };
+              for (const [pinId, variableId] of Object.entries(action.inputBindings)) {
+                const pin = graph.exposedInputs.find(item => item.id === pinId);
+                const value = context.variables[variableId];
+                if (!pin || typeof value !== pin.dataType || typeof value === 'number' && !Number.isFinite(value)
+                  || !Object.hasOwn(context.variables, variableId) || context.componentRuntime?.variableAllowed?.(variableId, 'read') === false) {
+                  fail('无法读取蓝图输入「' + (pin?.name ?? pinId) + '」的故事参数。'); return;
+                }
+                inputs[pinId] = value;
+              }
+            }
+          }
+          const before = failures;
+          if (action.actorTransitions) actorOverrides.push(action.actorTransitions);
+          const results = yield* run(action.blueprintId, inputs);
+          if (action.actorTransitions) actorOverrides.pop();
+          rootOutputs[action.blueprintId] = results;
+          if (bindings && !lineClock?.stopped() && !cancelReason && failures === before && !receive(bindings, results)) {
+            fail('蓝图结果无法写入故事参数，原值已保留。'); return;
+          }
+        } else if (action.kind === 'visual') yield* emit(applyVisualInputs(materializeVisualCompositions(project, action), {}));
+        else yield* emit(action);
       }
     }
   };
@@ -458,7 +496,14 @@ export function previewActionRunner(project: Project, source: StageAction[], con
       let resolved: ComponentValue | undefined;
       let state: Partial<BlueprintTraceData> = {};
       const a = () => value(from, 'a'), b = () => value(from, 'b');
-      switch (from.type) {
+      if (isBlueprintNumericType(from.type)) {
+        try {
+          const definition = numericNodeDefinition(from.type)!;
+          const binding = previewFlowNumericBindings.require(from.type, definition.semanticVersion);
+          const result = binding.handler(inputPin => value(from, inputPin), from.properties.mode ?? definition.propertyDefaults.mode);
+          if (result.ok) resolved = result.value; else fail(result.message, from.id);
+        } catch (error) { if (error === invalidReference) throw error; fail(error instanceof Error ? error.message : String(error), from.id); }
+      } else switch (from.type) {
         case 'getUiObject': case 'getUiObjectComponent': {
           const member = from.type === 'getUiObjectComponent';
           if (link.fromPinId !== (member ? 'component' : 'object')) return rejectReference('对象引用的输出端口不存在。', from.id);
@@ -481,12 +526,15 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           const key = from.properties.field;
           if (!isGlobalGameDataKey(key)) { fail('游戏数据字段不存在。', from.id); break; }
           resolved = context.gameData?.(key);
+          if (playback?.samplingLineCue && resolved === undefined) { fail('无法确定该触发时刻的游戏数据。', from.id); break; }
           if (resolved === undefined) resolved = gameDataEntry(key).type === 'boolean' ? false : '';
           break;
         }
         case 'getVariable': {
           const variable = blueprintStateVariable(project, graph, from), scope = blueprintStateScope(project, from);
           if (!variable) { fail('该节点的输入、目标或预览能力不可用。'); break; }
+          if (playback?.samplingLineCue && 'source' in variable && variable.source
+            && (!isGlobalGameDataKey(variable.source) || context.gameData?.(variable.source) === undefined)) { fail('无法确定该触发时刻的只读参数。', from.id); break; }
           if ((scope === 'project' || scope === 'player') && context.componentRuntime?.variableAllowed?.(variable.id, 'read') === false) { rejectPropertyBatch('组件未声明作品变量读取能力。', from.id); break; }
           const targetPageId = scope === 'page' ? pageTarget(from, blueprintStatePageId(graph, from)) : undefined;
           if (scope === 'page' && targetPageId === undefined) { fail('页面输入没有可用的页面标识，不会回退到声明页面。', from.id); break; }
@@ -523,6 +571,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'select': { const condition = value(from, 'condition'); resolved = typeof condition === 'boolean' ? dataValue(from, condition ? 'true_value' : 'false_value') : undefined; break; }
         case 'random': {
           const min = value(from, 'min'), max = value(from, 'max');
+          if (min !== max && (playback?.samplingLineCue || lineClock)) return rejectReference('本句演出的随机结果无法静态推断。', from.id);
           if (typeof min === 'number' && typeof max === 'number' && Number.isFinite(min) && Number.isFinite(max)) resolved = min === max ? min : min + (max - min) * Math.random();
           break;
         }
@@ -535,11 +584,6 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           const left = a(), right = b();
           if (left === undefined || right === undefined) break;
           resolved = from.properties.operator === 'ne' ? left !== right : from.properties.operator === 'gt' ? Number(left) > Number(right) : from.properties.operator === 'gte' ? Number(left) >= Number(right) : from.properties.operator === 'lt' ? Number(left) < Number(right) : from.properties.operator === 'lte' ? Number(left) <= Number(right) : left === right;
-          break;
-        }
-        case 'clamp': case 'abs': case 'round': case 'inRange': case 'nearlyEqual': case 'mapRange': case 'lerp': {
-          const result = evaluateBlueprintNumeric(from.type, pin => value(from, pin), from.properties.mode ?? 'nearest');
-          if (result.ok) resolved = result.value; else fail(result.message, from.id);
           break;
         }
         case 'math': {
@@ -570,7 +614,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
             resolved = context.getPreference(preference, character);
             if (resolved === undefined) fail('组件不能读取未声明的系统设置参数。', from.id);
           } else {
-            const binding = runtimeSettings()?.binding(preference, character);
+            const binding = runtimeSettings()?.binding(preference, character, context.variables);
             if (project.gameRuntime && context.componentRuntime && (binding?.source !== 'parameter' || context.componentRuntime.variableAllowed?.(binding.parameterId, 'read') !== true)) fail('组件不能读取未声明的系统设置参数。', from.id);
             else resolved = (binding && gameRuntimeBindingValue(project, binding, context.variables)) ?? (preference === 'characterVolume' ? context.characterVolumes?.[character] : context.preferences?.[preference]) ?? project.playerDefaults?.[preference] ?? playerPreferences[preference]?.initial;
           }
@@ -722,12 +766,15 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'setPlayerPreference': {
           const key=String(node.properties.preference) as PlayerPreference,result=value(node,'value'),character=String(value(node,'characterId')??'');
           if(context.setPreference && result!==undefined){ if(!context.setPreference(key,result,character)) fail('此设置值不可用。'); }
-          else if (project.gameRuntime && (runtimeSettings()?.binding(key, character) || context.componentRuntime)) {
-            const binding = runtimeSettings()?.binding(key, character);
+          else if (project.gameRuntime && (runtimeSettings()?.binding(key, character, context.variables) || context.componentRuntime)) {
+            const binding = runtimeSettings()?.binding(key, character, context.variables);
             const variable = binding?.source === 'parameter' && project.variables.find(item => item.id === binding.parameterId);
             if (!variable || variable.source || result === undefined || typeof variable.initial !== typeof result || !validGameRuntimeValue(key, result) || key === 'characterVolume' && character && !project.characters.some(item => item.id === character) || context.componentRuntime && context.componentRuntime.variableAllowed?.(variable.id, 'write') !== true) { fail('此设置值不可用。', node.id); return true; }
             if (context.setParameter) { if (!context.setParameter(variable.id, result)) { fail('此设置值不可用。', node.id); return true; } }
-            else context.variables[variable.id] = result;
+            else {
+              context.variables[variable.id] = result;
+              context.storyObjects?.record({ [variable.id]: result });
+            }
           }
           else if(context.preferences&&result!==undefined&&validPlayerPreference(key,result)&&!(key==='characterVolume'&&character&&!project.characters.some(c=>c.id===character))){
             if(key==='characterVolume'&&context.characterVolumes)context.characterVolumes[character]=Number(result);else context.preferences[key]=result;
@@ -811,7 +858,12 @@ export function previewActionRunner(project: Project, source: StageAction[], con
         case 'resetUiComponent': if(!context.ui?.reset(String(v('componentId',''))))fail('该节点的输入、目标或预览能力不可用。'); break;
         case 'setVariable': {
           const result = value(node, 'value'), variable = blueprintStateVariable(project, graph, node), scope = blueprintStateScope(project, node);
+          if (propertyBatchFailed) return true;
           if (!variable || !validBlueprintStateValue(variable.type, result)) { fail('该节点的输入、目标或预览能力不可用。'); return true; }
+          if ((playback?.samplingLineCue || lineClock) && (scope === 'project' || scope === 'player')) {
+            const problem = lineStoryCueProblem(project, { kind: 'storyCue', command: { operation: 'set', mode: 'set', variableId: variable.id, value: result } });
+            if (problem) { fail(problem, node.id); return true; }
+          }
           if ((scope === 'project' || scope === 'player') && context.componentRuntime?.variableAllowed?.(variable.id, 'write') === false) { rejectPropertyBatch('组件未声明作品变量写入能力。', node.id); return true; }
           const targetPageId = scope === 'page' ? pageTarget(node, blueprintStatePageId(graph, node)) : undefined;
           if (scope === 'page' && targetPageId === undefined) { fail('页面输入没有可用的页面标识，不会回退到声明页面。', node.id); return true; }
@@ -822,6 +874,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
             const slot = runtimeSettings()?.parameters.get(variable.id);
             if (slot && !validGameRuntimeValue(slot.key, result)) { fail('参数赋值不适用于当前关联设置，原值已保留。', node.id); return true; }
             context.variables[variable.id] = result;
+            context.storyObjects?.record({ [variable.id]: result });
           }
           observe({ kind: 'write', nodeId: node.id, variableId: variable.id, scope, value: result, available: true, targetPageId, targetPageInstance: targetPageId ? context.pageState?.instance?.(targetPageId) : undefined });
           break;
@@ -860,7 +913,7 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           const expression = speakerExpression(project, characterId, expressionInput);
           const framingId = v('framingId', '');
           const rotation = v('rotation', 0);
-          if (expression) yield* emit({ kind: 'show', actorTransitions: parseActorTransitions(node.properties.actorTransitions), actorMotion: parseActorMotionSelection(node.properties.actorMotion), actorExitMotion: parseActorMotionSelection(node.properties.actorExitMotion), ...(node.properties.moveOffsets ? { moveOffsets: nodeMoveOffsets(node) } : {}), ...(node.properties.afterOffsets ? { afterOffsets: nodeAfterOffsets(node) } : {}), characterId, expressionId: expressionInput ? expression.id : '', instanceId, lifetime: !v('characterId') && existing?.lifetime === 'persistent' ? 'persistent' : v('lifetime', '') || undefined, x: n('x', 0.5), y: n('y', 1), scale: n('scale', 1), ...(rotation !== 0 || graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'rotation') ? { rotation } : {}), presetId: v('presetId', '') || undefined, ...(framingId ? { framingId } : {}), ...(!framingId && !v('presetId', '') && v('useDefaultFraming', false) ? portraitPlacement(project, characterId, expression.id, n('x', .5), n('y', 1), n('scale', 1)) : {}), layer: n('layer', 10), transition: v('transition', 'dissolve'), duration: n('duration', v('transition') === 'fade' ? 1 : .5), wait: v('wait', true) });
+          if (expression) yield* emit({ kind: 'show', actorTransitions: parseActorTransitions(node.properties.actorTransitions), actorMotion: parseActorMotionSelection(node.properties.actorMotion), actorExitMotion: parseActorMotionSelection(node.properties.actorExitMotion), ...(node.properties.moveOffsets ? { moveOffsets: nodeMoveOffsets(node) } : {}), ...(node.properties.afterOffsets ? { afterOffsets: nodeAfterOffsets(node) } : {}), characterId, expressionId: expressionInput ? expression.id : '', instanceId, lifetime: !v('characterId') && existing?.lifetime === 'persistent' ? 'persistent' : v('lifetime', '') || undefined, x: n('x', 0.5), y: n('y', 1), scale: n('scale', 1), ...(rotation !== 0 || graph.links.some(link => link.toNodeId === node.id && link.toPinId === 'rotation') ? { rotation } : {}), presetId: v('presetId', '') || undefined, ...(framingId ? { framingId } : {}), ...(!framingId && !v('presetId', '') && v('useDefaultFraming', false) ? portraitPlacement(project, characterId, expression.id, n('x', .5), n('y', 1), n('scale', 1)) : {}), layer: n('layer', 10), transition: v('transition', 'dissolve'), duration: n('duration', v('transition') === 'fade' ? 1 : .5), wait: v('wait', true) }, undefined, v('hideOthers', false) === true);
           else if (v('characterId') || v('expressionId') && speakerExpression(project, context.speakerId)) fail('该节点的输入、目标或预览能力不可用。');
           if (origin && actions.length === first + 1) context.actionOrigins?.set(actions[first], { ...origin, direct: false, blueprintId: graph.id, blueprintNodeId: node.id });
           break;
@@ -902,7 +955,11 @@ export function previewActionRunner(project: Project, source: StageAction[], con
           if (launch && node.id === graph.timeline?.tailNodeId) break;
           const timelineActions = node.id === graph.timeline?.tailNodeId ? actions.slice(actionStart) : undefined;
           const timing = timelineActions && performanceTiming(timelineActions);
-          yield* emit({ kind: 'pause', seconds: timing ? Math.max(0, timing.until - timing.at) : n('seconds', 1) }, timelineActions); break;
+          const duration = timing ? Math.max(0, timing.until - timing.at) : v('seconds', 1);
+          if ((lineClock || playback?.samplingLineCue) && (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0)) {
+            fail('本句演出的等待时长无效。', node.id); return true;
+          }
+          yield* emit({ kind: 'pause', seconds: Number(duration) }, timelineActions); break;
         }
         case 'sceneAction': { const action = textCommandAction(project, String(v('command', ''))); if (action) yield* expand([action]); else fail('该节点的输入、目标或预览能力不可用。'); break; }
         case 'showUiPage': {
@@ -1048,6 +1105,8 @@ export function previewActionRunner(project: Project, source: StageAction[], con
   };
   const iterator = (function* (): PreviewActionIterator {
   try { yield* expand(source, origins); } finally {
+  if (lineClock && failures) interruptedPreviewSequences.add(actions);
+  lineClock?.finish(interruptedPreviewSequences.has(actions));
   if(context.actionOrigins)for(const action of actions){const origin=context.actionOrigins.get(action);if(!origin?.blueprintNodeId)continue;const node=projectGraphs(project).find(g=>g.id===origin.blueprintId)?.nodes.find(n=>n.id===origin.blueprintNodeId);if(node?.properties.__timelineGraph&&node.properties.__timelineNode)context.actionOrigins.set(action,{...origin,blueprintId:String(node.properties.__timelineGraph),blueprintNodeId:String(node.properties.__timelineNode)});}
   }
   })();

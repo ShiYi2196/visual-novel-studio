@@ -6,7 +6,6 @@ import { createProject, type Project } from '../src/core/model';
 import { createUiEventGraph } from '../src/core/ui-logic';
 import { performanceTimeline } from '../src/core/performance-timeline';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openUiPreviewForTest } from './lib/ui-preview-window';
 import { projectGraphs } from '../src/core/project-resources';
@@ -64,7 +63,7 @@ try {
   await stage('applying'); await proposal.getByRole('button', { name: /^应用(选中的|创作方案)/ }).click(); await expect(proposal).toContainText(/已应用(修改|创作方案)/);
   await expect.poll(async () => JSON.stringify(projectGraphs(await current()))).not.toBe(JSON.stringify(projectGraphs(before)));
   const applied = await current(); await fs.writeFile(path.join(output, 'applied.vns.json'), JSON.stringify(applied, null, 2));
-  assert.deepEqual(validateProject(applied).filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(applied).filter(issue => issue.severity === 'error'), []);
   assert.deepEqual(applied.ui.components, before.ui.components); assert.deepEqual(applied.nodes, before.nodes); assert.deepEqual(applied.assets, before.assets);
   if (scenario === 'timeline') assert.deepEqual(layout(applied), { tracks: 1, clips: [[0, 5], [5, 1]] });
   else {
@@ -83,10 +82,10 @@ try {
   await page.keyboard.press('Control+y'); await expect.poll(async () => projectGraphs(await current())).toEqual(projectGraphs(applied));
   assert.equal(await fs.readFile(projectFile, 'utf8'), original); await button(scenario === 'ui' ? '保存界面' : '保存工程').click();
   await expect.poll(async () => projectGraphs(JSON.parse(await fs.readFile(projectFile, 'utf8')))).toEqual(projectGraphs(applied));
-  const saved = JSON.parse(await fs.readFile(projectFile, 'utf8')); assert.ok(compileProject(saved).files['game/story.rpy']);
+  const saved = JSON.parse(await fs.readFile(projectFile, 'utf8')); assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
   await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(project.name); await open();
   if (scenario === 'ui') await expect(button('保存界面')).toBeDisabled();
-  await page.screenshot({ path: path.join(output, 'saved-editor.png') }); checks.push('实际撤销重做、显式保存重开及编译通过');
+  await page.screenshot({ path: path.join(output, 'saved-editor.png') }); checks.push('实际撤销重做、显式保存重开及工程校验通过');
   if (scenario === 'timeline') checks.push('同轨片段0–5秒及5–6秒，保留其他字段和内容');
   assert.deepEqual(errors, []); report.status = 'passed'; await stage('complete');
 } catch (error) {

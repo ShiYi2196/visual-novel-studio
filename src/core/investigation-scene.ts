@@ -30,10 +30,7 @@ export function makeInvestigationPoint(index = 0, patch: Partial<InvestigationPo
 }
 
 export function makeInvestigationSceneDraft(name = '互动场景'): InvestigationSceneDraft {
-  return { name, title: name, description: '选择场景中的物件进行互动。', points: [
-    makeInvestigationPoint(0, { name: '桌上的便签', content: '便签记着一个陌生的地址。', result: '陌生的地址' }),
-    makeInvestigationPoint(1, { name: '旧钥匙', content: '钥匙柄上刻着一个编号。', result: '钥匙编号' }),
-  ] };
+  return { name, title: name, description: '', points: [makeInvestigationPoint(0), makeInvestigationPoint(1)] };
 }
 
 function outputContract(): UiPageInterface {

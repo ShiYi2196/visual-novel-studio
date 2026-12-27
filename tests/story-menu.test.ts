@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
 import { storyMenuEntries, storyVoiceEntries } from '../src/core/story-menu';
-import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';
 
 test('chapter navigation skips empty scenes and preserves the real entry node', () => {
@@ -30,8 +29,6 @@ test('voice collection uses bound speech and explicit audio choices without incl
   const longEntry = storyVoiceEntries(project)[0];
   assert.equal(longEntry.text, passage.lines[0].text);
   assert.ok(longEntry.text.length > longEntry.caption.length);
-  const compiled = compileProject(project);
-  assert.ok(compiled.files['game/01-vn-story-menu.rpy'].includes(JSON.stringify(passage.lines[0].text)));
 });
 
 test('history skin references validate and survive schema loading into both replay and favorite buttons', () => {
@@ -39,10 +36,7 @@ test('history skin references validate and survive schema loading into both repl
   project.assets.push({ id: 'voice_button', name: '语音按钮', kind: 'image', path: 'assets/button.png' });
   project.ui.components.push({ id: 'history', page: 'history', kind: 'historyList', text: '', x: 0, y: 0, width: 1, height: 1, list: { historyLayout: 'columns', historyNameWidth: 165, voiceButtonSize: 49, voiceReplaySkin: { idle: 'voice_button' }, voiceFavoriteSkin: { selected: 'voice_button' } } });
   const loaded = projectSchema.parse(project);
-  const result = compileProject(loaded);
-  assert.deepEqual(result.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(result.files['game/screens.rpy'], /"voiceReplaySkin": \{"idle": "assets\/button.png"/);
-  assert.match(result.files['game/screens.rpy'], /"voiceFavoriteSkin": \{"selected": "assets\/button.png"/);
+  assert.deepEqual(validateProject(loaded).filter(issue => issue.severity === 'error'), []);
   project.assets = [];
   assert.equal(validateProject(project).filter(issue => issue.message.includes('voice_button')).length, 2);
 });

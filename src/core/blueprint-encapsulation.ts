@@ -1,4 +1,5 @@
-import { blueprintNumericCatalog, isBlueprintNumericType } from './blueprint-numeric';
+import { numericNodeDefinition } from './blueprints/numeric-registry';
+import { isBlueprintCalculation } from './blueprints/value-registry';
 import { isBlueprintFlowControl } from './blueprint-flow-control';
 import { blueprintStateScope } from './blueprint-state';
 import { isUiObjectBlueprintNode } from './blueprint-ui-object-nodes';
@@ -7,6 +8,7 @@ import { blueprintGraphSchema, makeId, maxBlueprintInputs, maxBlueprintOutputs, 
 import { blueprintInputValue, blueprintNodeDefaults, blueprintOutputLabel, blueprintPinsCompatible, callablePins, createBlueprintGraph, defaultBlueprintValue, synchronizeBlueprintNodeValuePins } from './blueprint';
 import { blueprintNameError } from './blueprint-names';
 import { assignBlueprintGroup, blueprintGroup } from './blueprint-authoring';
+import { createBlueprintInputReader } from './blueprint-input-reader';
 import { blueprintStaticOutput, unknownBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { validateBlueprints } from './blueprint-validation';
 import { encapsulationEvents as events, encapsulationResultNodes as produced, encapsulationOutputUseError } from './blueprint-encapsulation-dataflow';
@@ -29,7 +31,6 @@ export type BlueprintEncapsulation = { ok: false; message: string; nodeId?: stri
   inputs: EncapsulationPort[];
   outputs: EncapsulationPort[];
 };
-const pure = new Set([...Object.keys(blueprintNumericCatalog), 'makeUiTransform', 'math', 'compare', 'select', 'selectByKey', 'not', 'and', 'or', 'xor', 'formatText']);
 const intersection = (a: Set<string>, b: Set<string>) => new Set([...a].filter(id => b.has(id)));
 interface Outcome { fall?: Set<string>; exit?: Set<string> }
 function merge(a: Outcome, b: Outcome): Outcome {
@@ -153,11 +154,12 @@ export function inspectBlueprintEncapsulation(project: Project, graphId: string,
     if (seen.has(node.id)) return false;
     const key = node.id + ':' + pinId; if (stableValues.has(key)) return stableValues.get(key)!;
     if (['literal', 'getInput', 'event', 'eventValueChanged', 'eventTextCommitted', 'eventImage', 'eventVideo', 'eventSpine'].includes(node.type) || produced.has(node.type)) return true;
-    if (!pure.has(node.type)) return false;
+    const numeric = numericNodeDefinition(node.type);
+    if (!isBlueprintCalculation(node.type)) return false;
     const active = new Set(seen).add(node.id);
     // Untyped inputs may legitimately contain text, numbers, or switches. Moving a guarded
     // numeric/boolean operation to the call boundary must not make it fail on a skipped path.
-    if (isBlueprintNumericType(node.type) || node.type === 'selectByKey' || node.type === 'makeUiTransform') {
+    if (numeric || node.type === 'selectByKey' || node.type === 'makeUiTransform') {
       try { if (blueprintStaticOutput(staticContext, node, pinId) === unknownBlueprintValue) return false; }
       catch { return false; }
     }
@@ -239,8 +241,8 @@ export function encapsulateBlueprintSelection(project: Project, graphId: string,
   for (const [index, port] of plan.inputs.entries()) {
     const pin: BlueprintPin = { id: makeId('bpin'), name: port.name, direction: 'input', dataType: port.dataType, defaultValue: port.defaultValue, required: port.defaultValue === undefined };
     module.exposedInputs.push(pin);
-    const reader = blueprintNodeDefaults('getInput'); reader.name = '输入 · ' + pin.name; reader.properties.inputId = pin.id; reader.x = 350; reader.y = 280 + index * 56;
-    synchronizeBlueprintNodeValuePins(project, module, reader); module.nodes.push(reader);
+    const reader = createBlueprintInputReader(pin); reader.x = 350; reader.y = 280 + index * 56;
+    module.nodes.push(reader);
     const old = port.links[0]; source.links.push({ ...old, toNodeId: caller.id, toPinId: 'arg_' + pin.id });
     for (const link of port.links) wire(module, reader.id, 'value', link.toNodeId, link.toPinId);
   }

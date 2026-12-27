@@ -29,7 +29,10 @@
 .blueprint-parameter-label span { overflow-wrap: anywhere; }
 .blueprint-parameter-label input[type="checkbox"] { width: 14px; height: 14px; flex: none; margin: 0; }
 .blueprint-call-parameter > fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-.blueprint-call-parameter > fieldset > input, .blueprint-call-parameter > fieldset > select { width: 100%; min-width: 0; }
+.blueprint-call-parameter fieldset > input, .blueprint-call-parameter fieldset > select { width: 100%; min-width: 0; }
+.blueprint-input-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.blueprint-input-controls > .blueprint-input-source { flex: 1 1 78px; }
+.blueprint-input-controls > fieldset { flex: 2 1 90px; }
 .blueprint-expression-value { display: flex; align-items: center; gap: 8px; }
 .blueprint-expression-value select { flex: 1; min-width: 0; }
 .blueprint-expression-value img { width: 56px; height: 70px; object-fit: contain; background: #0003; border-radius: 4px; }

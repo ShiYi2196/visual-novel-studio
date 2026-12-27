@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject } from '../src/core/model';
@@ -6,7 +7,6 @@ import { chapterCompositionBlueprint } from '../src/core/chapter-composition-blu
 import { replaceChapterWithTimeline } from '../src/core/chapter-timeline';
 import { arrangePerformanceTimeline, performanceTimeline, timelineNodeActions } from '../src/core/performance-timeline';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
 
 test('expanded chapter preserves title, duration and asset input wires and their subsequent overrides',()=>{
  const p=createProject();p.assets=['image_a','image_b','music_a','music_b'].map(id=>({id,name:id,kind:id.startsWith('music')?'audio':'image',path:id+'.png'}));
@@ -22,7 +22,7 @@ test('expanded chapter preserves title, duration and asset input wires and their
  const actions=expandPreviewActions(p,[{kind:'blueprint',blueprintId:owner.id,inputs:overrides}],previewActionContext(p));
  const root=actions.find(a=>a.kind==='visual')!;assert.equal(root.kind,'visual');if(root.kind!=='visual')throw Error();
  assert.equal(root.duration,8);assert.ok(JSON.stringify(root).includes('传入的新标题'));assert.ok(JSON.stringify(root).includes('image_b'));assert.ok(actions.some(a=>a.kind==='sound'&&a.assetId==='music_b'));
- assert.deepEqual(compileProject(p).diagnostics.filter(d=>d.severity==='error'),[]);
+ assert.deepEqual(validateProject(p).filter(d=>d.severity==='error'),[]);
 });
 
 test('an empty default subtitle can expand while retaining its dynamic input and invisible default',()=>{
@@ -38,5 +38,5 @@ test('an empty default subtitle can expand while retaining its dynamic input and
  const sample=(value:string)=>expandPreviewActions(p,[{kind:'blueprint',blueprintId:owner.id,inputs:{[parameter.id]:value}}],previewActionContext(p));
  assert.ok(JSON.stringify(sample('运行时副标题')).includes('运行时副标题'));
  assert.ok(!JSON.stringify(sample('')).includes('运行时副标题'));
- assert.deepEqual(compileProject(p).diagnostics.filter(d=>d.severity==='error'),[]);
+ assert.deepEqual(validateProject(p).filter(d=>d.severity==='error'),[]);
 });

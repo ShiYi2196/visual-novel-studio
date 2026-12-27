@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react';
-import { ArrowRight, ArrowDownRight, GitBranch, MessageSquare, Clapperboard, ChevronDown, ChevronRight, ExternalLink, MousePointer2, Gamepad2 } from 'lucide-react';
+import { ArrowRight, ArrowDownRight, GitBranch, MessageSquare, Clapperboard, ChevronDown, ChevronRight, Compass, ExternalLink, MousePointer2, Gamepad2 } from 'lucide-react';
 import { targets, type Project, type StoryNode } from '../core/model';
 import { formatCondition, nodeNames, type Commit } from './editor';
 import { StoryPassageText } from './StoryPassageText';
@@ -31,8 +31,9 @@ export const StoryGraphNode = memo(function StoryGraphNode({ id, data, selected 
     if (previousPorts.current === portIds) return;
     previousPorts.current = portIds; updateNodeInternals(id);
   }, [id, portIds, updateNodeInternals]);
-  const detail =
-    isStandaloneNode(node) ? `独立演出 · ${standaloneChapter(node)?.title ?? node.name}` : node.kind === "passage"
+  const detail = node.kind === 'exploration'
+    ? (node.exits.length ? node.exits.length + ' 个探索出口' : '持续探索 · 可从暂停菜单退出')
+    : isStandaloneNode(node) ? `独立演出 · ${standaloneChapter(node)?.title ?? node.name}` : node.kind === "passage"
       ? (node.lines.find((l) => l.text)?.text ?? "空白段落")
       : node.kind === "condition"
         ? formatCondition(project, node.condition)
@@ -57,6 +58,8 @@ export const StoryGraphNode = memo(function StoryGraphNode({ id, data, selected 
           <MessageSquare size={15} />
         ) : node.kind === "interaction" ? (
           <MousePointer2 size={15} />
+        ) : node.kind === "exploration" ? (
+          <Compass size={15} />
         ) : node.kind === "minigame" ? (
           <Gamepad2 size={15} />
         ) : (

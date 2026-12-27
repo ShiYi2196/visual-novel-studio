@@ -1,9 +1,8 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { ChevronRight, Clapperboard, Film, Folder, FolderOpen, FolderPlus, Image, Layers, ListFilter, Plus, Search, SearchX, Shapes, Sparkles, Square, SquarePlus, Type, UserRound, Workflow, X } from 'lucide-react';
-import { blueprintCatalog } from '../core/blueprint';
 import { createContentFolder, moveContent } from '../core/content-browser';
 import { effectiveCharacter, type Project, type VisualObject } from '../core/model';
-import { timelineNodeTypes } from '../core/performance-timeline';
+import { timelineCommandName, timelineCommandTypes, type TimelineCommandType } from '../core/performance-timeline';
 import { isTimelineResource } from '../core/project-resources';
 import type { Commit } from './editor';
 import type { AssetUrl } from './StageEditor';
@@ -11,7 +10,7 @@ import { LibraryImage, TimelineLibraryMedia } from './TimelineLibraryMedia';
 import { libraryListing, type LibraryTab, type MediaFilter } from './performance-library-model';
 import './performance-library.css';
 
-type ActionType = (typeof timelineNodeTypes)[number] | 'image' | 'audio' | 'video';
+type ActionType = TimelineCommandType | 'image' | 'audio' | 'video';
 const tabs = [
   { id: 'media', label: '素材', icon: Clapperboard }, { id: 'characters', label: '角色', icon: UserRound },
   { id: 'actions', label: '添加', icon: SquarePlus }, { id: 'compositions', label: '组合', icon: Layers },
@@ -46,7 +45,7 @@ export const PerformanceLibrary = memo(function PerformanceLibrary({ project, as
   const search = query.trim().toLocaleLowerCase();
   const matches = (name: string) => name.toLocaleLowerCase().includes(search);
   const { trail, visibleFolders, assets, resources, characters } = useMemo(() => libraryListing(project, tab, folderId, search, activeFilter, insideComposition, currentGraphId), [project, tab, folderId, search, activeFilter, insideComposition, currentGraphId]);
-  const commands = tab === 'actions' && !insideComposition ? timelineNodeTypes.filter(type => matches(blueprintCatalog[type].name)) : [];
+  const commands = tab === 'actions' && !insideComposition ? timelineCommandTypes.filter(type => matches(timelineCommandName(type))) : [];
   const visualObjects = tab === 'actions' && compositionAdd ? objects.filter(object => matches(object.name)) : [];
   const assetCards = useMemo(() => assets.slice(0, mediaLimit).map(asset => ({ asset, src: assetUrl(asset.id) })), [assets, mediaLimit, assetUrl]);
   const characterCards = useMemo(() => characters.map(item => {
@@ -66,7 +65,7 @@ export const PerformanceLibrary = memo(function PerformanceLibrary({ project, as
     }
   };
   const rootName = '全部' + (tab === 'characters' ? '角色' : tab === 'compositions' ? '组合' : '素材');
-  const commandButtons = commands.map(type => <button type="button" key={type} className="performance-library-action library-command" draggable onDragStart={copy('application/vns-timeline-action', type)} onClick={() => add(type)}><Workflow size={14} aria-hidden="true" /><span>{blueprintCatalog[type].name}</span><Plus size={12} aria-hidden="true" /></button>);
+  const commandButtons = commands.map(type => <button type="button" key={type} className="performance-library-action library-command" draggable onDragStart={copy('application/vns-timeline-action', type)} onClick={() => add(type)}><Workflow size={14} aria-hidden="true" /><span>{timelineCommandName(type)}</span><Plus size={12} aria-hidden="true" /></button>);
   return <aside className="performance-library" aria-label="演出素材库">
     <div className="performance-library-tabs" role="tablist" aria-label="演出素材分类">{tabs.map(({ id, label, icon: Icon }, index) => <button type="button" key={id} role="tab" id={`${prefix}-${id}`} aria-controls={tab === id ? prefix + '-items' : undefined} tabIndex={tab === id ? 0 : -1} aria-selected={tab === id} onClick={() => changeTab(id)} onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;

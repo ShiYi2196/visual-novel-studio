@@ -1,16 +1,12 @@
-import { blueprintStateVariable } from './blueprint-state';
-import { gameDataEntry } from './game-data';
-import { isGlobalGameDataKey } from './game-data-keys';
-import { uiPage } from './ui-pages';
-import { blueprintGraphSchema, declaredUiComponents, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project } from './model';
-import { blueprintTypesCompatible, blueprintTypeNames, blueprintScreens, synchronizeBlueprintSignatures } from './blueprint';
+import { blueprintGraphSchema, type BlueprintGraph, type BlueprintPin, type Project } from './model';
+import { blueprintResolvedPinType, blueprintTypesCompatible, blueprintTypeNames, synchronizeBlueprintSignatures } from './blueprint';
+import { validBlueprintInput as valueValid } from './blueprint-input';
 import { cloneData, mutateProject, projectEditSnapshot } from './project-mutation';
 import { projectGraphs } from './project-resources';
 import { scopedReferenceUses } from './project-references';
 import { blueprintUsages, type BlueprintUsageLocation } from './blueprint-usages';
-import { isUiTransform } from './ui-transform-value';
-import { componentValueSchema } from './component-v2-schema';
-import { projectStageObjects } from './stage-object-projection';
+
+export { isReusableBlueprint as supportsBlueprintParameterPromotion } from './project-resources';
 
 export type BlueprintInterfaceChange =
   | { kind: 'update'; direction: BlueprintPin['direction']; pinId: string; patch: Partial<Pick<BlueprintPin, 'name' | 'description' | 'dataType' | 'required' | 'defaultValue'>> }
@@ -43,34 +39,10 @@ function changeInterface(graph: BlueprintGraph, change: BlueprintInterfaceChange
   const parsed = blueprintGraphSchema.safeParse(graph);
   if (!parsed.success) throw new Error('接口内容不合法或参数数量超过上限，未修改接口。');
 }
-function valueValid(project: Project, pin: BlueprintPin, value: unknown): boolean {
-  if (value === undefined) return !pin.required;
-  if (pin.dataType === 'any') return ['string', 'number', 'boolean'].includes(typeof value) && (typeof value !== 'number' || Number.isFinite(value)) || isUiTransform(value);
-  if (pin.dataType === 'uiTransform') return isUiTransform(value);
-  if (pin.dataType === 'list') return Array.isArray(value) && componentValueSchema.safeParse(value).success;
-  if (pin.dataType === 'number') return typeof value === 'number' && Number.isFinite(value);
-  if (pin.dataType === 'string' || pin.dataType === 'boolean') return typeof value === pin.dataType;
-  if (value === '') return !pin.required;
-  if (pin.dataType === 'asset') return project.assets.some(item => item.id === value);
-  if (pin.dataType === 'scene') return project.scenes.some(item => item.id === value);
-  if (pin.dataType === 'character') return project.characters.some(item => item.id === value);
-  if (pin.dataType === 'ui') return typeof value === 'string' && (Object.hasOwn(blueprintScreens, value) || !!uiPage(project, value));
-  if (pin.dataType === 'component') return declaredUiComponents(project).some(item => item.id === value);
-  if (pin.dataType === 'stageObject') return projectStageObjects(project).some(item => item.id === value);
-  return false;
-}
-function actualType(project: Project, graph: BlueprintGraph, node: BlueprintNode, pin: BlueprintPin) {
-  if (pin.dataType === 'exec') return pin.dataType;
-  if (node.type === 'literal' && pin.dataType === 'any' && node.properties.value !== undefined) return isUiTransform(node.properties.value) ? 'uiTransform' : typeof node.properties.value as 'string' | 'number' | 'boolean';
-  if (node.type === 'getVariable') return blueprintStateVariable(project, graph, node)?.type ?? pin.dataType;
-  if (node.type === 'getGameData' && isGlobalGameDataKey(node.properties.field)) return gameDataEntry(node.properties.field).type;
-  if (node.type === 'getInput') return graph.exposedInputs.find(item => item.id === node.properties.inputId)?.dataType ?? pin.dataType;
-  return pin.dataType;
-}
 function invalidLink(project: Project, graph: BlueprintGraph, fromId: string, fromPin: string, toId: string, toPin: string) {
   const from = graph.nodes.find(node => node.id === fromId), to = graph.nodes.find(node => node.id === toId);
   const a = from?.pins.find(pin => pin.id === fromPin), b = to?.pins.find(pin => pin.id === toPin);
-  return !!(from && to && a && b && !blueprintTypesCompatible(actualType(project, graph, from, a), actualType(project, graph, to, b)));
+  return !!(from && to && a && b && !blueprintTypesCompatible(blueprintResolvedPinType(graph, from, a, project), blueprintResolvedPinType(graph, to, b, project)));
 }
 
 /** Build an exact read-only impact preview using the same synchronizer as the edit. */
@@ -78,12 +50,28 @@ export function inspectBlueprintInterfaceChange(project: Project, graphId: strin
   const original = projectGraphs(project).find(graph => graph.id === graphId);
   if (!original) throw new Error('蓝图已不存在，未修改接口。');
   const changed = cloneData(original); changeInterface(changed, change);
-  if (project.ui.clickPlans?.length && change.kind !== 'add' && change.direction === 'output') {
-    const originalPin = original.exposedOutputs.find(pin => pin.id === change.pinId);
+  if (change.kind !== 'add') {
+    const input = change.direction === 'input';
+    const originalPin = (input ? original.exposedInputs : original.exposedOutputs).find(pin => pin.id === change.pinId);
     if (change.kind === 'remove' || change.patch.dataType !== undefined && change.patch.dataType !== originalPin?.dataType) {
-      const consumer = scopedReferenceUses(project, { kind: 'graphOutput', id: change.pinId, owner: { kind: 'graph', id: graphId } })
-        .find(reference => reference.path[0] === 'ui' && reference.path[1] === 'clickPlans' && typeof reference.path[2] === 'number');
-      const plan = consumer && project.ui.clickPlans[Number(consumer.path[2])];
+      const references = scopedReferenceUses(project, { kind: input ? 'graphInput' : 'graphOutput', id: change.pinId, owner: { kind: 'graph', id: graphId } });
+      const field = input ? 'inputBindings' : 'outputs';
+      const pinName = originalPin?.name ?? change.pinId;
+      const blocker = input ? '仍在为输入「' + pinName + '」传入故事参数。请先解除输入绑定，再删除输入或修改类型。'
+        : '仍在接收输出「' + pinName + '」。请先解除接收，再删除输出或修改类型。';
+      const story = references.find(reference => reference.path[0] === 'nodes' && reference.path[2] === 'lines' && reference.path[4] === 'actions' && reference.path[6] === field);
+      if (story) {
+        const owner = project.nodes[Number(story.path[1])];
+        throw new Error('剧情「' + owner.name + '」第 ' + (Number(story.path[3]) + 1) + ' 行' + blocker);
+      }
+      const startup = references.find(reference => reference.path[0] === 'gameFlow' && reference.path.at(-2) === field);
+      if (startup) {
+        const beforeTitle = startup.path[1] === 'beforeTitle';
+        const step = beforeTitle ? project.gameFlow?.beforeTitle.steps[Number(startup.path[3])] : project.gameFlow?.beforeNewGame[Number(startup.path[2])];
+        throw new Error((beforeTitle ? '标题前' : '新游戏前') + '的「' + (step?.name || original.name) + '」' + blocker);
+      }
+      const consumer = input ? undefined : references.find(reference => reference.path[0] === 'ui' && reference.path[1] === 'clickPlans' && typeof reference.path[2] === 'number');
+      const plan = consumer && project.ui.clickPlans?.[Number(consumer.path[2])];
       if (plan) throw new Error(`点击步骤「${plan.name}」仍在读取输出「${originalPin?.name ?? change.pinId}」。请先更改该处来源，再删除输出或修改类型。`);
     }
   }

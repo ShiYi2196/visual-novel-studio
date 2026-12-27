@@ -1,4 +1,6 @@
 import { commandSignature } from './command-parameters';
+import { resolveBlueprintCall } from './blueprint-names';
+import { availablePerformanceBlueprints } from './builtin-performances';
 import { scanTextComments } from './text-comments';
 import { argumentTokens, bindArguments } from './text-arguments';
 import { textHeading, type TextHeadingKind } from './text-headings';
@@ -18,6 +20,8 @@ export interface TextReferenceSpan {
   heading?: TextHeadingKind;
   preset?: true;
   storyTarget?: true;
+  explorationTrigger?: true;
+  transitionOwner?: string;
   actorResource?: { kind: 'preset' | 'framing' | 'motion'; character: string };
 }
 
@@ -53,12 +57,13 @@ export function textReferenceSpans(line: string, choiceHints?: ChoiceHints, proj
     if (heading.nameFrom !== undefined) field(heading.nameFrom, line.length, true, heading.kind);
     return spans;
   }
-  const direct = line.match(/^(\s*[@／/]\s*)([^:：]*【[a-z][a-z0-9_]{0,63}】)\s*(?:[:：]|$)/);
+  const spacedExit = line.match(/^(\s*[@／/]\s*(探索出口)\s+)([^\s:：].*)$/);
+  const direct = spacedExit ? null : line.match(/^(\s*[@／/]\s*)([^:：]*【[a-z][a-z0-9_]{0,63}】)\s*(?:[:：]|$)/);
   if (direct) field(direct[1].length, direct[1].length + direct[2].length);
   // Like commandParts, a bare stable reference includes the full graph name.
   // Splitting it again at a space would record the same ID twice and replace
   // only the name's suffix when refreshing references after a visible edit.
-  const command = line.match(/^(\s*[@／/]\s*([^:：]+?)\s*[:：]\s*)(.*)$/) ?? (direct ? null : line.match(/^(\s*[@／/]\s*([^\s:：]+)\s+)(.*)$/));
+  const command = spacedExit ?? line.match(/^(\s*[@／/]\s*([^:：]+?)\s*[:：]\s*)(.*)$/) ?? (direct ? null : line.match(/^(\s*[@／/]\s*([^\s:：]+)\s+)(.*)$/));
   if (!command) return spans;
   const name = ({ 剧本跳转: '跳转', 剧本调用: '调用', 剧本调用返回: '返回' } as Record<string, string>)[command[2]] ?? command[2].toLowerCase(), start = command[1].length, value = command[3];
   if (name === '动作') {
@@ -86,10 +91,20 @@ export function textReferenceSpans(line: string, choiceHints?: ChoiceHints, proj
         if (index === 0 && spans.length > count) spans.at(-1)!.preset = true;
       }
     }
-  } else if (name === '蓝图' || name === '通用蓝图' || name === '玩法结果' || direct) {
+  } else if (direct || name === '蓝图' || name === '通用蓝图' || name === 'blueprint' || name === '玩法结果' || name === '传入参数' || name === '接收结果'
+    || project && value.includes('【') && !commandSignature(name) && resolveBlueprintCall(availablePerformanceBlueprints(project), name)) {
     for (const token of argumentTokens(value, true)) {
       if (token.name !== undefined) field(start + token.start, start + token.start + token.name.length);
       field(start + token.valueStart, start + token.end);
+    }
+    if (name === '传入参数' || name === '接收结果') {
+      for (const span of spans) {
+        const quote = line[span.nameFrom];
+        if ((quote === '"' || quote === "'") && line[span.nameTo - 1] === quote) {
+          span.nameFrom++;
+          span.nameTo--;
+        }
+      }
     }
   } else if (name === '选项') {
     const { targetStart } = choiceFields(value, choiceHints);
@@ -107,10 +122,15 @@ export function textReferenceSpans(line: string, choiceHints?: ChoiceHints, proj
         const parameter = signature.parameters[index];
         const actorResource = parameter?.kind === 'preset' ? 'preset' : signature.name === '显示角色' && parameter?.name === '立绘构图' ? 'framing'
           : ['显示角色', '隐藏角色', '播放角色动画'].includes(signature.name) && ['动画', '入场动画', '离场动画'].includes(parameter?.name) ? 'motion' : undefined;
-        if (!actorResource && !referenceKinds.has(parameter?.kind) && !(signature.name === '连线过渡' && parameter?.name === '出口')) continue;
+        const transitionPort = signature.name === '连线过渡' && parameter?.name === '出口';
+        const exitName = signature.name === '探索出口' && parameter?.name === '名称';
+        const trigger = signature.name === '探索出口' && parameter?.name === '触发区';
+        if (!actorResource && !referenceKinds.has(parameter?.kind) && !transitionPort && !exitName && !trigger) continue;
         const loop = signature.name === '背景音乐' && index === 0 ? token.raw.match(/\s+(?:循环|不循环)\s*$/) : undefined;
         const count = spans.length;
-        field(start + token.valueStart, loop?.index === undefined ? start + token.end : start + token.valueStart + loop.index);
+        field(start + token.valueStart, loop?.index === undefined ? start + token.end : start + token.valueStart + loop.index, exitName);
+        if (transitionPort && spans.length > count) spans.at(-1)!.transitionOwner = binding.values[0] ?? '';
+        if (trigger && spans.length > count) spans.at(-1)!.explorationTrigger = true;
         if (actorResource && spans.length > count) spans.at(-1)!.actorResource = { kind: actorResource, character };
         if (parameter?.kind === 'target' && spans.length > count) spans.at(-1)!.storyTarget = true;
       }

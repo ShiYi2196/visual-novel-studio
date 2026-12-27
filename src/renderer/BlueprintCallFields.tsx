@@ -1,4 +1,5 @@
 import { BlueprintValueInput } from './BlueprintValueInput';
+import { useBlueprintInputSources, type StoryInputTarget } from './BlueprintInputSources';
 import { SharedColorInput } from './SharedColorPicker';
 import { behaviorScriptTextWriteInputs } from '../core/behavior-script-authoring';
 import { ActorInstanceField, ActorLifetimeSelect } from './ActorInstanceFields';
@@ -13,6 +14,7 @@ import { browserBridge } from './browserBridge';
 import { CharacterPresetSelect, CharacterFramingSelect } from './CharacterPresets';
 import { blueprintAssetFilter } from '../core/blueprint-assets';
 import { audioBusNames } from '../core/audio-clip';
+import { projectStageObjects } from '../core/stage-object-projection';
 import { VisualVariableNumberInput, visualVariableChoices, visualVariableNumberSettings } from './VisualVariableNumberInput';
 
 export function BlueprintParameterValue({ project, graph, pin, value, onChange, assetUrl, speakerId, label = pin.name, compact = false, componentIds }: {
@@ -27,6 +29,14 @@ export function BlueprintParameterValue({ project, graph, pin, value, onChange, 
     if (next === undefined) { if (pin.dataType === 'uiTransform') onChange({}); else if (['character', 'scene', 'ui', 'component', 'string'].includes(pin.dataType)) onChange(''); }
     else onChange(next);
   }} />;
+  if (pin.dataType === 'stageObject') {
+    const objects = projectStageObjects(project);
+    return <select aria-label={label} value={String(value)} onChange={event => onChange(event.target.value)}>
+      <option value="">选择舞台对象</option>
+      {value && !objects.some(object => object.id === value) ? <option value={String(value)}>原对象已不存在</option> : null}
+      {objects.map(object => <option key={object.id} value={object.id}>{object.label} · {object.subtitle}</option>)}
+    </select>;
+  }
   if (actorTargets.length && typeof value === 'string') {
     const actor = actorTargets.length === 1 ? actorTargets[0] : undefined;
     const characterId = actor?.type === 'showCharacter' && !actor.properties.characterId ? speakerId : typeof actor?.properties.characterId === 'string' ? actor.properties.characterId : undefined;
@@ -74,14 +84,41 @@ export function BlueprintParameterValue({ project, graph, pin, value, onChange, 
   return common();
 }
 
-export function BlueprintCallFields({ project, graph, inputs = {}, onChange, assetUrl, speakerId }: {
-  project: Project; graph?: BlueprintGraph; inputs?: Record<string, BlueprintValue>; onChange: (inputs: Record<string, BlueprintValue> | undefined) => void; assetUrl?: AssetUrl; speakerId?: string;
-}) {
-  if (!graph || !graph.exposedInputs.length && !graph.native) return null;
+interface BlueprintCallProps {
+  project: Project; graph?: BlueprintGraph; inputs?: Record<string, BlueprintValue>; onChange: (inputs: Record<string, BlueprintValue> | undefined) => void; assetUrl?: AssetUrl; speakerId?: string; compact?: boolean;
+  storyTarget?: StoryInputTarget;
+}
+
+export function BlueprintCallFields(props: BlueprintCallProps) {
+  return props.storyTarget ? <StoryBlueprintCallFields {...props} /> : renderCallFields(props);
+}
+
+function StoryBlueprintCallFields(props: BlueprintCallProps) {
+  const sources = useBlueprintInputSources(props.project, props.graph, props.storyTarget);
+  return renderCallFields(props, sources);
+}
+
+function renderCallFields({ project, graph, inputs = {}, onChange, assetUrl, speakerId, compact = false }: BlueprintCallProps, sources?: ReturnType<typeof useBlueprintInputSources>) {
+  if (graph?.native) return <><p className="blueprint-note" role="alert">「{graph.name}」来自已停用的 Ren’Py 扩展，请改用普通蓝图。原调用参数已保留。</p>{sources?.notices}</>;
+  if (!graph?.exposedInputs.length) return sources?.notices ?? null;
   const change = (id: string, value?: BlueprintValue) => { const next = { ...inputs }; if (value === undefined) delete next[id]; else next[id] = value; onChange(Object.keys(next).length ? next : undefined); };
-  return <div className="blueprint-call-inputs">{graph.native && <p className="blueprint-note">Windows 高级代码入口，需要在“扩展 → 高级代码”确认信任并通过真实试玩验证。</p>}{graph.chapterVariant && <p className="chapter-variant-note">{graph.chapterVariant === 'image' ? '图片版 · 文字标题可选用“章节进入演出文字版”' : '文字版 · 两行小字、标题与右侧字可分别编辑'}</p>}{graph.exposedInputs.map(pin => {
+  return <div className="blueprint-call-inputs">{graph.chapterVariant && <p className="chapter-variant-note">{graph.chapterVariant === 'image' ? '图片版 · 文字标题可选用“章节进入演出文字版”' : '文字版 · 两行小字、标题与右侧字可分别编辑'}</p>}{graph.exposedInputs.map(pin => {
     const fallback = pin.defaultValue ?? defaultBlueprintValue(pin.dataType);
     const override = Object.hasOwn(inputs, pin.id);
-    return <div key={pin.id} className="blueprint-call-parameter"><label className="blueprint-parameter-label"><input type="checkbox" aria-label={`单独设置${pin.name}`} checked={override} onChange={event => change(pin.id, event.target.checked ? fallback : undefined)} /><span>{pin.name}</span></label><fieldset disabled={!override}><BlueprintParameterValue project={project} graph={graph} pin={pin} value={inputs[pin.id] ?? fallback} onChange={value => change(pin.id, value)} assetUrl={assetUrl} speakerId={speakerId} /></fieldset></div>;
-  })}</div>;
+    const source = sources?.forPin(pin);
+    const editor = <fieldset disabled={!override}>
+      <BlueprintParameterValue project={project} graph={graph} pin={pin} value={override ? inputs[pin.id] : fallback}
+        onChange={value => change(pin.id, value)} assetUrl={assetUrl} speakerId={speakerId} compact={compact} />
+    </fieldset>;
+    return <div key={pin.id} className="blueprint-call-parameter">
+      <label className="blueprint-parameter-label">
+        <input type="checkbox" aria-label={'单独设置' + pin.name} checked={override || !!source?.bound} onChange={event => {
+          if (source) source.setFixed(event.target.checked);
+          else change(pin.id, event.target.checked ? fallback : undefined);
+        }} />
+        <span title={pin.description}>{pin.name}{compact && pin.required && '（必填）'}</span>
+      </label>
+      {source ? <div className="blueprint-input-controls">{source.select}{!source.bound && editor}</div> : editor}
+    </div>;
+  })}{sources?.notices}</div>;
 }

@@ -7,30 +7,15 @@ import type { UiComponent } from './model';
 export const uiCanvasDragThreshold = 4;
 interface Viewport { width: number; height: number }
 
-/** Only installed parts move with their host. Ordinary children remain independently selectable. */
 export function uiCanvasPartScope(components: readonly UiComponent[], selectedId?: string) {
-  const ids = new Set(components.map(component => component.id));
-  const parents = new Map(components.flatMap(c => c.templatePart && c.parentId && ids.has(c.parentId) ? [[c.id, c.parentId] as const] : []));
-  const parentId = selectedId && (components.find(component => component.id === selectedId)?.objectId ?? parents.get(selectedId));
-  const opened = new Set<string>();
-  for (let id = parentId; id && !opened.has(id); id = parents.get(id)) opened.add(id);
+  const roots = new Map(components.filter(component => component.objectRoot).map(component => [component.id, component.page]));
   const owners = new Map<string, string>();
-  for (const part of parents.keys()) {
-    const seen = new Set([part]);
-    let host = part;
-    for (let next = parents.get(host); next && !seen.has(next) && !opened.has(next); next = parents.get(host)) {
-      seen.add(next); host = next;
-    }
-    if (host !== part) owners.set(part, host);
-  }
+  for (const component of components) if (component.objectId && roots.get(component.objectId) === component.page) owners.set(component.id, component.objectId);
+  const parentId = selectedId && owners.get(selectedId);
   const enter = (hits: readonly string[]) => {
     const host = owners.get(hits[0]) ?? hits[0];
-    let part = hits.find(id => owners.get(id) === host);
-    if (!part) return;
-    for (let owner = parents.get(part); owner && owner !== host; owner = parents.get(part)) part = owner;
-    return part;
+    return hits.find(id => owners.get(id) === host);
   };
-  for (const component of components) if (component.objectId && ids.has(component.objectId)) owners.set(component.id, component.objectId);
   return { parentId, owners, enter };
 }
 

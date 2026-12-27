@@ -51,8 +51,6 @@ export function transitionBlueprintThrottle(entry: string, until: number | undef
   return { until: now + seconds, output: 'exec_out' };
 }
 
-// These operations never enter a nested Ren'Py interaction. Cooperative waits,
-// animations and module calls are serialized continuations, not Python threads.
 const taskActions = new Set<BlueprintNode['type']>(['event', 'return', 'sequence', 'branch', 'switchValue', 'doOnce', 'gate', 'throttle', 'delay', 'forLoop', 'callFunction', 'callMacro', 'setVariable', 'setComponentState', 'setComponentVariable', 'sendComponentMessage', 'setOutput', 'setPageOutput', 'editUiControlOptions', 'focusUiComponent', 'setUiControlRange', 'resetUiControlRange', 'setUiProperty', 'resetUiProperty', 'resetUiComponent', 'animateUiProperty', 'playUiAnimation', 'playUiAnimationPreset', 'stopUiAnimation', 'stopUiAnimationPlayback', 'setPlayerPreference', 'playSound', 'playMusic', 'stopMusic', 'setMusicVolume', 'playUiVideo', 'pauseUiVideo', 'stopUiVideo', 'playSpine', 'pauseSpine', 'setSpineSpeed', 'startTask', 'debounce', 'cancelTask', 'waitTask']);
 export function blueprintTaskOperationSupported(node: BlueprintNode): boolean { return ['playAudio', 'pauseAudio', 'stopAudio', 'startGame', 'playStory', 'confirmMessage', 'openDataDialog', 'runClickPlan', 'finishDataDialog', 'setStageObjectProperty', 'animateStageObject', 'hideStageObject'].includes(node.type) || node.pins.every(pin => pin.dataType !== 'exec') || taskActions.has(node.type); }
 export interface BlueprintTaskProblem { graphId: string; nodeId?: string; message: string }

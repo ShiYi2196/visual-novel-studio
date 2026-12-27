@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectSchema, type Project } from '../src/core/model';
 import type { StudioBridge } from '../src/core/bridge';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 declare global { interface Window { __workbench: { snapshot?: () => { project: Project; dirty: boolean }; saved?: Project } } }
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,7 +32,7 @@ await page.addInitScript((initial: Project) => {
     autosave: async () => ({ savedAt: Date.now() }), importAssets: async () => null, importText: async () => null,
     preview: async () => ({ ok: true, diagnostics: [], log: '' }), exportGame: async () => null,
     checkExport: async project => ({ platform: project.exportSettings?.platform ?? 'windows', ready: true, checks: [], diagnostics: [] }),
-    assetUrl: relative => `/resources/templates/aihong/${relative}`, environment: async () => ({ sdkPath: null, appVersion: 'workbench-test' }),
+    assetUrl: relative => `/resources/templates/aihong/${relative}`, environment: async () => ({ appVersion: 'workbench-test' }),
     onRuntimeEvent: () => () => undefined, onCloseRequested: snapshot => { harness.snapshot = snapshot; return () => undefined; },
   }; window.studio = bridge;
 }, initial);
@@ -188,13 +188,13 @@ try {
 
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   const saved = await snapshot(); projectSchema.parse(saved);
-  expect(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   await page.reload(); await expect(page.locator('.project-title strong')).toHaveText(initial.name);
   const reopened = await snapshot(); expect(reopened.contentBrowser).toEqual(saved.contentBrowser);
   expect(reopened.assets.find(asset => asset.id === 'ai_story_home')?.name).toBe('方院 · 雨天（归档）');
   await openGraph('ai_bp_banquet'); await expect(page.locator('.blueprint-palette')).not.toBeVisible();
   await page.keyboard.press('Control+Space'); await expect(page.getByRole('region', { name: '资源管理器' })).toBeVisible();
-  checks.push('保存重开保留资源文件夹、收藏、重命名和节点库折叠偏好；工程仍可编译。');
+  checks.push('保存重开保留资源文件夹、收藏、重命名和节点库折叠偏好；工程校验通过。');
 
   for (const viewport of [{ width: 1024, height: 768 }, { width: 1280, height: 800 }, { width: 1600, height: 1000 }]) {
     await page.setViewportSize(viewport); await page.getByRole('button', { name: '框选全部节点', exact: true }).click();

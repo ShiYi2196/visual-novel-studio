@@ -5,7 +5,7 @@ import { uiInspectorPageId } from '../core/ui-inspector-interaction';
 import { uiInspectorSoundSearchLabels } from '../core/ui-inspector-search';
 import { uiPageComponents } from '../core/ui-logic';
 import { uiComponentTheme } from '../core/ui-page-settings';
-import { uiPropertyControlFor } from '../core/ui-property-control';
+import { uiPropertyControlFor, uiPropertyControlSourceName } from '../core/ui-property-control';
 import { uiShortcutKey, uiShortcutKeys } from '../core/ui-shortcuts';
 import { immutableAuthoringIndex } from './authoring-index';
 import { componentName } from './UiNames';
@@ -26,19 +26,19 @@ const soundTriggers = [
   { field: 'hoverSoundId', property: 'hoverSound', label: '鼠标移入时', short: '移入' },
 ] as const;
 
-export function UiInteractionSoundGroup({ project, component, edit, assetUrl }: Props & { assetUrl: AssetUrl }) {
+export function UiInteractionSoundGroup({ project, component, edit, assetUrl, inline }: Props & { assetUrl: AssetUrl; inline?: boolean }) {
   const searching = !!useUiInspectorContext()?.query.trim();
   const button = component.kind === 'button', enabled = !button || uiButtonBehaviorInstalled(component, 'sound');
   const theme = uiComponentTheme(project, component), assets = immutableAuthoringIndex.assets(project);
   const summary = enabled && soundTriggers.flatMap(({ field, property, short }) => {
     const binding = component.propertyControls?.[property];
-    if (binding) return [`${short}：${project.variables.find(item => item.id === binding.parameterId)?.name ?? '参数已删除'}`];
+    if (binding) return [short + '：' + uiPropertyControlSourceName(project, binding)];
     const id = component[field] === undefined ? theme[field] : component[field];
     if (!id) return [];
     const asset = assets.byId.get(id);
     return [`${short}：${asset?.kind === 'audio' ? asset.name : '音频不可用'}`];
   }).join(' · ');
-  return <UiPropertyGroup id="interaction-sounds" title={button ? '按钮音效' : '声音反馈'} summary={enabled ? summary || '不播放' : '已关闭'} searchKeywords={searching ? uiInspectorSoundSearchLabels(project, component) : []}>
+  return <UiPropertyGroup id="interaction-sounds" title={button ? '按钮音效' : '声音反馈'} summary={enabled ? summary || '不播放' : '已关闭'} inline={inline} searchKeywords={searching ? uiInspectorSoundSearchLabels(project, component) : []}>
     {button && <Field label="启用按钮音效"><input type="checkbox" aria-label="启用按钮音效" checked={enabled} onChange={event => {
       const next = event.target.checked;
       edit((target, draft) => setUiButtonBehavior(draft, target, 'sound', next), { separate: true });

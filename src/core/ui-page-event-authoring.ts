@@ -1,5 +1,6 @@
 import { blueprintCatalog, blueprintNodeDefaults, blueprintPinsCompatible, callablePins, connectBlueprintPins, synchronizeBlueprintNodeValuePins, type BlueprintNodeType } from './blueprint';
 import { blueprintCapabilityCheck } from './blueprint-capabilities';
+import { initializeUiPlaybackNode } from './blueprint-ui-playback';
 import { cloneData } from './clone-data';
 import { makeId, type BlueprintGraph, type BlueprintNode, type Project } from './model';
 import { uiPageInterface } from './ui-page-interface';
@@ -106,6 +107,7 @@ export function appendUiPageEventOperation(project: Project, pageId: string, pha
   editGraph(working, location, graph => {
     const lists = (list: ReturnType<typeof uiPageEventList>): UiEventPort[] => [...(list.tail ? [list.tail] : []), ...list.rows.flatMap(row => row.branches.flatMap(branch => lists(branch.list)))];
     if (!lists(uiPageEventList(graph, location.entryId)).some(port => port.nodeId === location.port.nodeId && port.pinId === location.port.pinId)) throw new Error('此路线已有后续操作，请在列表末尾添加。');
+    initializeUiPlaybackNode(working, graph, source);
     synchronizeBlueprintNodeValuePins(working, graph, source);
     const problem = blueprintCapabilityCheck(working, source, working.minigames.some(game => game.uiPageId === pageId) ? 'minigame' : 'ui', graph).problem;
     if (problem) throw new Error(problem);

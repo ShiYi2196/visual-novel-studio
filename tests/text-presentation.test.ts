@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, effectiveCharacter, projectSchema, type Project, type StoryLine } from '../src/core/model';
-import { builtinTextPresets, effectiveTextStyle, mergeTextStyles, resolveTextStyle, speakerTextStyle, textCharacterFrame, textRevealPlan, textRuntimeLook, visibleCharacterCount } from '../src/core/text-presentation';
+import { builtinTextPresets, effectiveTextStyle, mergeTextStyles, resolveTextStyle, speakerTextStyle, textCharacterFrame, textRevealPlan, visibleCharacterCount } from '../src/core/text-presentation';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { patchStageSource } from '../src/core/stage-edit';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
 function project(lines: Partial<StoryLine>[]): Project {
   const p = createProject();
@@ -49,7 +49,12 @@ test('character presets resolve per inheritance layer, matching the character pa
   assert.deepEqual(speakerTextStyle(p, 'twin'), expected);
   assert.deepEqual(effectiveTextStyle(p, passageLines(p)[0]), expected);
   assert.deepEqual(speakerTextStyle(p, 'twin'), mergeTextStyles(speakerTextStyle(p, 'hero'), resolveTextStyle(p, p.characters[1].textPresentation)));
-  assert.equal(textRuntimeLook(p, speakerTextStyle(p, 'twin'), '派生台词')!.color, '#00ff66');
+  const { book, diagnostics } = compileGodotStory(p, {}, 'text-inheritance');
+  assert.deepEqual(diagnostics, []);
+  const passage = p.nodes.find(node => node.kind === 'passage')!;
+  const dialogue = book.nodes[passage.id]!.lines![0];
+  assert.equal(dialogue.textColor, '#00ff66');
+  assert.equal(dialogue.italic, true);
   // Changing the child preset must not erase still-inherited fields, and a
   // grandchild override must not flatten away the child's preset either.
   p.characters.push({ id: 'third', name: '再派生', color: '#ffffff', expressions: [], baseCharacterId: 'twin', textPresentation: { bold: true } });
@@ -88,7 +93,6 @@ test('preview frames follow the entrance curve of each character', () => {
   const style = { speed: 'cps', cps: 10, entrance: 'zoom', entranceTime: .2 } as const;
   const plan = textRevealPlan(style, '一二三', 35);
   assert.equal(textCharacterFrame(style, plan, 1, .05, 1).opacity, 0);
-  // As in Ren'Py, each character waits one character's time before it starts.
   const half = textCharacterFrame(style, plan, 1, .3, 1);
   assert.ok(Math.abs(half.opacity - .5) < 1e-9 && /^scale\(0\.(5|49999)/.test(half.transform!), JSON.stringify(half));
   assert.deepEqual(textCharacterFrame(style, plan, 1, .4, 1), { opacity: 1 });
@@ -98,29 +102,31 @@ test('preview frames follow the entrance curve of each character', () => {
   assert.equal(textCharacterFrame({}, typed, 2, .31, 1).opacity, 1);
 });
 
-test('compiled lines carry their look; plain lines and the say screen stay unchanged', () => {
-  const p = project([{ textPresentation: { speed: 'duration', duration: 2, entrance: 'slam', entranceTime: .2, loop: 'wave', color: '#ff0000', placement: 'screen', y: .3 } }, {}]);
-  p.assets.push({ id: 'font_a', name: '标题字体', kind: 'font', path: 'assets/fonts/title.ttf' });
-  passageLines(p)[1].textPresentation = { fontAssetId: 'font_a', sizeScale: 1.5 };
-  const built = compileProject(p);
-  assert.deepEqual(built.diagnostics.filter(d => d.severity === 'error'), []);
-  const story = built.files['game/story.rpy'];
-  const look = textRuntimeLook(p, effectiveTextStyle(p, passageLines(p)[0]), '你好，世界。')!;
-  assert.ok(Math.abs(Number(look.cps) - 6 / 1.8) < 1e-12);
-  assert.deepEqual(look.place, { x: .5, y: .3, width: .8 });
-  assert.equal(look.align, .5);
-  assert.ok(story.includes('"presentation": {'));
-  assert.ok(story.includes('"anim": "0,0,2.5,2.5,0,0,0.2,0,0"'));
-  assert.ok(story.includes('"font": "assets/fonts/title.ttf", "scale": 1.5'));
-  assert.equal(story.match(/"presentation"/g)?.length, 2);
-  const screens = built.files['game/screens.rpy'];
-  assert.ok(screens.includes('vn_dialogue_text what id "what" vn_line_style True'));
-  assert.ok(screens.includes('vn_dialogue_text what id "what" color "#00000000" size 1 vn_line_style "timing"'));
-  assert.match(story, /\$ vn_showing_retained = False\n    \$ renpy\.checkpoint\(hard=False\)\n    "你好，世界。" id vn_say_/);
-  assert.ok(screens.includes('$ _vn_text_place = vn_line_text_place(what)'));
-  const runtime = Object.values(built.files).join('\n');
-  assert.ok(runtime.includes('vn_text_register_anim("vn_anim_out", True)') && runtime.includes('"vn_pulse"'));
-  assert.ok(!compileProject(project([{}])).files['game/story.rpy'].includes('"presentation"'));
+test('Godot 保留字幕位置、字形和动画，普通对白不继承前一句的样式', () => {
+  const sample = project([
+    { textPresentation: { speed: 'duration', duration: 2, entrance: 'slam', entranceTime: .2, loop: 'wave', color: '#ff0000', placement: 'screen', y: .3 } },
+    { textPresentation: { fontAssetId: 'font_a', sizeScale: 1.5 } },
+    {},
+  ]);
+  sample.assets.push({ id: 'font_a', name: '标题字体', kind: 'font', path: 'assets/fonts/title.ttf' });
+  const { book, media, diagnostics } = compileGodotStory(sample, {}, 'text-presentation');
+  assert.deepEqual(diagnostics, []);
+  const passage = sample.nodes.find(node => node.kind === 'passage')!;
+  const [subtitle, styled, plain] = book.nodes[passage.id]!.lines!;
+  assert.equal(subtitle.duration, 2);
+  assert.deepEqual(subtitle.revealTimes, [.3, .6, .9, 1.2, 1.5, 1.8]);
+  assert.deepEqual(subtitle.place, { x: .5, y: .3, width: .8 });
+  assert.equal(subtitle.align, 'center');
+  assert.equal(subtitle.textColor, '#ff0000');
+  const motion = subtitle.textMotion!.runs[0];
+  assert.deepEqual([motion.start, motion.end, motion.seconds, motion.entrance?.scale, motion.loop?.kind], [0, 6, .2, 2.5, 'wave']);
+  assert.equal(styled.fontAssetId, 'font_a');
+  assert.equal(styled.fontSize, Math.round(book.ui.fontSize * 1.5));
+  assert.equal(media.get('font_a')?.asset.path, 'assets/fonts/title.ttf');
+  assert.equal(plain.fontAssetId, undefined);
+  assert.equal(plain.fontSize, book.ui.fontSize);
+  assert.equal(plain.place, undefined);
+  assert.equal(plain.textMotion, undefined);
 });
 
 test('text mode writes and reads @文字演出 without losing any field', () => {
@@ -166,7 +172,7 @@ test('stage edits rewrite only the changed @文字演出 row', () => {
   assert.deepEqual(passageLines(again.project).map(line => line.textPresentation), passageLines(after).map(line => line.textPresentation));
 });
 
-test('missing presets and fonts warn without blocking export; the schema rejects bad values', () => {
+test('编辑器对缺失的预设和字体给出警告，工程格式拒绝无效值', () => {
   const p = project([{ textPresentation: { presetId: 'gone', fontAssetId: 'nofont' } }]);
   const warnings = validateProject(p).filter(d => d.lineId === 'line_0');
   assert.equal(warnings.length, 2);

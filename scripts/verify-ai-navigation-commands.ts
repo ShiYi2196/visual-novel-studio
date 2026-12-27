@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { observeEditorPreview } from './lib/module-dialogue-workflow';
 import path from 'node:path';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -18,7 +19,7 @@ const mock=createServer(async(req,res)=>{let raw='';for await(const chunk of req
 mock.listen(0,'127.0.0.1');await once(mock,'listening');
 await fs.writeFile(path.join(profile,'ai-settings.json'),JSON.stringify({version:1,config:{...defaultAiConfig,baseUrl:'http://127.0.0.1:'+(mock.address() as {port:number}).port+'/v1',model:'local-mock',rememberKey:false}}));
 const server=await createViteServer({root,server:{host:'127.0.0.1',port:0,watch:{ignored:['**/artifacts/**','**/resources/**','**/release/**']}}});await server.listen();
-const app=await launchDesktopFixture({root,profile,projectFile,sdkRoot:path.resolve(root,'..'),devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
+const app=await launchDesktopFixture({root,profile,projectFile,devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
 try {
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});const before=await fs.readFile(projectFile,'utf8');
  const opened=app.waitForEvent('window');await page.getByRole('button',{name:'AI 助手',exact:true}).click();assistant=await opened;
@@ -40,8 +41,11 @@ try {
  await expect(assistant.locator('.ai-editor-commands')).not.toContainText('导入素材 · 已完成');
  await app.evaluate(()=>(globalThis as any).__finishAiChoice());
  await expect(assistant.locator('.ai-editor-commands')).toContainText('导入素材 · 已取消');
- await assistant.getByRole('button',{name:'启动试玩',exact:true}).click();await expect(page.locator('.play-workspace')).toHaveAttribute('data-preview-state','running',{timeout:60000});
- await assistant.getByRole('button',{name:'停止试玩',exact:true}).click();await expect(page.locator('.play-workspace')).toHaveCount(0,{timeout:20000});
+ const preview = await observeEditorPreview(page);
+ const run = await preview.start(() => assistant!.getByRole('button', { name: '启动试玩', exact: true }).click());
+ await assistant.getByRole('button', { name: '停止试玩', exact: true }).click();
+ await run.phase('idle');
+ await expect(page.locator('.play-workspace')).toHaveCount(0, { timeout: 20000 });
  await assistant.getByRole('button',{name:'打开剧情脚本',exact:true}).click();await expect(page.locator('[data-workspace-tab="script"]')).toHaveClass(/active/);
  await assistant.getByRole('button',{name:'打开素材',exact:true}).click();await expect(page.locator('[data-workspace-tab="assets"]')).toHaveClass(/active/);await expect(assistant.locator('.ai-editor-commands')).toContainText('素材页面已打开');
  await assistant.getByRole('button',{name:'打开角色',exact:true}).click();await expect(page.locator('[data-workspace-tab="characters"]')).toHaveClass(/active/);await expect(assistant.locator('.ai-editor-commands')).toContainText('角色页面已打开');
@@ -49,6 +53,6 @@ try {
  await page.getByRole('button',{name:'关闭作品设置',exact:true}).click();
  await assistant.screenshot({path:path.join(output,'workflow-commands.png')});
  await page.getByRole('button',{name:'撤销',exact:true}).click();await expect(page.locator('.project-title strong')).toHaveText(project.name);
- expect(requests).toBe(2);await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['创作方案完成前不执行动作','应用前动作禁用且磁盘未改变','应用后检查保存落盘','实际启动停止试玩','打开剧情脚本','故事整体撤销','打开素材、角色和作品设置并收到结果；取消文件选择仍正确返回'],requests},null,2));console.log(output);
+ expect(requests).toBe(2);await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['创作方案完成前不执行动作','应用前动作禁用且磁盘未改变','应用后检查保存落盘','Godot 内嵌试玩首帧可见且停止成功','打开剧情脚本','故事整体撤销','打开素材、角色和作品设置并收到结果；取消文件选择仍正确返回'],requests},null,2));console.log(output);
 } catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
 finally {await page.evaluate(()=>window.studio?.controlPreview?.('stop')).catch(()=>undefined);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}

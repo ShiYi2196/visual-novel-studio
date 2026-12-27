@@ -1,4 +1,5 @@
-import { isBlueprintNumericType } from './blueprint-numeric';
+import { numericNodeDefinition } from './blueprints/numeric-registry';
+import { stageNodeDefinition } from './blueprints/stage-registry';
 import { isInteractionBlueprintNode } from './blueprint-interaction';
 import type { BlueprintNode, BlueprintPin } from './model';
 import { uiProperties, type UiProperty } from './ui-properties';
@@ -13,8 +14,15 @@ export type BlueprintNodeFamily = 'event' | 'value' | 'module' | 'action' | 'ann
 export function blueprintNodePresentation(node: BlueprintNode): { family: BlueprintNodeFamily; compact: boolean } {
   if (node.type === 'uiComponentRoute') return { family: 'action', compact: false };
   if (isInteractionBlueprintNode(node.type)) return { family: node.type === 'runClickPlan' ? 'module' : 'action', compact: false };
+  const stage = stageNodeDefinition(node.type);
+  if (stage) return { ...stage.presentation };
+  const numeric = numericNodeDefinition(node.type);
+  if (numeric) {
+    const value = numeric.pure && node.pins.every(pin => pin.dataType !== 'exec');
+    return { family: value ? 'value' : 'action', compact: value && numeric.compact };
+  }
   const family: BlueprintNodeFamily = node.type === 'comment' ? 'annotation' : node.type.startsWith('event') ? 'event' : ['callFunction', 'callMacro', 'startTask', 'debounce', 'waitTask'].includes(node.type) ? 'module' : node.pins.every(pin => pin.dataType !== 'exec') ? 'value' : 'action';
-  return { family, compact: family === 'value' && (isBlueprintNumericType(node.type) || ['not', 'and', 'or', 'xor', 'math', 'compare', 'select', 'selectByKey', 'literal'].includes(node.type)) };
+  return { family, compact: family === 'value' && ['not', 'and', 'or', 'xor', 'math', 'compare', 'select', 'selectByKey', 'literal'].includes(node.type) };
 }
 /** Single-source reads render like UE "Get" nodes: one row with the source
  * name and its value pin. Their source is chosen in the details panel. */
@@ -26,8 +34,13 @@ export interface BlueprintNumericPresentation { unit?: string; min?: number; max
 /** Editor hints do not change stored units or runtime coercion/validation. */
 export function blueprintNumericPresentation(node: BlueprintNode, pinId: string): BlueprintNumericPresentation {
   if (['getUiControlOption', 'editUiControlOptions'].includes(node.type) && ['index', 'toIndex'].includes(pinId)) return { step: 1, unit: '从 0 开始' };
-  if (node.type === 'nearlyEqual' && pinId === 'tolerance') return { min: 0, step: 'any' };
-  if (node.type === 'lerp' && pinId === 'alpha') return { unit: '比例', step: .01 };
+  const numeric = numericNodeDefinition(node.type);
+  if (numeric) return { ...numeric.pinHints[pinId] };
+  const stage = stageNodeDefinition(node.type);
+  if (stage) {
+    const input = stage.inputs.find(item => item.id === pinId);
+    return input?.dataType === 'number' && 'step' in input.range ? { ...input.range } : {};
+  }
   if (node.type === 'setUiProperty' || pinId === 'value' && node.type === 'animateUiProperty') {
     const property = node.type === 'setUiProperty' ? blueprintUiPropertyRowForPin(node, pinId)?.property : String(node.properties.property);
     const info = property && Object.hasOwn(uiProperties, property) ? uiProperties[property as UiProperty] : undefined;
@@ -41,8 +54,6 @@ export function blueprintNumericPresentation(node: BlueprintNode, pinId: string)
   if (node.type === 'forLoop' && ['first_index', 'last_index'].includes(pinId)) return { min: -100000, max: 100000, step: 1 };
   if (['throttle', 'startTask', 'debounce'].includes(node.type) && pinId === 'seconds') return { min: 0, step: .01, unit: '秒' };
   if (node.type === 'delay' && pinId === 'seconds') return { min: 0, step: .1, unit: '秒' };
-  if (['playMusic', 'stopMusic', 'setMusicVolume'].includes(node.type) && pinId === 'fade') return { min: 0, step: .1, unit: '秒' };
-  if (node.type === 'setMusicVolume' && pinId === 'volume') return { min: 0, max: 1, step: .05 };
   if (['camera', 'shake', 'showChapter', 'switchScene', 'showCharacter', 'hideCharacter', 'animateUiProperty'].includes(node.type) && pinId === 'duration') return { min: 0, step: .1, unit: '秒' };
   if (node.type === 'camera' && pinId === 'zoom') return { min: .01, unit: '倍' };
   if (node.type === 'camera' && pinId === 'rotation') return { unit: '°' };

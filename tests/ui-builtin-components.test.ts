@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { build } from 'esbuild';
-import { createProject, type Project, type UiComponent } from '../src/core/model';
+import { createProject, type UiComponent } from '../src/core/model';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { uiComponentCatalog, uiComponentKinds } from '../src/core/ui-component-catalog';
 import { uiComponentContract } from '../src/core/ui-component-registry';
@@ -16,13 +16,14 @@ import {
   uiBuiltinReferenceFields, uiCornerBadgeForHost, uiBuiltinRenderRoute,
 } from '../src/core/ui-builtin-components';
 import { insertUiObject, addUiObjectComponent } from '../src/core/ui-objects';
+import { insertUiObjectRecipe } from '../src/core/ui-object-recipes';
+import { resolveUiHierarchy } from '../src/core/ui-hierarchy';
 import { createUiPrefab, instantiateUiPrefab } from '../src/core/ui-prefab';
 import { planUiPrefabUpdate, restoreUiPrefabField, setUiPrefabExposedField, setUiPrefabInstanceField, uiPrefabOverrides, updateUiPrefabFromInstance, updateUiPrefabInstance } from '../src/core/ui-prefab-update';
 import { requireProjectFormat } from '../src/core/project-format';
-import { createScreens } from '../src/runtime/screens';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-type UiVisual = Pick<typeof import('../src/renderer/UiComponentVisual'), 'UiComponentContent'>;
+type UiVisual = Pick<typeof import('../src/renderer/UiComponentVisual'), 'UiComponentContent' | 'renderUiComponentRows' | 'uiComponentPreviewStyle'>;
 let visualRenderer: Promise<UiVisual> | undefined;
 
 function component(id: string, kind: UiComponent['kind'], page: UiComponent['page'] = 'main'): UiComponent {
@@ -32,7 +33,7 @@ function component(id: string, kind: UiComponent['kind'], page: UiComponent['pag
 function loadVisual(): Promise<UiVisual> {
   return visualRenderer ??= build({
     stdin: {
-      contents: "export { UiComponentContent } from './src/renderer/UiComponentVisual';",
+      contents: "export { UiComponentContent, renderUiComponentRows, uiComponentPreviewStyle } from './src/renderer/UiComponentVisual';",
       resolveDir: root,
       loader: 'ts',
     },
@@ -69,6 +70,9 @@ test('所有旧内置种类都注册了可消费的描述化适配器', () => {
   assert.deepEqual(Object.keys(uiBuiltinAdapters).sort(), [...uiComponentKinds].sort());
   for (const kind of uiComponentKinds) {
     const legacy = uiComponentCatalog[kind], adapter = uiBuiltinAdapter(kind);
+    assert.equal(adapter.description, legacy.description);
+    assert.equal(adapter.editor.route, legacy.route);
+    assert.equal(adapter.player.route, legacy.route);
     const owner = component(`adapter_${kind}`, kind, legacy.requiredPage ?? 'custom');
     const contract = uiComponentContract(project, owner);
     assert.equal(adapter.type, `ui.${kind}`);
@@ -114,7 +118,7 @@ test('角标描述限制宿主、校验素材引用并生成只公开的字段�
   assert.equal(uiBuiltinPrefabPublicField(image, 'scriptBehaviors.ui.cornerBadge.fields.hidden'), undefined);
 });
 
-test('编辑器画布与 Ren’Py 运行时在文字、按钮和图像宿主渲染同一角标', async () => {
+test('编辑器画布在文字、按钮和图像宿主渲染同一角标', async () => {
   const project = createProject('三种角标宿主');
   project.assets.push({ id: 'badge_art', name: '新物品图标', kind: 'image', path: 'assets/badge.png' });
   const hosts = (['text', 'button', 'image'] as const).map((kind, index) => {
@@ -135,15 +139,72 @@ test('编辑器画布与 Ren’Py 运行时在文字、按钮和图像宿主渲�
     assert.ok(markup.includes(`NEW${hosts.indexOf(host)}`), host.kind);
   }
 
-  const screens = createScreens(project);
-  for (const host of hosts) {
-    assert.ok(screens.includes(`vn_builtin_mount_${host.kind}`), host.kind);
-    assert.ok(screens.includes(`NEW${hosts.indexOf(host)}`), host.kind);
-  }
   const image = hosts.find(host => host.kind === 'image')!;
   image.scriptBehaviors![0].enabled = false;
   assert.equal(uiCornerBadgeForHost(project, image, 'player'), undefined);
-  assert.ok(!createScreens(project).includes('vn_builtin_mount_image'));
+});
+
+function badgeButtonFixture() {
+  const project = createProject('复合按钮角标');
+  const owner = insertUiObjectRecipe(project, 'ui:main', 'button', { text: '启程', action: 'start', style: { opacity: .5 }, layout: { version: 1, clip: true, rotation: 8 } });
+  const members = project.ui.components.filter(item => item.objectId === owner.id);
+  const click = members.find(item => item.kind === 'button')!, image = members.find(item => item.kind === 'image')!, text = members.find(item => item.kind === 'text')!;
+  const mount = { ...createUiBuiltinMount(uiBuiltinCornerBadge, 'click_badge'), enabled: true };
+  mount.builtin.fields.label = 'NEW';
+  click.scriptBehaviors = [mount];
+  click.style = { ...click.style, opacity: .8 };
+  const foreground = insertUiObject(project, 'ui:main', undefined, { parentId: owner.id, name: '前景对象' });
+  const rows = () => resolveUiHierarchy([owner, ...members, foreground], { viewport: project, state: item => item.id === click.id ? 'pressed' : 'idle' }).filter(row => row.visible);
+  return { project, owner, click, image, text, mount, foreground, rows };
+}
+
+test('复合按钮角标只绘制一次，位于共享图文之后、独立前景对象之前，沿用点击区域与裁剪', async () => {
+  const { project, owner, click, image, text, foreground, rows } = badgeButtonFixture();
+  const visual = await loadVisual(), context = { project, assetUrl: () => undefined, scale: .75 };
+  const pictureBadge = createUiBuiltinMount(uiBuiltinCornerBadge, 'picture_badge');
+  pictureBadge.builtin.fields.label = '图';
+  image.scriptBehaviors = [pictureBadge];
+  const resolved = rows(), ids = resolved.map(row => row.component.id);
+  assert.deepEqual(ids, [owner.id, click.id, image.id, text.id, foreground.id]);
+  const host = resolved[1], style = visual.uiComponentPreviewStyle(project, host.component, context.scale, host.state, host.component, host.geometry);
+  assert.ok(style.clipPath && style.transform);
+  assert.equal(style.opacity, .4);
+  assert.deepEqual(resolved.slice(2, 4).map(row => [row.component.parentId, row.state]), [[click.id, 'pressed'], [click.id, 'pressed']]);
+  const rendered = visual.renderUiComponentRows(resolved, context, ({ component, state, geometry }, deferBadge) =>
+    createElement('div', { key: component.id, 'data-host': component.id }, createElement(visual.UiComponentContent, { ...context, component, state, geometry, deferBadge })));
+  const markup = renderToStaticMarkup(createElement('section', null, rendered));
+  assert.deepEqual([...markup.matchAll(/data-host="([^"]+)"/g)].map(match => match[1]), ids);
+  assert.equal(markup.match(/data-ui-builtin-overlay="click_badge"/g)?.length, 1);
+  const badgeAt = markup.indexOf('data-ui-builtin-overlay="click_badge"');
+  assert.ok(markup.indexOf(`data-host="${image.id}"`) < markup.indexOf('data-ui-builtin-overlay="picture_badge"'));
+  assert.ok(markup.indexOf('data-ui-builtin-overlay="picture_badge"') < markup.indexOf(`data-host="${text.id}"`));
+  assert.ok(markup.indexOf(`data-host="${text.id}"`) < badgeAt && badgeAt < markup.indexOf(`data-host="${foreground.id}"`));
+  const badgeMarkup = renderToStaticMarkup(createElement('section', null, rendered[4]));
+  assert.ok(badgeMarkup.includes(`data-ui-builtin-host="${click.id}"`));
+  for (const value of ['pointer-events:none', 'opacity:0.4', `transform:${style.transform}`, `clip-path:${style.clipPath}`, `width:${style.width}px`, `height:${style.height}px`]) assert.ok(badgeMarkup.includes(value), value);
+});
+
+test('独立区域、背景图文与停用角标均不产生额外覆盖层', async () => {
+  const { project, click, image, text, mount, rows } = badgeButtonFixture();
+  const visual = await loadVisual(), context = { project, assetUrl: () => undefined, scale: 1 };
+  const assertInline = () => {
+    const resolved = rows();
+    const rendered = visual.renderUiComponentRows(resolved, context, ({ component }, deferBadge) => {
+      assert.equal(deferBadge, false);
+      return component.id;
+    });
+    assert.deepEqual(rendered, resolved.map(row => row.component.id));
+  };
+  mount.enabled = false;
+  assertInline();
+  mount.enabled = true;
+  click.region = { mode: 'custom', x: .25, y: .2, width: .5, height: .6 };
+  assertInline();
+  delete click.region;
+  image.childLayer = text.childLayer = 'background';
+  assertInline();
+  click.visible = false;
+  assertInline();
 });
 
 test('公开角标字段在模板更新中保留实例覆盖并支持单字段恢复', () => {

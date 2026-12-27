@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
-export function WorkbenchDialog({ label, onCancel, onSaveShortcut, busy, isolateEscape, children }: { label: string; onCancel: () => void; onSaveShortcut?: () => void; busy?: boolean; isolateEscape?: boolean; children: ReactNode }) {
+export function WorkbenchDialog({ label, onCancel, onSaveShortcut, busy, isolateEscape, projectShortcuts, children }: {
+  label: string; onCancel: () => void; onSaveShortcut?: () => void; busy?: boolean; isolateEscape?: boolean;
+  projectShortcuts?: boolean; children: ReactNode;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const composing = useRef(false);
@@ -19,6 +22,7 @@ export function WorkbenchDialog({ label, onCancel, onSaveShortcut, busy, isolate
     onKeyDownCapture={event => { if (event.key === 'Escape' && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing.current)) { event.preventDefault(); event.stopPropagation(); } }}
     onKeyDown={event => {
       const key = event.key.toLowerCase(), command = (event.ctrlKey || event.metaKey) && !event.altKey;
+      if (projectShortcuts && command && !busy && !composing.current && (key === 's' || key === 'z' || key === 'y')) return;
       if (isolateEscape && event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault(); event.stopPropagation();
         if (!busy && !composing.current) onCancel();

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { createStorageFixture, storageIds, storageMetadata, storageNames, storageNarrative, storageTreeHashes } from '../scripts/lib/extension-storage-fixture';
-import { createProject, effectiveUiComponents } from '../src/core/model';
+import { storageIds, storageMetadata, storageNames, storageNarrative, storageTreeHashes } from '../scripts/lib/extension-storage-fixture';
+import { createProject, effectiveUiComponents, type Project } from '../src/core/model';
+import { requireProjectFormat } from '../src/core/project-format';
 import { extensionMediaPath } from '../src/core/extension-package';
 import { planExtension } from '../src/core/extensions';
 import { createExtensionDevelopmentCopy } from '../src/desktop/extension-development';
@@ -14,9 +15,10 @@ import { prepareExtensionDraft } from '../src/desktop/extension-prepare';
 import { serveUnlistedProjectFile } from '../src/desktop/project-asset-response';
 import { loadProject, parseProject, saveProject } from '../src/desktop/project-store';
 import { resolveSharedExtensionMedia } from '../src/desktop/shared-extension-media';
-import { expectCandidate, packageSource, pageProject, sayControls, sayPage } from './helpers/extension-packages';
+import { control, expectCandidate, nativeImagePage, objectControls, objectPageProject, packageSource, sayControls, sayPage } from './helpers/extension-packages';
+import { createStorageFixture } from './helpers/extension-storage';
 
-async function setup(testContext: TestContext) {
+async function setup(testContext: TestContext, author?: Project) {
   const parent = path.resolve(process.env.VNS_TEST_TEMP_ROOT ?? 'artifacts/package-workflow-2026-11-27', 'extension-prepare-unit');
   await fs.mkdir(parent, { recursive: true });
   const directory = await fs.mkdtemp(path.join(parent, 'run-'));
@@ -28,7 +30,7 @@ async function setup(testContext: TestContext) {
     assert.equal(await fs.realpath(directory), path.join(await fs.realpath(parent), path.basename(directory)));
     await fs.rm(directory, { recursive: true, force: true });
   });
-  const fixture = await createStorageFixture(directory);
+  const fixture = await createStorageFixture(directory, author);
   const locationFile = path.join(directory, 'extension-library.json');
   const location = new ExtensionLibraryLocation(locationFile, path.join(directory, 'cache'), path.join(directory, 'empty-bundled'));
   const library = location.library;
@@ -106,7 +108,8 @@ test('编辑中的作品和界面随草稿保留，添加、采用和移除不�
   assert.ok(passage?.kind === 'passage');
   passage.lines[0].text = '未保存的剧情正文。';
   draft.ui.pages = { ...draft.ui.pages, main: { layout: 'custom' } };
-  draft.ui.components.push({ id: 'workflow_local_text', page: 'main', kind: 'text', name: '作品文字', text: '未保存的界面草稿。', x: .1, y: .1, width: .8, height: .1 });
+  draft.ui.components.push(...objectControls(control('workflow_local_text', 'main', 'text', { name: '作品文字', text: '未保存的界面草稿。', width: .8, height: .1 })));
+  requireProjectFormat(draft, 13);
   const before = structuredClone(draft);
 
   const added = (await prepareExtensionDraft(draft, install, library, manifest, projectRoot)).project;
@@ -185,7 +188,7 @@ test('另一编辑器切换了包库，旧目录素材仍可读也不能跳过�
 });
 
 test('旧格式工程的哈希素材全在本地，采用和恢复不依赖共享库或升级格式', async testContext => {
-  const { library, source, recipient, recipientFile, relative, media } = await setup(testContext);
+  const { library, source, recipient, recipientFile, relative, media } = await setup(testContext, nativeImagePage(storageIds.asset));
   const projectRoot = path.dirname(recipientFile), local = path.join(projectRoot, relative);
   await fs.mkdir(path.dirname(local), { recursive: true });
   await fs.writeFile(local, media, { flag: 'wx' });
@@ -224,7 +227,7 @@ test('扩展草稿在探测哈希素材前检查祖先，隐式网络链接不�
   const relative = extensionMediaPath('a'.repeat(64), 'picture.png'), local = path.join(root, relative), ancestor = path.dirname(local);
   const recipient = createProject('模拟素材来源');
   recipient.assets.push({ id: 'own_picture', kind: 'image', name: '原有图片', path: relative });
-  const source = packageSource(storageMetadata.id, storageMetadata.version, pageProject(sayControls()), [sayPage(adopt.resourceId)]);
+  const source = packageSource(storageMetadata.id, storageMetadata.version, objectPageProject(sayControls()), [sayPage(adopt.resourceId)]);
   const installed = expectCandidate(planExtension(recipient, install, source)), before = structuredClone(installed);
   const library = new ExtensionLibrary(path.join(root, 'unused-cache'), path.join(root, 'unused-bundled'));
   const probes: string[] = [];
@@ -246,7 +249,7 @@ test('没有扩展媒体时共享库离线仍可恢复和移除，安装则确�
   const { directory, recipient, recipientFile } = await setup(testContext);
   const projectRoot = path.dirname(recipientFile);
   const library = new ExtensionLibrary(path.join(directory, 'missing-library'), path.join(directory, 'missing-builtins'));
-  const source = packageSource(storageMetadata.id, storageMetadata.version, pageProject(sayControls('离线恢复的无素材界面')), [sayPage(adopt.resourceId)]);
+  const source = packageSource(storageMetadata.id, storageMetadata.version, objectPageProject(sayControls('离线恢复的无素材界面')), [sayPage(adopt.resourceId)]);
   assert.deepEqual(source.manifest.files, []);
   const installed = expectCandidate(planExtension(recipient, install, source));
   const adopted = expectCandidate(planExtension(installed, adopt));

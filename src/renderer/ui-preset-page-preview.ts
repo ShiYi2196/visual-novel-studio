@@ -38,7 +38,7 @@ export function uiPresetPreviewPage(project: Project, pageId: string) {
     const bounds = uiPolygonBounds(geometry.visiblePolygon);
     return bounds.width > 0 && bounds.height > 0 && bounds.x < project.width && bounds.y < project.height && bounds.x + bounds.width > 0 && bounds.y + bounds.height > 0;
   };
-  const painted = new Set(rows.filter(row => !isUiPageMedia(row.component) && onCanvas(row) && (!row.component.objectRoot || row.component.stageDisplay || row.component.template || row.component.repeat)).map(({ component }) => component.objectId ?? component.id));
+  const painted = new Set(rows.filter(row => !isUiPageMedia(row.component) && onCanvas(row) && (!row.component.objectRoot || row.component.stageDisplay || row.component.repeat)).map(({ component }) => component.objectId ?? component.id));
   const defaultTarget = targets.find(component => painted.has(component.id) && (component.width < 1 || component.height < 1)) ?? targets.find(component => painted.has(component.id)) ?? targets[0];
   const byId = new Map(components.map(component => [component.id, component]));
   const targetFor = (id?: string) => { const owner = id && byId.get(id)?.objectId; return targets.find(component => component.id === (owner || id)) ?? defaultTarget; };

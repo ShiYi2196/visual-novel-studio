@@ -1,4 +1,5 @@
 import { projectGraphs } from './project-resources';
+import { expandObjectEvent } from './object-event-actions';
 import { actionSchema, characterFeatureActions, effectiveCharacter, effectiveScene, type BlueprintGraph, type BlueprintNode, type BlueprintValue, type Project, type StageAction } from './model';
 import { blueprintStaticInput, unknownBlueprintValue, type StaticBlueprintValue, type StaticValueContext } from './blueprint-static-values';
 import { textCommandAction } from './text-script';
@@ -61,6 +62,10 @@ export function actorInstanceReferences(project: Project): ActorReference[] {
   const explicitInputs = (inputs?: Readonly<Record<string, BlueprintValue>>) => new Map<string, StaticBlueprintValue>(Object.entries(inputs ?? {}));
   const visitAction = (action: StageAction | undefined, speakerId?: string, stack: ReadonlySet<string> = new Set()): void => {
     if (!action) return;
+    if ('afterBlueprintId' in action && action.afterBlueprintId) {
+      for (const step of expandObjectEvent(action)) visitAction(step, speakerId, stack);
+      return;
+    }
     if (action.kind === 'linePerformance') {
       for (const track of action.tracks) if (track.kind === 'actor') record(track.characterId, track.instanceId, speakerId);
       for (const cue of action.cues) visitAction(cue.action, speakerId, stack);

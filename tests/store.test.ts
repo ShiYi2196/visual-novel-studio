@@ -4,7 +4,9 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readSavedProjectSource } from '../scripts/lib/saved-project-data';
+import { objectControls } from './helpers/extension-packages';
 import { createProject } from '../src/core/model';
+import { requireProjectFormat } from '../src/core/project-format';
 import { createBlueprintGraph } from '../src/core/blueprint';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { editTextDocument, refreshTextReferenceNames, textDocument, textEdit } from '../src/core/text-document';
@@ -72,12 +74,13 @@ test('旧单文件只读打开；普通保存后主文件、上次发布和自�
     await fs.rm(directory, { recursive: true });
   });
   const file = path.join(directory, 'project.vns.json'), source = createProject('旧版航海志');
-  source.ui.components = [
+  source.ui.components = objectControls(
     { id: 'say_first', kind: 'text', page: 'say', text: '昨日航向', x: .1, y: .3, width: .6, height: .1 },
     { id: 'title', kind: 'text', page: 'main', text: '海图', x: .1, y: .3, width: .6, height: .1 },
     { id: 'say_last', kind: 'text', page: 'say', text: '港口', x: .1, y: .5, width: .6, height: .1 },
-  ];
+  );
   source.ui.customPages.push({ id: 'captains_log', name: '船长日志', modal: false, components: [] });
+  requireProjectFormat(source, 13);
   const legacy = Buffer.from(JSON.stringify(source, null, '\t').replaceAll('\n', '\r\n') + '\r\n');
   await fs.writeFile(file, legacy, { flag: 'wx' });
   const opened = await loadProject(file), original = await readSavedProjectSource(file);
@@ -89,11 +92,11 @@ test('旧单文件只读打开；普通保存后主文件、上次发布和自�
   assert.equal(firstIndex.schemaVersion, pageBlueprintDiskFormat); assert.equal(firstIndex.pageBlueprints.contentVersion, source.schemaVersion);
   assert.deepEqual(parseProject(published.value).project, first.project); assert.deepEqual(first.project.ui, source.ui);
   assert.deepEqual(await fs.readFile(file + '.previous'), legacy);
-  const edit = structuredClone(first.project); edit.ui.components[0].text = '今天的航向';
+  const edit = structuredClone(first.project); edit.ui.components.find(item => item.id === 'say_first')!.text = '今天的航向';
   const second = await saveProject(file, edit, undefined, undefined, first.diskRevision);
   const previous = await readSavedProjectSource(file + '.previous');
   assert.deepEqual(previous.bytes, published.bytes); assert.deepEqual(parseProject(previous.value).project, first.project);
-  const pending = structuredClone(second.project); pending.ui.components[0].text = '仅在恢复稿的航向';
+  const pending = structuredClone(second.project); pending.ui.components.find(item => item.id === 'say_first')!.text = '仅在恢复稿的航向';
   await autosaveProject(file, pending);
   const sidecar = await fs.readFile(file + '.autosave'), saved = await readSavedProjectSource(file);
   assert.deepEqual(parseProject(saved.value).project, second.project); assert.deepEqual(second.project.ui, edit.ui);

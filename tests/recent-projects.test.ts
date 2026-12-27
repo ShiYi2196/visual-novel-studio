@@ -31,7 +31,7 @@ test('recent project writes are serialized and malformed preferences are recover
 });
 
 for (const legacy of [false, true]) test(`reopening a replaced path retains only the private recovery owner (${legacy ? 'old address' : 'project-scoped address'})`, async context => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-recent-owners-'));
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'vns-recent-owners-'));
   context.after(async () => { assert.equal(path.relative(root, await fs.realpath(root)), ''); await fs.rm(root, { recursive: true, force: true }); });
   const workspace = path.join(root, 'workspace.json'), file = path.join(root, 'project.vns.json'), relocated = path.join(root, 'moved.vns.json');
   const owner = createProject('原工程'), other = createProject('替入的工程');

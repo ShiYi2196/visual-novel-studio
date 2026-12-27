@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
@@ -8,8 +9,50 @@ import { projectReferences, rewriteScopedProjectIdentity } from '../src/core/pro
 import { removeUiPageParameter, uiPageInputValues } from '../src/core/ui-page-interface';
 import { uiStoryPlaybackUses } from '../src/core/ui-story-playback-target';
 import { uiClickPlanSchema } from '../src/core/ui-interaction-stack-schema';
-import { compileProject } from '../src/runtime/compiler';
 import { uiStoryPlaybackFixture } from './fixtures/ui-story-playback';
+import { createOptionalUiPanel } from '../src/core/ui-optional-panels';
+
+test('剧情调用中暂停保护原台词和选项，取消返回标题后可接着走完原分支', () => {
+  const project = uiStoryPlaybackFixture(), desk = project.ui.customPages[0];
+  createOptionalUiPanel(project, 'pause');
+  project.ui.menuShortcutPage = 'pause';
+  const leave = project.ui.components.find(item => item.page === 'pause' && item.action === 'mainMenu')!;
+  const escape: UiPreviewEvent = { kind: 'key', key: 'K_ESCAPE' };
+  const events: UiPreviewEvent[] = [{ kind: 'click', componentId: 'graph_recall' }];
+  const sample = (...extra: UiPreviewEvent[]) => previewUiLogic(project, desk.components, desk.id, {}, [...events, ...extra], { host: 'story' });
+  const initial = sample();
+  assert.equal(initial.storyData.dialogue, '锁芯有一道刮痕。');
+  const advance: UiPreviewEvent = { kind: 'storyAdvance', pageInstance: initial.storyPlayback!.pageInstance };
+  events.push(escape, advance, { kind: 'click', componentId: leave.id });
+  const prompt = sample();
+  assert.equal(prompt.pageId, 'ui:messageBox');
+  const requestId = prompt.layers.at(-1)!.instance;
+  const title = sample({ kind: 'confirm', requestId, value: true });
+  assert.equal(title.pageId, 'ui:main');
+  assert.equal(title.storyPlayback, undefined);
+  assert.deepEqual(title.layers.map(layer => layer.pageId), ['ui:main']);
+  assert.equal(title.variables.resumed, 0);
+  assert.equal(sample({ kind: 'confirm', requestId, value: true }, advance, escape).pageId, 'ui:main');
+  events.push({ kind: 'confirm', requestId, value: false });
+  assert.equal(sample().pageId, 'ui:pause');
+  events.push({ kind: 'cancelPage', pageId: 'ui:pause' });
+  assert.deepEqual(sample().storyPlayback, initial.storyPlayback);
+  events.push(advance);
+  assert.equal(sample().storyData.dialogue, '窗边还有水渍。');
+  events.push(advance);
+  const choices = sample(), page = choices.layers.at(-1)!;
+  const pick: UiPreviewEvent = { kind: 'record', pageInstance: page.instance, componentId: page.components.find(row => row.component.kind === 'choiceList')!.component.id,
+    generation: choices.repeatPreview.choiceGeneration, recordKey: 'route:door' };
+  events.push(escape, pick);
+  assert.equal(sample().pageId, 'ui:pause');
+  assert.equal(sample().variables.resumed, 0);
+  events.push(escape);
+  assert.equal(sample().layers.at(-1)?.instance, page.instance);
+  const done = sample(pick);
+  assert.equal(done.pageId, desk.id);
+  assert.equal(done.variables.resumed, 2);
+  assert.equal(done.variables.visited, 1);
+});
 
 for (const [button, resumed] of [['recall',1], ['graph_recall',2]] as const) test(`${button} 的真实对白与分支完成后才恢复原调查页`, () => {
   const project = uiStoryPlaybackFixture(), desk = project.ui.customPages[0];
@@ -30,8 +73,7 @@ test('正式跳转不保留点击余步，编译器复用剧本标签和原生�
   const project = uiStoryPlaybackFixture(), desk = project.ui.customPages[0];
   const view = previewUiLogic(project, desk.components, desk.id, {}, [{kind:'click', componentId:'depart'}]);
   assert.equal(view.storyData.dialogue, '前往下一处现场。'); assert.equal(view.variables.resumed, 0); assert.ok(!view.layers.some(page => page.pageId === desk.id));
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-  const story = compiled.files['game/story.rpy']; assert.match(story, /call expression "vn_node_" \+ _vn_story_node from vn_story_passage_return/); assert.equal(story.match(/id vn_say_testimony_first_line/g)?.length, 1);
+ assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
 });
 
 test('标题宿主拒绝播放且不等待、不执行次要动作', () => {
@@ -77,9 +119,5 @@ test('剧情位置页面输入随调用指定段落，蓝图与按钮步骤读�
   assert.ok(reference);
   const renamed = rewriteScopedProjectIdentity(project, { kind: 'node', id: 'testimony' }, 'new_testimony');
   assert.equal(uiPageInputValues(renamed, desk.id).passage, 'new_testimony');
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
-  const runtime = Object.values(compiled.files).join('\n');
-  assert.match(runtime, /else vn_ui_value_stack\(step\["target"\], ctx\) if "target" in step/);
-  assert.match(runtime, /vn_story_target_problem\(vn_bp_local\(/);
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
 });

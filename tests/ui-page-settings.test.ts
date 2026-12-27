@@ -9,12 +9,9 @@ import { createBlueprintVariable } from '../src/core/blueprint-state';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { nativePreferencePreview } from '../src/core/ui-native-preview';
 import { validateProject } from '../src/core/validate';
-import { createScreens } from '../src/runtime/screens';
-import { createUiRuntime } from '../src/runtime/ui-runtime';
 import { uiHoverSound } from '../src/core/ui-sound';
 import { uiStateColor } from '../src/core/ui';
 import { chapterComposition } from '../src/core/chapter-composition';
-import { createChapterRuntime } from '../src/runtime/chapter-runtime';
 
 function fixture() {
   const project = createProject('页面设置');
@@ -132,12 +129,6 @@ test('native previews and generated native screens use the same resolved page de
   const project = fixture(); setUiPageAppearance(project, 'ui:preferences', 'textColor', '#345678'); setUiPageAppearance(project, 'ui:preferences', 'fontSize', 18); setUiPageAppearance(project, 'ui:preferences', 'fontAssetId', 'page_font');
   const layout = nativePreferencePreview(project, 'ui:preferences', []);
   assert.equal(layout?.components[0].style?.textColor, '#345678'); assert.equal(layout?.components[0].style?.fontSize, 18);
-  const before = structuredClone(project), screens = createScreens(project), runtime = createUiRuntime(project);
-  assert.match(screens, /style vn_page_preferences_text is default/);
-  assert.match(screens, /style vn_page_preferences_text:\s+font "assets\/page.ttf"\s+size 18\s+color "#345678"/);
-  assert.match(screens, /screen preferences\(\):\s+style_prefix vn_ui_native_prefix\("preferences"\)/);
-  assert.match(runtime, /"settings_text": \{[^\n]*"textColor": "#345678"/);
-  assert.deepEqual(project, before);
 });
 
 test('appearance asset references are validated, including inactive schemes and custom pages', () => {
@@ -157,7 +148,6 @@ test('chapter conversion and particle fonts respect page defaults without changi
   const title = composition.actions.find(action => action.kind === 'visual')?.children?.flatMap(child => child.children ?? []).find(child => child.name === '章节标题');
   assert.ok(title);
   assert.equal(title.fontSize, 52); assert.equal(title.color, '#234567'); assert.equal(title.fontAssetId, 'page_font');
-  assert.match(createChapterRuntime(project), /Text\(title, font="assets\/page.ttf"/);
   assert.equal(uiPageTheme(project, 'ui:main').fontSize, 28);
   assert.deepEqual(project, before);
 });

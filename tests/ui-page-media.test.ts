@@ -11,7 +11,6 @@ import { projectUiObjectComponents } from '../src/core/ui-object-projection';
 import { uiPropertyApplies } from '../src/core/ui-properties';
 import { dialogueIndicatorDefinition, dialogueIndicatorForTarget, dialogueIndicatorSetting, uiPageMediaAssetProblems, uiPageMediaProblems } from '../src/core/ui-page-media';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 import { adopt, expectCandidate, install, packageSource, sayPage } from './helpers/extension-packages';
 
 function fixture() {
@@ -140,21 +139,10 @@ test('编译使用组件媒体并排除虚假面板，未接线及留空均不�
   project.ui.continueIndicatorId = 'old_image';
   const cue = addUiObjectPageMedia(project, 'ui:say', logic.id, 'indicator');
   cue.dialogueIndicator = { version: 1, targetId: text.id, assetId: 'cue_image', width: 30 };
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(problem => problem.severity === 'error'), []);
-  assert.doesNotMatch(compiled.files['game/options.rpy'], /vn_main_menu_music/);
-  assert.doesNotMatch(compiled.files['game/story.rpy'], /ctc=Transform/);
-  assert.match(compiled.files['game/screens.rpy'], /vn_ui_bound_display\("[^"]+", what\) id "what" vn_line_style True vn_component_ctc \(Transform\("assets\/continue\.png", xysize=\(30, 15\), fit="contain"\) if vn_ui_component_visual\("[^"]+"\) and vn_ui_route_text\("[^"]+"\) == "dialogue" else None\)/);
-  assert.doesNotMatch(compiled.files['game/screens.rpy'], /vn_dialogue_text what id "what"[^\n]+vn_component_ctc/);
-  assert.doesNotMatch(compiled.files['game/screens.rpy'], new RegExp('screen vn_components_say_component_' + cue.id));
+  assert.deepEqual(validateProject(project).filter(problem => problem.severity === 'error'), []);
   cue.dialogueIndicator!.assetId = undefined;
-  assert.doesNotMatch(compileProject(project).files['game/story.rpy'], /ctc=Transform/);
-  assert.doesNotMatch(compileProject(project).files['game/screens.rpy'], /vn_component_ctc \(?Transform/);
   cue.dialogueIndicator!.assetId = 'cue_image';
   project.ui.disabledPages = ['say'];
-  const disabled = compileProject(project);
-  assert.doesNotMatch(disabled.files['game/story.rpy'], /ctc=Transform/);
-  assert.doesNotMatch(disabled.files['game/screens.rpy'], /vn_component_ctc \(?Transform/);
 });
 
 function parameterIndicatorFixture() {
@@ -215,12 +203,9 @@ test('对白图标参数随界面分享其必要依赖，导入同时重映射�
   assert.equal(dialogueIndicatorForTarget(merged, imported.targetId).assetId, variable.initial);
 });
 
-test('生成对白继续提示保留参数引用，Ren’Py 在当前交互读取图片', () => {
+test('生成对白继续提示保留参数引用', () => {
   const { project } = parameterIndicatorFixture();
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(problem => problem.severity === 'error'), []);
-  assert.match(compiled.files['game/screens.rpy'], /vn_component_ctc \(vn_ui_dialogue_indicator\("continue_picture", 30\) if vn_ui_component_visual/);
-  assert.match(compiled.files['game/00-vn-ui.rpy'], /value = vn_parameter_get\(parameter_id\)/);
+  assert.deepEqual(validateProject(project).filter(problem => problem.severity === 'error'), []);
 });
 
 test('自定义页按同页页面 ID 解析继续提示，普通页面也可编辑但不取得剧情会话', () => {

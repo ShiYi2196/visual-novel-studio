@@ -66,8 +66,6 @@ export function addAihongSpatialMenus({ project, ui, asset, skin }: { project: P
   const chapters = project.ui.components.find(component => component.id === 'ai_flowchart_chapters');
   if (chapters) Object.assign(chapters, { x: .026, y: 974 / ui.height, width: .13, height: 73 / ui.height });
 
-  // Unity expands its carousel at runtime. Keep its vertical position and button
-  // skin, with enough central space for Ren'Py's automatic and quick-save pages.
   const save = component('ai_save_slots'), saveWidth = save.width * ui.width, saveHeight = save.height * ui.height;
   const carousel = 'Canvas-AdvUI/SaveLoad/GridPage/PageCarousels/Carousels/CarouselButton';
   const saveNav = ui.rectangle(ui.node(carousel)), savePageSkin = skin(ui.node(carousel));

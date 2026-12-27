@@ -7,7 +7,6 @@ import { addTimelineComponent, isTimelineComponent, useTimelineDefault } from '.
 import { insertTimelineAction } from '../src/core/performance-timeline';
 import { exposePerformanceInputs, performanceInputs } from '../src/core/blueprint-authoring';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject();
@@ -36,9 +35,6 @@ test('timeline component keeps owner logic and timing, uses default assets when 
   assert.equal(actions[0].kind, 'pause');
   assert.equal(actions[0].kind === 'pause' && actions[0].seconds, .75);
   assert.equal(projectGraphs(projectSchema.parse(project)).find(graph => graph.id === timeline.id)?.timelineComponent, true);
-  const compiled = compileProject(project);
-  assert.ok(compiled.files['game/story.rpy']);
-  assert.ok(compiled.files['game/story.rpy'].includes(`call vn_blueprint_${timeline.id}`));
 });
 
 test('blueprint asset wires override one timeline input and explicit empty does not restore its default', () => {
@@ -52,8 +48,6 @@ test('blueprint asset wires override one timeline input and explicit empty does 
   literal.properties.value = '';
   assert.deepEqual(assets(), []);
   assert.equal(timeline.exposedInputs[0].defaultValue, 'default_image');
-  const story = compileProject(project).files['game/story.rpy'];
-  assert.ok(!story.includes('or "default_image"'));
   owner.links = owner.links.filter(link => link.toNodeId !== node.id || link.toPinId !== argument);
   assert.deepEqual(assets(), ['default_image']);
 });

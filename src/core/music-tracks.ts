@@ -2,9 +2,9 @@ import type { BlueprintNode, StageAction } from './model';
 import { commandSignature } from './command-parameters';
 import { argumentText, bindArguments } from './text-arguments';
 
-export const firstMusicTrack = 1;
+import { firstMusicTrack, validMusicTrack } from './music-track-id';
+export { firstMusicTrack, validMusicTrack } from './music-track-id';
 export const musicTrackLabel = (track = firstMusicTrack) => `背景音乐轨 ${track}`;
-export const validMusicTrack = (track: unknown): track is number => typeof track === 'number' && Number.isSafeInteger(track) && track >= firstMusicTrack;
 export const musicTrackChannel = (track = firstMusicTrack) => track === firstMusicTrack ? 'music' : `vn_music_track_${track}`;
 
 export function blueprintMusicChannel(node: BlueprintNode): string {

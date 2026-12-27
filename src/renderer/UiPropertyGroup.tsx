@@ -1,9 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { uiInspectorChildSearchMatch, uiInspectorGroupVisibility, type UiInspectorSearchChildren } from '../core/ui-inspector-session';
+import { uiInspectorChildQuery, uiInspectorChildSearchMatch, uiInspectorGroupVisibility, type UiInspectorSearchChildren } from '../core/ui-inspector-session';
 import { UiInspectorSearchScope, useUiInspectorContext, useUiInspectorGroupActive, useUiInspectorGroupPreference, useUiInspectorParentSearchMatch, useUiInspectorSearchChildren } from './UiInspectorContext';
 
-export function UiPropertyGroup({ id, title, icon, summary, defaultOpen = false, className = '', children, revealOn, searchKeywords = [], searchGroupNames = [], searchChildren, lazy }: {
+export function UiPropertyGroup({ id, title, icon, summary, defaultOpen = false, className = '', children, revealOn, searchKeywords = [], searchGroupNames = [], searchChildren, lazy, inline, memoryScope }: {
   id?: string; title: string; icon?: ReactNode; summary?: string; defaultOpen?: boolean; className?: string; children: ReactNode; revealOn?: string;
   searchKeywords?: string | readonly string[];
   /** Explicit names for the entire group; field keywords belong in searchKeywords. */
@@ -12,6 +12,8 @@ export function UiPropertyGroup({ id, title, icon, summary, defaultOpen = false,
   searchChildren?: UiInspectorSearchChildren;
   /** Mount on first opening, then retain local drafts while the group is closed. */
   lazy?: boolean;
+  inline?: boolean;
+  memoryScope?: string;
 }) {
   const groupId = id ?? title, context = useUiInspectorContext(), parentMatched = useUiInspectorParentSearchMatch();
   const inheritedSearchChildren = useUiInspectorSearchChildren(), childSearchMode = searchChildren ?? inheritedSearchChildren;
@@ -20,11 +22,14 @@ export function UiPropertyGroup({ id, title, icon, summary, defaultOpen = false,
   const groupNames = [title, ...(typeof searchGroupNames === 'string' ? [searchGroupNames] : searchGroupNames)];
   const labels = [groupId, ...groupNames, summary ?? '', ...(typeof searchKeywords === 'string' ? [searchKeywords] : searchKeywords)];
   const query = context?.query ?? '';
-  const state = uiInspectorGroupVisibility(query, labels, preferredOpen, parentMatched);
+  const state = uiInspectorGroupVisibility(query, labels, inline || preferredOpen, parentMatched);
   const childrenMatched = uiInspectorChildSearchMatch(query, labels, groupNames, parentMatched, childSearchMode);
   const mounted = useRef(false);
   if (state.open && !state.hidden) mounted.current = true;
   useEffect(() => { if (revealOn) setOpen(true); }, [revealOn, setOpen]);
+  const childQuery = childSearchMode === 'title' && state.matched && !childrenMatched ? uiInspectorChildQuery(query, groupNames) : query;
+  const body = (!(lazy ?? !!context) || mounted.current) && <UiInspectorSearchScope matched={childrenMatched} query={childQuery} memoryScope={memoryScope} searchChildren={childSearchMode} active={parentActive && state.open && !state.hidden}>{children}</UiInspectorSearchScope>;
+  if (inline) return <div className="ui-inspector-inline-fields" data-ui-inspector-fields={groupId} hidden={state.hidden}>{body}</div>;
   return <details className={`ui-property-group ui-inspector-group ${className}`} data-ui-inspector-group={groupId}
     data-search-match={state.searching ? String(state.matched) : undefined} hidden={state.hidden} open={state.open}
     onToggle={event => {
@@ -34,6 +39,6 @@ export function UiPropertyGroup({ id, title, icon, summary, defaultOpen = false,
       if (event.currentTarget.open !== preferredOpen) setOpen(event.currentTarget.open);
     }}>
     <summary>{icon}<span className="ui-group-title">{title}</span>{summary && <span className="ui-group-value" title={summary}>{summary}</span>}<ChevronDown className="ui-group-chevron" size={14} aria-hidden="true" /></summary>
-    {(!(lazy ?? !!context) || mounted.current) && <div className="ui-group-body"><UiInspectorSearchScope matched={childrenMatched} searchChildren={childSearchMode} active={parentActive && state.open && !state.hidden}>{children}</UiInspectorSearchScope></div>}
+    {body && <div className="ui-group-body">{body}</div>}
   </details>;
 }

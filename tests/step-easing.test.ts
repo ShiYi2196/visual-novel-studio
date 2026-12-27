@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import { sampleActorAnimation } from '../src/core/actor-animation';
@@ -21,9 +20,6 @@ import { sampleUiAnimationTrack, uiAnimationPlaybackTime } from '../src/core/ui-
 import { uiAnimationValue } from '../src/core/ui-animation-easing';
 import { sampleUiAnimationPreset } from '../src/core/ui-animation-presets';
 import { createVisualObject, syncVisualPins, visualCurve, visualInputFields, visualPose } from '../src/core/visual-object';
-import { compileProject } from '../src/runtime/compiler';
-import { createUiAnimationRuntime } from '../src/runtime/ui-animation-runtime';
-import { visualObjectRuntime } from '../src/runtime/visual-objects';
 
 const initial = { x: .25, y: 0, scale: 1, rotation: 0, opacity: 1 };
 const curve = [{ at: 0, value: 2, easing: 'linear' }, { at: .5, value: 8, easing: 'step' }, { at: 1, value: 10, easing: 'linear' }] as const;
@@ -138,26 +134,4 @@ test('蓝图常量、公开输入与嵌套组合变量，仅实际接到缓动�
   graph.links = []; group.parameters = [{ id: 'words', name: '文字', dataType: 'string', defaultValue: 'step', targets: [{ instanceId: text.instanceId, path: ['text'] }] }];
   saved.properties.action = JSON.stringify(group); assert.equal(usesStepEasing(project), false);
   group.parameters[0].targets[0].path = ['textMotion', 'entranceAnimation', 'easing']; saved.properties.action = JSON.stringify(group); assert.equal(usesStepEasing(project), true);
-});
-
-test('生成的原生页面和视觉采样在跳变点与 TS 一致，ATL 用 pause 而非 instant', () => {
-  const project = createProject(), passage = project.nodes.find(node => node.kind === 'passage')!;
-  passage.lines[0].actions = [camera, { ...camera, duration: 0 }, { ...camera, curves: { rotation: [...curve] } }];
-  const compiled = compileProject(withAuthorWorkflowFormat(project));
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /warp _warper\.pause 1 xoffset/);
-  assert.match(compiled.files['game/story.rpy'], /warp _warper\.pause 0 xoffset/);
-  assert.match(compiled.files['game/story.rpy'], /warp _warper\.pause 0\.5 rotate 8/);
-  const definition = (source: string, name: string) => {
-    const body = source.match(new RegExp(`^    def ${name}\\([^\\n]+(?:\\n(?:        [^\\n]*|(?=\\n)))*`, 'm'));
-    assert.ok(body, name); return body[0].replace(/^    /gm, '');
-  };
-  const runtime = createUiAnimationRuntime(project);
-  const python = [definition(runtime, 'vn_ui_animation_value'), definition(runtime, 'vn_ui_track_value'), definition(visualObjectRuntime, 'vn_visual_curve'),
-    'import json, math as vn_visual_math', `keys = ${JSON.stringify(track.keys)}`, `curves = {"curves": {"x": ${JSON.stringify(curve)}}}`,
-    'print(json.dumps([[vn_ui_track_value(keys, time, 0), vn_visual_curve(curves, "x", time, 0)] for time in (0, .499999, .5, .75, 1)]))'].join('\n');
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { input: python, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.ifError(result.error); assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), [0, .499999, .5, .75, 1].map(time => [sampleUiAnimationTrack(track, time, 0), sampleUiAnimationPreset(preset, time).x]));
 });

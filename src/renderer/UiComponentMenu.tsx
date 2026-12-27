@@ -5,6 +5,7 @@ import { filterUiComponentMenuOptions, uiComponentDefinitionOptions, type UiComp
 import './ui-object-components.css';
 import './ui-component-menu.css';
 import { OfficialBaseLink } from './OfficialBaseContext';
+import { useExtensionCapabilities } from './useExtensionCapabilities';
 import { ChoiceGroupHeading, ChoiceGroupTools, navigateChoiceMenu, useChoiceGroups } from './ChoiceGroups';
 
 type MenuResult = void | string | false;
@@ -30,36 +31,33 @@ interface MenuProps {
   options?: readonly BlueprintGraph[];
   onAdd?: (id: string) => MenuResult;
   onCreate?: (implementation: Implementation) => MenuResult;
+  runtimeCanvas?: boolean;
   disabled?: boolean;
-  context?: 'object' | 'control' | 'member';
   triggerRef?: RefObject<HTMLButtonElement | null>;
   onOpenChange?: (open: boolean) => void;
 }
 
-const contextNames = {
-  object: ['为当前对象添加组件', '可添加的对象组件', '搜索对象组件'],
-  control: ['为当前控件添加组件', '可添加的组件', '搜索可添加组件'],
-  member: ['为当前组件添加组件', '可添加的组件', '搜索可添加组件'],
-} as const;
 const noDefinitions: readonly BlueprintGraph[] = [];
 const noBuiltins: readonly UiBuiltinMenuItem[] = [];
 
-export function UiComponentMenu({ project, builtins = noBuiltins, options = noDefinitions, onAdd, onCreate, disabled = false, context = 'member', triggerRef, onOpenChange }: MenuProps) {
+export function UiComponentMenu({ project, builtins = noBuiltins, options = noDefinitions, onAdd, onCreate, runtimeCanvas = false, disabled = false, triggerRef, onOpenChange }: MenuProps) {
   const id = useId(), menu = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [notice, setNotice] = useState('');
   const [pickerId, setPickerId] = useState(''), [choice, setChoice] = useState('');
   const categories = useChoiceGroups(query);
-  const definitions = useMemo(() => uiComponentDefinitionOptions(project.extensions, options), [project.extensions, options]);
+  const capabilities = useExtensionCapabilities(project);
+  const definitions = useMemo(() => uiComponentDefinitionOptions(project.extensions, options, capabilities), [project.extensions, options, capabilities]);
   const items: (UiBuiltinMenuItem & Pick<UiComponentMenuOption, 'group'>)[] = [
     ...builtins.map(item => ({ ...item, group: 'builtin' as const })),
     ...definitions.map(item => ({ ...item, id: 'definition:' + item.id, icon: item.implementation === 'script' ? Code2 : Boxes,
       ariaLabel: `添加自定义组件：${item.name}`, problem: onAdd ? undefined : '当前对象不能挂载组件。', select: () => onAdd?.(item.id) })),
     ...(onCreate ? (['blueprint', 'script'] as const).map(kind => ({ id: 'create:' + kind, group: 'local' as const,
-      name: `新建并挂载组件（${kind === 'script' ? '脚本实现' : '蓝图实现'}）`, description: '在作品中创建可复用的组件定义，并挂到当前对象。',
+      name: `${runtimeCanvas ? '新建页面组件' : '新建并挂载组件'}（${kind === 'script' ? '脚本实现' : '蓝图实现'}）`,
+      description: runtimeCanvas ? '挂到画布上的页面对象，响应页面和控件事件。' : '在作品中创建可复用的组件定义，并挂到当前对象。',
       icon: kind === 'script' ? Code2 : Boxes, select: () => onCreate(kind) })) : []),
   ];
   if (!items.length) return null;
-  const [triggerLabel, menuLabel, searchLabel] = contextNames[context];
+  const menuLabel = '可添加的对象组件', searchLabel = '搜索对象组件';
   const groups = filterUiComponentMenuOptions(items, query);
   const selected = pickerId ? items.find(item => item.id === pickerId && item.picker) : undefined;
   const run = (item: UiBuiltinMenuItem, value = '') => {
@@ -71,7 +69,7 @@ export function UiComponentMenu({ project, builtins = noBuiltins, options = noDe
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   };
   return <>
-    <button ref={triggerRef} type="button" className={'small-button ' + (context === 'object' ? 'ui-object-add ui-object-add-full' : 'ui-shelf-add')} aria-label={triggerLabel} aria-expanded={open} aria-controls={id} disabled={disabled} popoverTarget={id} onClick={event => {
+    <button ref={triggerRef} type="button" className="small-button ui-object-add ui-object-add-full" aria-label="为当前对象添加组件" aria-expanded={open} aria-controls={id} disabled={disabled} popoverTarget={id} onClick={event => {
       if (open || !menu.current) return;
       const rect = event.currentTarget.getBoundingClientRect(), width = Math.min(352, window.innerWidth - 16), height = Math.min(440, window.innerHeight - 16);
       Object.assign(menu.current.style, { width: `${width}px`, left: `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))}px`, top: `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - height - 8))}px` });

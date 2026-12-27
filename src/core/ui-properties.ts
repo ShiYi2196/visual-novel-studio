@@ -362,6 +362,9 @@ export const uiOperations = [
   { id: 'setUiControlRange', name: '设置控件范围', target: 'component', requires: 'number' },
   { id: 'resetUiControlRange', name: '重置控件范围', target: 'component', requires: 'number' },
   { id: 'animateUiProperty', name: '播放属性动画', target: 'component' },
+  { id: 'playAudio', name: '播放或重播音频', target: 'component', requires: 'audio' },
+  { id: 'pauseAudio', name: '暂停或继续音频', target: 'component', requires: 'audio' },
+  { id: 'stopAudio', name: '停止音频', target: 'component', requires: 'audio' },
   { id: 'playSpine', name: '播放或重播骨骼动画', target: 'component', requires: 'spine' },
   { id: 'pauseSpine', name: '暂停或继续骨骼动画', target: 'component', requires: 'spine' },
   { id: 'setSpineSpeed', name: '设置骨骼播放速度', target: 'component', requires: 'spine' },
@@ -373,7 +376,9 @@ export const uiOperations = [
 export function uiOperationApplies(project: Project, component: UiComponent, operationId: string): boolean {
   const operation = uiOperations.find(item => item.id === operationId);
   if (!operation) return false;
+  if (operation.id === 'animateUiProperty' && component.audioSource) return false;
   if (!('requires' in operation)) return true;
+  if (operation.requires === 'audio') return !!component.audioSource;
   if (operation.requires === 'spine') return component.kind === 'spine';
   if (operation.requires === 'video') return component.kind === 'video';
   const control = uiControlDefinition(project, component);

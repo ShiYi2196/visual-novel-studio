@@ -15,10 +15,13 @@ export function StoryConnectionFields({ project, source, port, commit, onLocateS
   const sourceLocation = storyNodeLocation(project, source.id);
   const option = source.kind === 'choice' ? source.choices.find(item => item.id === port) : undefined;
   const hotspot = source.kind === 'interaction' ? source.hotspots.find(item => item.id === port) : undefined;
+  const exit = source.kind === 'exploration' ? source.exits.find(item => item.id === port) : undefined;
+  const trigger = exit && project.scenes.find(scene => scene.id === source.sceneId)?.objects?.find(object => object.id === exit.objectId);
   const guide = source.kind === 'condition'
     ? { text: `此线在条件${port === 'yes' ? '满足' : '不满足'}时执行；判断参数在来源节点设置。`, label: '编辑来源条件' }
     : option ? { text: `选项“${option.text || '未命名选项'}”的文字和出现条件在来源节点设置。`, label: '编辑来源选项' }
     : hotspot ? { text: '互动区域的名称、范围和触发条件在来源节点设置。', label: '编辑来源条件' }
+    : exit ? { text: trigger ? '玩家进入「' + trigger.name + '」后沿此线前往后续剧情。' : '请在来源节点重新选择本场景的触发区。', label: '编辑探索出口' }
     : source.kind === 'set' && source.when ? { text: '修改状态的执行条件在来源节点设置。', label: '编辑来源条件' } : undefined;
   const changeTarget = (targetId?: string) => {
     try {

@@ -6,7 +6,7 @@ import { uiInspectorAppearanceStates, uiInspectorStateNames as stateNames } from
 import { inspectorPreviewFrame, inspectorPreviewSubtree } from '../core/ui-inspector-preview';
 import type { UiPropertyControlSnapshot } from '../core/ui-property-control-snapshot';
 import { uiActionAvailable } from '../core/ui-availability';
-import { UiComponentContent, uiComponentPreviewStyle, type UiPreviewBindings } from './UiComponentVisual';
+import { renderUiComponentRows, UiComponentContent, uiComponentPreviewStyle, type UiPreviewBindings } from './UiComponentVisual';
 import { AuthoredPreferencePreview } from './PlayerPreferences';
 import type { AssetUrl } from './StageEditor';
 
@@ -52,12 +52,12 @@ function PreviewSurface({ project, frame, scene, assetUrl, state, name }: {
   const scale = Math.min(1, Math.max(0, size.width - 12) / Math.max(1, bounds.width), Math.max(0, size.height - 12) / Math.max(1, bounds.height));
   return <div ref={surface} className="ui-appearance-preview" data-ui-appearance-preview data-preview-state={state} role="img" aria-label={`${name}，${stateNames[state]}外观`}>
     {frame.rows.length ? scale > 0 && <div className="ui-inspector-preview-frame" inert style={{ width: bounds.width * scale, height: bounds.height * scale }}>
-      {frame.rows.map(({ component, state: visualState, geometry }) => {
+      {renderUiComponentRows(frame.rows, { project, assetUrl, scale, origin: bounds }, ({ component, state: visualState, geometry }, deferBadge) => {
         const values = scene.snapshots.get(component.id)?.values;
         return <div key={component.id} data-sample-id={component.id} data-preview-state={visualState} className={`ui-component ${component.kind}`} style={{ ...uiComponentPreviewStyle(project, component, scale, visualState, component, geometry), left: -bounds.x * scale, top: -bounds.y * scale }}>
           {component.kind === 'preference' || component.kind === 'preferenceChoice'
             ? <AuthoredPreferencePreview project={project} component={component} scale={scale} state={visualState} assetUrl={assetUrl} value={values?.numberValue ?? values?.booleanValue ?? values?.stringValue} />
-            : <UiComponentContent project={project} component={component} scale={scale} state={visualState} assetUrl={assetUrl} bindings={scene.bindings} />}
+            : <UiComponentContent project={project} component={component} scale={scale} state={visualState} assetUrl={assetUrl} deferBadge={deferBadge} bindings={scene.bindings} />}
         </div>;
       })}
     </div> : <span className="ui-preview-empty">当前没有可见内容</span>}

@@ -3,11 +3,13 @@ import { ArrowDown, ArrowUp, ChevronRight, Copy, Plus, Trash2 } from 'lucide-rea
 import { makeId, type Project, type StoryLine } from '../core/model';
 import { cloneData } from '../core/project-mutation';
 import { setLineText } from '../core/text-spans';
+import { setCreatorSpeaker } from '../core/creator-stage';
 import type { PerformanceTarget } from '../core/performance-workspace';
 import { findLine, type Commit } from './editor';
 import { editorPalette, readableColor } from './editor-theme';
 import { IconButton } from './components';
 import { LineEffects, lineTextEffectSummary } from './LineEffects';
+import type { ObjectEventReveal } from './ObjectEventFields';
 import { TextSelectionToolbar } from './TextSpanTools';
 import type { AssetUrl } from './StageEditor';
 
@@ -19,10 +21,13 @@ interface ScriptLineProps {
   getProject: () => Project;
   nodeId: string; line: StoryLine; index: number; lineCount: number;
   selected: boolean; expanded: boolean; textSelection?: ScriptTextSelection;
+  objectEventReveal?: ObjectEventReveal;
   palette: ReturnType<typeof editorPalette>;
   commit: Commit; playbackCommit: Commit; assetUrl: AssetUrl;
   /** New/copied rows need navigation; pointer/focus activation does not. */
   select: (nodeId: string, lineId: string) => void;
+  insertDialogue: (nodeId: string, lineId: string) => void;
+  openBatch: (nodeId: string, lineId: string) => void;
   activate: (nodeId: string, lineId: string) => void;
   focus: (nodeId: string, lineId: string) => void;
   toggle: (nodeId: string, lineId: string) => void;
@@ -63,16 +68,21 @@ const ScriptLineBody = memo(function ScriptLineBody(props: Omit<ScriptLineProps,
   });
   return <>
     <div className="line-gutter">
-      <span className="line-number">{number}</span>
+      <button type="button" className="line-number line-insert" aria-label={`在第${number}行后添加对白`} title="在这句后添加对白（Ctrl+Enter）" onClick={event => {
+        event.stopPropagation(); props.insertDialogue(nodeId, line.id);
+      }}><span>{number}</span><Plus size={14} /></button>
       {!line.silent && <button type="button" className={`line-expand${expanded ? ' is-open' : ''}`} aria-expanded={expanded} aria-label={`${expanded ? '收起' : '展开'}第${number}行台词文字演出`} title={summary.text || '设置这句台词的文字演出'} onClick={event => { event.stopPropagation(); toggle(nodeId, line.id); }}><ChevronRight size={14} />{!!summary.count && <span>{summary.count}</span>}</button>}
     </div>
     <div className="line-content">
-      <LineEffects project={project} nodeId={nodeId} line={line} number={number} commit={commit} playbackCommit={playbackCommit} assetUrl={assetUrl} select={() => activate(nodeId, line.id)} openBlueprint={openBlueprint} openPerformance={openPerformance} mode="stage" />
+      <LineEffects project={project} nodeId={nodeId} line={line} number={number} commit={commit} playbackCommit={playbackCommit} assetUrl={assetUrl} select={() => activate(nodeId, line.id)} openBlueprint={openBlueprint} openPerformance={openPerformance} mode="stage" objectEventReveal={props.objectEventReveal} />
       <div className="line-top">
         {line.silent ? <button className="text-button" onClick={() => edit('为演出添加对白', target => { delete target.silent; })}><Plus size={13} />仅演出 · 添加台词</button> : <select
           aria-label={`第${number}行说话人`} value={line.speakerId ?? ''}
           style={{ color: readableColor(project.characters.find(character => character.id === line.speakerId)?.color ?? palette.text, palette.input) }}
-          onChange={event => edit(`说话人 ${line.id}`, target => { target.speakerId = event.target.value || undefined; })}>
+          onChange={event => {
+            const speakerId = event.target.value || undefined;
+            commit(`说话人 ${line.id}`, draft => setCreatorSpeaker(draft, { nodeId, lineId: line.id }, speakerId));
+          }}>
           <option value="">旁白</option>{project.characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
         </select>}
         <div className="line-actions">
@@ -100,6 +110,12 @@ const ScriptLineBody = memo(function ScriptLineBody(props: Omit<ScriptLineProps,
       </div>
       {!line.silent && <textarea aria-label={`第${number}行对白`} className="dialogue-input" placeholder="输入对白或旁白…"
         rows={Math.max(1, Math.min(7, Math.ceil(line.text.length / 46)))} value={line.text}
+        aria-keyshortcuts="Control+Enter Control+Shift+Enter" title="Enter 换行，Ctrl+Enter 添加下一句，Ctrl+Shift+Enter 批量添加"
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          event.preventDefault(); event.stopPropagation();
+          if (!event.repeat) (event.shiftKey ? props.openBatch : props.insertDialogue)(nodeId, line.id);
+        }}
         onFocus={() => focus(nodeId, line.id)}
         onSelect={event => { const input = event.currentTarget; selectText(line.id, Array.from(input.value.slice(0, input.selectionStart)).length, Array.from(input.value.slice(0, input.selectionEnd)).length); }}
         onChange={event => edit(`对白 ${line.id}`, target => setLineText(target, event.target.value))} />}

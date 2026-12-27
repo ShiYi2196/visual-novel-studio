@@ -64,7 +64,7 @@ export function QuickPerformance({ project, source, sourceMap, scopes, initialSc
     return () => element?.close();
   }, []);
   const graphs = useMemo(() => availablePerformanceBlueprints(project), [project]);
-  const callableGraphs = useMemo(() => graphs.filter(graph => graph.kind !== 'ui'), [graphs]);
+  const callableGraphs = useMemo(() => graphs.filter(graph => !graph.native && graph.kind !== 'ui'), [graphs]);
   const choices = useMemo(() => withProjectGraphs({ ...project }, callableGraphs), [project, callableGraphs]);
   const actionCatalog = useMemo(() => stageActionCatalog(choices), [choices]);
   const actionChoices = useMemo(() => authorableActions.filter(([kind]) => actionCatalog.has(kind)), [actionCatalog]);

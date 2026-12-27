@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { blueprintNodeDefaults, callablePins, connectBlueprintPins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { prepareBlueprintTrial } from '../src/core/blueprint-trial-contract';
+import { runBlueprintTrial } from '../src/core/blueprint-trial';
+import { editorPageDirectory } from '../src/core/editor-page-directory';
+import { extensionCapabilityKeywords, installedExtensionCapabilities } from '../src/core/extension-capabilities';
+import { planExtension } from '../src/core/extensions';
+import { gamePresetCall } from '../src/core/game-presets';
+import { createProject, projectSchema } from '../src/core/model';
+import { createStoryNode, gameCallTargets } from '../src/core/story-node-creation';
+import { presetCommandItems, textAssistance } from '../src/core/text-completion';
+import { applyTextScript, presetArgumentReference } from '../src/core/text-script';
+import { previewUiLogic } from '../src/core/ui-logic-preview';
+import { validateProject } from '../src/core/validate';
+import { ComponentResourceDetails, ExtensionCapabilityDetails } from '../src/renderer/ExtensionComponentDetails';
+import { editorPageOptions } from '../src/renderer/editor-page-options';
+import { addUiScriptBehavior } from '../src/renderer/ui-behavior-authoring';
+import { filterUiComponentMenuOptions, uiComponentDefinitionOptions } from '../src/renderer/ui-component-menu-options';
+import { capabilityPackage, capabilityPackageId, capabilityProject } from './fixtures/extension-capabilities';
+import { expectCandidate, graphOf, install, numberInput, numberOutput, packageSource } from './helpers/extension-packages';
+
+const hidden = new Set([capabilityPackageId]);
+const receive = () => expectCandidate(install(capabilityProject(), capabilityPackage()));
+
+test('制作并安装扩展后只登记公开入口，复用实际蓝图的稳定引脚与可执行调用', () => {
+  const project = projectSchema.parse(receive());
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+  const source = project.extensions!.installed[0], ids = source.idMap;
+  const registry = installedExtensionCapabilities(project);
+  assert.deepEqual(registry.byPackage.get(source.id)?.map(entry => entry.kind).sort(), ['component', 'editorPage', 'gamePreset', 'node', 'node']);
+  assert.notEqual(ids.signal, 'signal');
+  assert.ok(!registry.byProjectId.has('signal') && !registry.byProjectId.has(ids.internal));
+  assert.ok(!registry.canAddNode(ids.internal) && !registry.canAddNode(ids.counter));
+  assert.ok(registry.canAddNode('local_flow'));
+  const signal = registry.byProjectId.get(ids.signal), reset = registry.byProjectId.get(ids.reset);
+  assert.ok(signal?.kind === 'node' && reset?.kind === 'node');
+  assert.equal(signal.nodeType, 'callFunction');
+  assert.equal(reset.nodeType, 'callMacro');
+  assert.equal(signal.graph, project.blueprints.find(graph => graph.id === ids.signal));
+  assert.deepEqual(signal.pins, callablePins(signal.graph));
+  assert.deepEqual(signal.pins.map(pin => pin.id), ['exec_in', 'arg_strength', 'exec_out', 'out_received']);
+  assert.equal(reset.graph.nodes.find(node => node.type === 'callFunction')?.properties.graphId, ids.internal);
+  assert.ok(extensionCapabilityKeywords(signal).includes('接收强度'));
+  const details = renderToStaticMarkup(createElement(ExtensionCapabilityDetails, { entry: signal }));
+  assert.match(details, /航标强度/);
+  assert.match(details, /接收强度/);
+
+  const caller = project.blueprints.find(graph => graph.id === 'local_flow')!;
+  const invoke = blueprintNodeDefaults(signal.nodeType), finish = blueprintNodeDefaults('setOutput');
+  invoke.properties = { graphId: signal.projectId, arg_strength: 9 };
+  finish.properties.outputId = 'total';
+  caller.nodes.push(invoke, finish);
+  caller.exposedOutputs.push(numberOutput('total', '核对数值'));
+  synchronizeBlueprintSignatures(project);
+  assert.equal(connectBlueprintPins(caller, caller.nodes[0].id, 'exec', invoke.id, 'exec_in'), undefined);
+  assert.equal(connectBlueprintPins(caller, invoke.id, 'exec_out', finish.id, 'exec_in'), undefined);
+  assert.equal(connectBlueprintPins(caller, invoke.id, 'out_received', finish.id, 'value'), undefined);
+  assert.ok(!installedExtensionCapabilities(project, hidden).canAddNode(signal.projectId));
+  assert.deepEqual(runBlueprintTrial(prepareBlueprintTrial(project, caller.id, {})).outputs, { total: 9 });
+  assert.equal(planExtension(project, { kind: 'remove', packageId: source.id }).canApply, false);
+});
+
+test('按参数名搜索扩展组件，字段类型、边界、初值和实际挂载沿用二版契约', () => {
+  const project = receive();
+  const id = project.extensions!.installed[0].idMap.counter;
+  const registry = installedExtensionCapabilities(project);
+  const entry = registry.byProjectId.get(id);
+  assert.ok(entry?.kind === 'component');
+  const [capacity] = entry.fields;
+  assert.equal(capacity.pin.id, 'capacity');
+  assert.equal(capacity.defaultValue, 4);
+  assert.equal(capacity.field?.max, 20);
+  const markup = renderToStaticMarkup(createElement(ComponentResourceDetails, { graph: entry.graph, graphs: project.blueprints, fields: entry.fields }));
+  for (const value of ['货舱容量', '页面显示', '最大 20', '默认 4', '货物']) assert.ok(markup.includes(value));
+  const definitions = [entry.graph];
+  const options = uiComponentDefinitionOptions(project.extensions, definitions, registry);
+  assert.deepEqual(filterUiComponentMenuOptions(options, '港口工具包 货舱容量').flatMap(group => group.options.map(item => item.id)), [id]);
+  assert.deepEqual(uiComponentDefinitionOptions(project.extensions, definitions, installedExtensionCapabilities(project, hidden)), []);
+  const instanceId = addUiScriptBehavior(project, 'local_page', 'local_host', id);
+  const page = project.ui.customPages.find(page => page.id === 'local_page')!;
+  const instance = page.components[0].scriptBehaviors!.find(item => item.id === instanceId)!;
+  const readState = () => {
+    const result = previewUiLogic(project, page.components, page.id, {}, [], { timed: true });
+    assert.equal(result.incomplete, false);
+    return Object.values(result.componentRuntime.instances).find(item => item.identity.hostId === 'local_host')?.state.remaining;
+  };
+  assert.equal(readState(), 4);
+  instance.inputs.capacity = { source: 'constant', value: 12 };
+  assert.equal(readState(), 12);
+  assert.equal(planExtension(project, { kind: 'remove', packageId: capabilityPackageId }).canApply, false);
+});
+
+test('编辑页随附的场景模板同步进入剧情添加、文本补全和编辑页菜单，隐藏后既有调用仍可解析', () => {
+  const project = receive(), before = structuredClone(project);
+  const source = project.extensions!.installed[0], ids = source.idMap;
+  assert.equal(source.manifest.provides.some(item => item.kind === 'gamePreset'), false);
+  const registry = installedExtensionCapabilities(project), filtered = installedExtensionCapabilities(project, hidden);
+  const page = registry.byProjectId.get(ids.harbor_editor), scene = registry.byProjectId.get(ids.harbor_template);
+  assert.ok(scene?.kind === 'gamePreset' && page?.kind === 'editorPage');
+  assert.deepEqual(page.templates, [scene.preset]);
+  assert.equal(scene.preset.pageId, ids.harbor_scene);
+  assert.ok(scene.preset.scene && !registry.canAddNode(scene.preset.scene.bindings.graphId));
+  assert.ok(scene.outputs.length >= 2);
+  assert.equal(editorPageOptions(project, registry).hasScene, true);
+  assert.equal(editorPageOptions(project, filtered).hasScene, false);
+  assert.deepEqual(editorPageDirectory(project, [], '', registry).flatMap(group => group.pages.map(item => item.id)), ['editor-page:' + page.projectId]);
+  assert.equal(editorPageDirectory(project, [], '港口 码头寻物', registry)[0]?.id, source.id);
+  assert.deepEqual(editorPageDirectory(project, [], '', filtered), []);
+  const [target] = gameCallTargets(project, registry);
+  assert.equal(target.id, scene.projectId);
+  assert.deepEqual(gameCallTargets(project, filtered), []);
+  const node = createStoryNode(project, project.scenes[0].id, target);
+  assert.ok(node.kind === 'minigame');
+  assert.equal(gamePresetCall(project, node).pageId, scene.preset.pageId);
+  const prefix = '@场景交互：';
+  const items = (menu: typeof registry) => textAssistance(project, prefix, prefix.length, true, undefined, { source: prefix, start: 0, end: prefix.length, menu })?.items;
+  const argument = presetArgumentReference(scene.name, scene.projectId);
+  assert.ok(items(registry)?.some(item => item.insertText === argument));
+  assert.ok(!items(filtered)?.some(item => item.insertText === argument));
+  assert.deepEqual(presetCommandItems(project, { source: '/', start: 0, end: 1, menu: filtered }), []);
+  const parsed = applyTextScript(project, prefix + argument + '\n旁白：返回码头。');
+  assert.ok(parsed.project.nodes.some(item => item.kind === 'minigame' && item.presetId === scene.projectId));
+  assert.deepEqual(project, before);
+});
+
+test('原有独立演出可作为函数节点，隐藏后不影响作品蓝图', () => {
+  const author = createProject();
+  const effect = graphOf(author, 'harbor_light', '港灯闪烁', [{ id: 'light_start', type: 'event' }], [], { kind: 'effect' });
+  const source = packageSource(capabilityPackageId, '1.0.0', author, [{ kind: 'blueprint', id: effect.id, name: effect.name }]);
+  const project = expectCandidate(install(capabilityProject(), source));
+  const id = project.extensions!.installed[0].idMap.harbor_light;
+  const entry = installedExtensionCapabilities(project).byProjectId.get(id);
+  assert.ok(entry?.kind === 'node' && entry.nodeType === 'callFunction');
+  const filtered = installedExtensionCapabilities(project, hidden);
+  assert.equal(filtered.canAddNode(id), false);
+  assert.equal(filtered.canAddNode('local_flow'), true);
+});
+
+test('同名扩展按来源分开，更新、缺失、解除关联和移除按当前项目重建目录', () => {
+  function source(id: string, version: string, initial: number) {
+    const author = createProject();
+    const graph = graphOf(author, 'echo', id === capabilityPackageId ? '航标校准' : '浮标校准', [{ id: 'entry', type: 'event' }], [], { exposedInputs: [numberInput('amount', '校准量', initial)] });
+    return packageSource(id, version, author, [{ id: graph.id, name: graph.name, kind: 'blueprint' }], { name: '校准工具' });
+  }
+  const first = expectCandidate(install(createProject(), source(capabilityPackageId, '1.0.0', 2)));
+  const both = expectCandidate(install(first, source('example.other', '1.0.0', 3)));
+  const [owner, other] = both.extensions!.installed;
+  const ownId = owner.idMap.echo, otherId = other.idMap.echo;
+  assert.notEqual(ownId, otherId);
+  const updated = expectCandidate(install(both, source(capabilityPackageId, '1.1.0', 5)));
+  const registry = installedExtensionCapabilities(updated, hidden);
+  const entry = registry.byProjectId.get(ownId);
+  assert.ok(entry?.kind === 'node');
+  assert.equal(entry.source.version, '1.1.0');
+  assert.equal(entry.pins.find(pin => pin.id === 'arg_amount')?.defaultValue, 5);
+  assert.equal(registry.canAddNode(ownId), false);
+  assert.equal(registry.canAddNode(otherId), true);
+  assert.equal(installedExtensionCapabilities(updated).canAddNode(ownId), true);
+  const edited = structuredClone(updated);
+  const live = edited.blueprints.find(graph => graph.id === ownId)!;
+  live.name = '项目中的校准工具';
+  live.exposedInputs[0].name = '新校准量';
+  const changed = installedExtensionCapabilities(edited).byProjectId.get(ownId);
+  assert.ok(changed?.kind === 'node' && changed.name === live.name && changed.pins[1].name === '新校准量');
+  edited.blueprints = edited.blueprints.filter(graph => graph !== live);
+  const missing = installedExtensionCapabilities(edited);
+  assert.equal(missing.byProjectId.has(ownId), false);
+  assert.match(missing.problems.get(ownId)!, /缺少/);
+  const detached = expectCandidate(planExtension(updated, { kind: 'detach', packageId: owner.id }));
+  const local = installedExtensionCapabilities(detached, hidden);
+  assert.ok(local.canAddNode(ownId) && !local.byProjectId.has(ownId));
+  assert.ok(detached.blueprints.some(graph => graph.id === ownId));
+  const removed = expectCandidate(planExtension(updated, { kind: 'remove', packageId: owner.id }));
+  assert.deepEqual([...installedExtensionCapabilities(removed).byProjectId.keys()], [otherId]);
+  assert.ok(!removed.blueprints.some(graph => graph.id === ownId));
+});
+
+test('组件格式错误、脚本校验失败或资源映射失配时不从安装基准补出入口', () => {
+  const project = receive(), source = project.extensions!.installed[0];
+  const { counter, signal, reset } = source.idMap;
+  const graph = project.blueprints.find(graph => graph.id === counter)!;
+  graph.script = { language: 'vns-ts', version: 2, source: 'invalid' };
+  source.idMap.signal = 'wrong_id';
+  const macro = project.blueprints.find(graph => graph.id === reset)!;
+  macro.kind = 'ui';
+  const registry = installedExtensionCapabilities(project);
+  for (const id of [counter, signal, reset]) {
+    assert.ok(!registry.byProjectId.has(id));
+    assert.equal(registry.canAdd(id), false);
+  }
+  assert.ok(registry.problems.has(counter) && registry.problems.has(signal) && registry.problems.has(reset));
+  macro.kind = 'function';
+  macro.script = { language: 'vns-ts', version: 2, source: 'invalid' };
+  const invalid = installedExtensionCapabilities(project);
+  assert.ok(invalid.problems.has(reset) && !invalid.canAddNode(reset));
+  project.ui.customPages = project.ui.customPages.filter(page => page.id !== source.idMap.harbor_scene);
+  const broken = installedExtensionCapabilities(project);
+  assert.deepEqual(gameCallTargets(project, broken), []);
+  assert.deepEqual(editorPageDirectory(project, [], '', broken), []);
+  assert.ok(broken.problems.has(source.idMap.harbor_editor));
+});

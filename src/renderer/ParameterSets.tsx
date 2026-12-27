@@ -3,12 +3,15 @@ import { ArrowLeft, FolderCog, Plus, Search, SlidersHorizontal, Trash2, X } from
 import type { Project, Variable } from '../core/model';
 import { convertPlayerSettingsToGameRuntime } from '../core/game-runtime';
 import { addParameter, addParameterSet, builtinParameterSets, changeParameterSetDefaults, copyParameter, copyParameterSet, gameParametersId, moveParameter, parameterAssignment, parameterDisplayValue, parameterKindNames, parameterNameProblem, parameterValueText, parameterSetDefaults, parameterSetFor, parameterSets, parameterTypeName, pasteParameter, type ParameterKind, removeParameterSet, renameParameterSet, storyParametersId, type ParameterClipboard } from '../core/parameter-sets';
-import { changeParameterKind, removeParameter, renameParameter, type ParameterUsage } from '../core/parameter-usages';
+import { changeParameterKind, removeParameter, renameParameter, type ParameterUsage, type ParameterUsageEntry } from '../core/parameter-usages';
+import { sceneTriggerProtection } from '../core/scene-world';
 import { completionScore } from '../core/text-completion';
 import { formatNumber, playerPreferenceKeys, preferenceInfo, type PlayerPreference } from '../core/preferences';
 import { PreferenceDetails } from './PreferenceDetails';
 import { Empty, IconButton, ToolbarMenu } from './components';
 import type { Commit } from './editor';
+import type { AssetUrl } from './StageEditor';
+import { lazyWorkspace } from './lazy-workspace';
 import type { ResourceSelection } from './Inspector';
 import { ParameterDetails } from './ParameterDetails';
 import { ParameterContextMenu, type ParameterMenuAction } from './ParameterContextMenu';
@@ -21,11 +24,13 @@ import { dragProjectParameter } from './ParameterReferenceField';
 import './parameter-sets.css';
 
 type Target = { kind: 'set' | 'variable'; id: string };
+type SceneTarget = { projectId: string; sceneId: string; objectId?: string; prefabId?: string };
+const SceneWorldDialog = lazyWorkspace('场景布置', () => import('./SceneWorldDialog').then(module => module.SceneWorldDialog), 'overlay', props => props.close());
 const noVariables: Variable[] = [];
 const noPreferences: PlayerPreference[] = [];
 let sharedClipboard: ParameterClipboard | undefined;
 
-export function ParameterSets({ project, commit, resource, select, openUi, onActiveSelection, initialSetId, locate }: { initialSetId?: string; project: Project; commit: Commit; resource?: ResourceSelection; select: (resource: ResourceSelection) => void; openUi?: (id: string, pageId?: string) => void; onActiveSelection?: (selection?: { setId: string; variableId?: string }) => void; locate?: (usage: ParameterUsage) => void }) {
+export function ParameterSets({ project, commit, assetUrl, resource, select, openUi, onActiveSelection, initialSetId, locate: locateExternal }: { initialSetId?: string; project: Project; commit: Commit; assetUrl: AssetUrl; resource?: ResourceSelection; select: (resource: ResourceSelection) => void; openUi?: (id: string, pageId?: string) => void; onActiveSelection?: (selection?: { setId: string; variableId?: string }) => void; locate?: (usage: ParameterUsage) => void }) {
   const workspace = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const contextOrigin = useRef<HTMLElement | undefined>(undefined);
@@ -54,9 +59,22 @@ export function ParameterSets({ project, commit, resource, select, openUi, onAct
   const [context, setContext] = useState<{ x: number; y: number; target?: Target; move?: boolean }>();
   const [renaming, setRenaming] = useState<{ target: Target; name: string }>();
   const [changing, setChanging] = useState<ParameterChange>();
+  const [sceneTarget, setSceneTarget] = useState<SceneTarget>();
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState('');
   const [nameError, setNameError] = useState('');
+  const locate = ({ key, label, location }: ParameterUsageEntry) => {
+    if (location.kind === 'sceneObject') {
+      const owner = project.scenes.find(scene => scene.id === location.sceneId);
+      if (!owner?.objects?.some(object => object.id === location.objectId)) return setNotice('场景对象已移除。');
+      setSceneTarget({ projectId: project.id, sceneId: owner.id, objectId: location.objectId });
+    } else if (location.kind === 'scenePrefab') {
+      if (!project.scenePrefabs?.some(prefab => prefab.id === location.prefabId)) return setNotice('场景预制体已移除。');
+      const owner = project.scenes.find(scene => scene.objects?.some(object => object.prefabId === location.prefabId)) ?? project.scenes[0];
+      if (!owner) return setNotice('请先创建一个场景，再打开预制体。');
+      setSceneTarget({ projectId: project.id, sceneId: owner.id, prefabId: location.prefabId });
+    } else locateExternal?.({ key, label, location });
+  };
   const remember = (value?: ParameterClipboard) => { sharedClipboard = value; setClipboard(value); };
   const closeContext = useCallback(() => {
     setContext(undefined);
@@ -182,7 +200,7 @@ export function ParameterSets({ project, commit, resource, select, openUi, onAct
   const paste = (value = clipboard) => attempt(() => {
     if (!value) return;
     let result: { setId: string; variableId?: string } | undefined;
-    commit(value.kind === 'variable' && value.cut ? '移动参数' : '粘贴参数', draft => { result = pasteParameter(draft, value, set?.id); });
+    if (commit(value.kind === 'variable' && value.cut ? '移动参数' : '粘贴参数', draft => { result = pasteParameter(draft, value, set?.id); }) === false) return;
     setSetId(result!.setId); setQuery(''); setSelectedPreference(undefined); setSelectedId(result!.variableId);
     if (result!.variableId) select({ kind: 'variable', id: result!.variableId });
     if (value.kind === 'variable' && value.cut) remember(undefined);
@@ -213,7 +231,10 @@ export function ParameterSets({ project, commit, resource, select, openUi, onAct
     if (setId === target.id) setSetId(storyParametersId);
     setFocusedSetId(undefined); setNotice('分组已移除，参数已移至故事状态；引用、保存和恢复配置已保留。');
   });
-  const move = (id: string, destination: string) => attempt(() => { commit('移动参数', draft => moveParameter(draft, id, destination)); setSetId(destination); setQuery(''); chooseVariable(id); });
+  const move = (id: string, destination: string) => attempt(() => {
+    if (commit('移动参数', draft => moveParameter(draft, id, destination)) === false) return;
+    setSetId(destination); setQuery(''); chooseVariable(id);
+  });
   const copyReference = (id: string) => {
     const variable = byId.get(id);
     if (variable) void navigator.clipboard.writeText(parameterAssignment(project, variable)).then(() => setNotice('已复制文本引用。'), () => setNotice('无法写入系统剪贴板。'));
@@ -259,7 +280,14 @@ export function ParameterSets({ project, commit, resource, select, openUi, onAct
   const menuActions = (): ParameterMenuAction[] => {
     const target = context?.target;
     const variable = target?.kind === 'variable' ? byId.get(target.id) : undefined;
-    if (context?.move && variable) return sets.map(destination => ({ label: destination.name, disabled: parameterSetFor(project, variable).id === destination.id, run: () => move(variable.id, destination.id) }));
+    if (context?.move && variable) {
+      const currentId = parameterSetFor(project, variable).id;
+      const boundToTrigger = !!sceneTriggerProtection(project, variable.id);
+      return sets.map(destination => ({
+        label: destination.name, disabled: currentId === destination.id || boundToTrigger && destination.kind !== 'story',
+        run: () => move(variable.id, destination.id),
+      }));
+    }
     const actions: ParameterMenuAction[] = [];
     if (target) {
       // A game value needs only one parameter, so it can be moved but not copied.
@@ -324,10 +352,11 @@ export function ParameterSets({ project, commit, resource, select, openUi, onAct
       const index = variables.findIndex(variable => variable.id === changing.id);
       const nextVariable = variables[index + 1] ?? variables[index - 1];
       const nextPreference = !nextVariable ? preferences.at(-1) : undefined;
-      commit(changing.kind ? '更改参数类型' : replacement ? '替换引用并删除参数' : '删除参数', draft => {
+      const accepted = commit(changing.kind ? '更改参数类型' : replacement ? '替换引用并删除参数' : '删除参数', draft => {
         if (changing.kind) changeParameterKind(draft, changing.id, changing.kind);
         else removeParameter(draft, changing.id, replacement);
       }, { separate: true });
+      if (accepted === false) throw new Error('当前无法修改参数，请稍后重试。');
       if (!changing.kind) {
         setSelectedId(nextVariable?.id);
         setSelectedPreference(nextVariable ? undefined : nextPreference);
@@ -336,6 +365,10 @@ export function ParameterSets({ project, commit, resource, select, openUi, onAct
       }
       setChanging(undefined); setNotice('修改已应用，可用 Ctrl+Z 撤销。');
     }} />}
+    {sceneTarget?.projectId === project.id && <SceneWorldDialog
+      key={[project.id, sceneTarget.sceneId, sceneTarget.objectId, sceneTarget.prefabId].join('/')}
+      project={project} sceneId={sceneTarget.sceneId} initialObjectId={sceneTarget.objectId} initialPrefabId={sceneTarget.prefabId}
+      assetUrl={assetUrl} commit={commit} busy={false} close={() => setSceneTarget(undefined)} />}
   </div>;
 }
 

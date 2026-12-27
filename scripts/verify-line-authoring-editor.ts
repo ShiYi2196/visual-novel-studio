@@ -3,9 +3,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
+import { createBlueprintInputReader } from '../src/core/blueprint-input-reader';
 import { addLineTrack, createLinePerformance, putLineCue } from '../src/core/line-performance';
 import type { ActorMotionDefinition, Project, StageAction } from '../src/core/model';
 import { lineAuthoringProjectFormat, withAuthorWorkflowFormat } from '../src/core/project-format';
+import { validateProject } from '../src/core/validate';
 import { storyFlowEditorFixture, storyFlowVoicePath, storyFlowVoiceWav } from '../tests/fixtures/story-flow-editor';
 import type { DesktopAcceptanceContext, DesktopAcceptanceFixture } from './lib/modular-desktop-context';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
@@ -126,8 +130,11 @@ async function clocksAndModes(context: DesktopAcceptanceContext) {
   await context.check('文本指令打开独立演出窗口，绝对 5 秒起演，预览原点 2 秒', async () => {
     await textLine(page); await expand(page); await expect(choice(page)).toHaveValue(sheetId);
     await number(clock(page), 2); await expect(editor(page).locator('.line-sheet-clock output')).toHaveText('尚未开始');
+    await expect(button(editor(page), '显示本句台词')).toBeDisabled();
+    await expect(button(editor(page), '播放本句配音')).toBeDisabled();
     await button(preview(page), '从此处预览').click(); await expectNumber(clock(page), 0);
     await number(local(page), .5); await expectNumber(clock(page), 3.5);
+    await expect(button(editor(page), '显示本句台词')).toBeEnabled();
     await number(clock(page), 4.25); await expectNumber(local(page), 1.25);
     await number(clock(page), 7.25); await expect(editor(page).locator('.line-sheet-clock output')).toHaveText('已结束');
     await number(local(page), .5); await context.capture('01-relative-clock');
@@ -149,6 +156,7 @@ async function clocksAndModes(context: DesktopAcceptanceContext) {
   await context.check('文本新建演出，流程按行打开既有演出并另建一份', async () => {
     await textLine(page, emptyWords, emptyId); await expand(page);
     await button(preview(page), '＋ 新建本句演出').click(); await expect(editor(page)).toBeVisible();
+    await expect(editor(page)).toContainText('本句尚无配音');
     created = await choice(page).inputValue(); assert.ok(created && created !== sheetId);
     await closeLineSheet(page); await context.save(); await flowLine(page, emptyWords, emptyId); await expand(page);
     await expect(choice(page)).toHaveValue(created); await button(preview(page), '＋ 新建本句演出').click();
@@ -183,9 +191,17 @@ async function authorTracks(context: DesktopAcceptanceContext) {
   const pane = editor(page), other = field(pane, '添加演出轨道'), addActor = field(pane, '添加角色轨道'), addPreset = field(pane, '添加角色动画预设');
   const chooseActor = (name: string) => row(page, 'actor').locator('.timeline-object-select').filter({ hasText: name }).click();
   await context.check('台词与配音分别定点：静音拖头，实播先配音后台词', async () => {
-    await number(local(page), .4); await other.selectOption('voice');
+    await number(local(page), .4); await button(pane, '播放本句配音').click();
     await number(local(page), 1.2); await other.selectOption('dialogue');
     await expect(button(pane, '播放本句配音，0.4 秒')).toBeVisible(); await expect(button(pane, '显示本句台词，1.2 秒')).toBeVisible();
+    const locateVoice = pane.getByRole('button', { name: /^定位配音.*0\.400 秒/ });
+    const locateWords = pane.getByRole('button', { name: /^定位台词.*1\.200 秒/ });
+    await number(local(page), 2.5);
+    await locateVoice.click(); await expectNumber(local(page), .4);
+    await expect(button(pane, '播放本句配音，0.4 秒')).toHaveAttribute('aria-pressed', 'true');
+    await locateWords.focus(); await page.keyboard.press('Enter'); await expectNumber(local(page), 1.2);
+    await expect(button(pane, '显示本句台词，1.2 秒')).toHaveAttribute('aria-pressed', 'true');
+    await expect(mediaCue(page, 'voice')).toHaveCount(1); await expect(mediaCue(page, 'dialogue')).toHaveCount(1);
     const audioEvents: VoiceSample[] = [];
     await page.exposeFunction('recordLineVoiceStart', (event: typeof audioEvents[number]) => audioEvents.push(event));
     await page.evaluate(() => {
@@ -279,8 +295,286 @@ async function authorTracks(context: DesktopAcceptanceContext) {
     await context.capture('07-saved-reopened');
     await closeLineSheet(context.page);
   });
+  await context.check('浅色窄窗口定位已保存的台词与配音，另一张演出不会重复添加', async () => {
+    await context.setTheme('codexLight');
+    await context.setWindowWidth(1090);
+    const current = context.page;
+    await textLine(current, words + '轮到我们。'); await expand(current);
+    await editor(current).getByRole('button', { name: /^定位台词/ }).click();
+    await expectNumber(local(current), 1.2);
+    await context.assertNoHorizontalOverflow('本句触发点工具条', editor(current).locator('.line-sheet-tools'));
+    await context.capture('08-marker-small');
+    await button(preview(current), '＋ 新建本句演出').click();
+    await expect(editor(current).getByRole('button', { name: /^台词已在演出 1/ })).toBeDisabled();
+    await expect(editor(current).getByRole('button', { name: /^配音已在演出 1/ })).toBeDisabled();
+    await context.capture('09-marker-owner');
+    await closeLineSheet(current);
+    const saved = await context.save();
+    assert.ok(edited); assert.deepEqual(getSheet(saved), getSheet(edited));
+    assert.equal(getLine(saved).actions.filter(action => action.kind === 'linePerformance').length, 2);
+  });
+}
+
+async function interfaceCues(context: DesktopAcceptanceContext) {
+  await context.check('从触发点菜单添加隐藏和显示，检查两个时间点之间的画面', async () => {
+    const { page } = context;
+    await textLine(page);
+    await expand(page);
+    const pane = editor(page);
+    await number(local(page), 0);
+    await button(pane, '显示本句台词').click();
+    for (const [seconds, kind] of [[.5, 'hideInterface'], [1.5, 'showInterface']] as const) {
+      await number(local(page), seconds);
+      await button(pane, '触发点').click();
+      await field(pane, '选择指令触发点').selectOption(kind);
+    }
+    await expect(button(pane, '隐藏界面，0.5 秒')).toBeVisible();
+    await expect(button(pane, '显示界面，1.5 秒')).toBeVisible();
+    await number(local(page), 1);
+    await expect(preview(page).locator('.preview-stage-frame')).not.toContainText(words);
+    await expect(sprite(page, 'keeper')).toBeVisible();
+    await context.capture('01-interface-hidden');
+    await number(local(page), 2);
+    await expect(preview(page).locator('.preview-stage-frame')).toContainText(words);
+    await context.capture('02-interface-restored');
+    await closeLineSheet(page);
+    const sheet = getSheet(await context.save());
+    const cues = sheet.cues.filter(cue => cue.action.kind === 'hideInterface' || cue.action.kind === 'showInterface');
+    assert.deepEqual(cues.map(cue => [cue.at, cue.action.kind]), [[.5, 'hideInterface'], [1.5, 'showInterface']]);
+  });
+  await context.check('重新打开工程，在浅色主题下向前回看，并确认界面按时恢复', async () => {
+    await context.reopen();
+    await context.setTheme('codexLight');
+    const { page } = context;
+    await textLine(page);
+    await expand(page);
+    const stage = preview(page).locator('.preview-stage-frame');
+    await number(local(page), 2);
+    await expect(stage).toContainText(words);
+    await number(local(page), .8);
+    await expect(stage).not.toContainText(words);
+    await context.capture('03-interface-back');
+    await number(local(page), .2);
+    await expect(stage).toContainText(words);
+    await context.capture('04-interface-before');
+    await closeLineSheet(page);
+  });
+}
+
+async function blueprintFixture(options: DesktopAcceptanceFixture) {
+  const project = await fixture(options);
+  const tide = createBlueprintGraph('function', '记录潮位');
+  tide.id = 'record_tide';
+  const target = blueprintPin('level', '目标潮位', 'input', 'number', 3);
+  tide.exposedInputs.push(target);
+  tide.exposedOutputs.push(blueprintPin('receipt', '登记回执', 'output', 'number', 0));
+  const input = createBlueprintInputReader(target), write = blueprintNodeDefaults('setVariable', 2);
+  write.properties = { variableId: 'tide_level', value: 0 };
+  tide.nodes.push(input, write);
+  const bell = blueprintFromPerformance(project, [{ kind: 'sound', assetId: 'bell' }], '鸣响船铃');
+  bell.id = 'ring_bell';
+  const delay = blueprintFromPerformance(project, [{ kind: 'pause', seconds: .25 }], '等待浪退');
+  delay.kind = 'macro'; delay.id = 'wait_wave';
+  const page = createBlueprintGraph('function', '仅供页面调用');
+  page.id = 'page_only'; page.requiredCapabilities = ['page'];
+  const character = createBlueprintGraph('character', '守灯人专属事件');
+  character.id = 'keeper_only';
+  project.blueprints.push(tide, bell, delay, page, character);
+  synchronizeBlueprintSignatures(project);
+  assert.equal(connectBlueprintPins(tide, tide.nodes[0].id, 'exec', write.id, 'exec_in'), undefined);
+  assert.equal(connectBlueprintPins(tide, input.id, 'value', write.id, 'value'), undefined);
+  return withAuthorWorkflowFormat(project);
+}
+
+async function blueprintCues(context: DesktopAcceptanceContext) {
+  const before = await context.read();
+  const openParameters = async (pane: Locator) => {
+    const summary = pane.locator('.line-cue-detail summary').filter({ hasText: '指令参数' });
+    if (!await pane.locator('.line-cue-detail > details[open]').count()) await summary.click();
+    await expect(field(pane, '目标潮位')).toBeVisible();
+  };
+  await context.check('指令轨列出已安装的独立蓝图，排除角色事件和页面依赖', async () => {
+    const { page } = context;
+    await textLine(page); await expand(page);
+    const pane = editor(page);
+    await number(local(page), .75);
+    await button(pane, '触发点').click();
+    const picker = field(pane, '选择指令触发点');
+    await expect(picker.locator('option[value="blueprint"], option[value="linePerformance"]')).toHaveCount(0);
+    const graphs = picker.locator('optgroup[label="调用蓝图"]');
+    for (const [id, name] of [['record_tide', '记录潮位'], ['ring_bell', '鸣响船铃'], ['wait_wave', '等待浪退']]) {
+      await expect(graphs.locator(`option[value="graph:${id}"]`)).toHaveText(name);
+    }
+    await expect(picker.locator('option[value="graph:page_only"], option[value="graph:keeper_only"]')).toHaveCount(0);
+    await picker.selectOption('graph:record_tide');
+    await expect(button(pane, '记录潮位，0.75 秒')).toHaveAttribute('aria-pressed', 'true');
+    await expectNumber(cueField(page), .75);
+    await openParameters(pane);
+    await expect(pane.locator('.line-cue-detail option[value="page_only"], .line-cue-detail option[value="keeper_only"]')).toHaveCount(0);
+    await expect(field(pane, '输入来源 目标潮位')).toHaveCount(0);
+    await expect(field(pane, '接收结果 登记回执')).toHaveCount(0);
+    await expect(pane).toContainText('提前换句会取消尚未执行的步骤');
+    await expect(field(pane, '目标潮位')).toBeDisabled();
+    await expectNumber(field(pane, '目标潮位'), 3);
+  });
+  await context.check('同一蓝图两个触发点各自保留固定值或默认值，整表等待随工程保存', async () => {
+    const { page } = context, pane = editor(page);
+    await field(pane, '单独设置目标潮位').check();
+    await number(field(pane, '目标潮位'), 8.5);
+    await expectNumber(field(pane, '目标潮位'), 8.5);
+    await field(pane, '等演出结束再继续').check();
+    await expect(pane).toContainText('等蓝图结束后继续剧情');
+    await context.capture('01-blueprint-fixed');
+    for (const [at, id] of [[1.5, 'record_tide'], [2, 'ring_bell'], [2.5, 'wait_wave']] as const) {
+      await number(local(page), at);
+      await button(pane, '触发点').click();
+      await field(pane, '选择指令触发点').selectOption('graph:' + id);
+      await expectNumber(cueField(page), at);
+    }
+    await closeLineSheet(page);
+    const saved = await context.save(), sheet = getSheet(saved);
+    assert.equal(sheet.waitForEnd, true);
+    const calls = sheet.cues.filter(point => point.action.kind === 'blueprint');
+    assert.deepEqual(calls.map(({ at, action }) => [at, action]), [
+      [.75, { kind: 'blueprint', blueprintId: 'record_tide', inputs: { level: 8.5 } }],
+      [1.5, { kind: 'blueprint', blueprintId: 'record_tide' }],
+      [2, { kind: 'blueprint', blueprintId: 'ring_bell' }],
+      [2.5, { kind: 'blueprint', blueprintId: 'wait_wave' }],
+    ]);
+    assert.ok(calls.every(point => sheet.tracks.some(track => track.id === point.trackId && track.kind === 'command')));
+    assert.deepEqual(sheet.cues.filter(point => point.action.kind !== 'blueprint'), getSheet(before).cues);
+    assert.deepEqual(saved.blueprints, before.blueprints);
+    assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error' && issue.lineId === lineId), []);
+    context.evidence.blueprintCues = calls;
+  });
+  await context.check('重新打开工程后核对触发点名、时刻、参数隔离和等待提示', async () => {
+    await context.reopen();
+    const { page } = context, pane = editor(page);
+    await textLine(page); await expand(page);
+    await expect(field(pane, '等演出结束再继续')).toBeChecked();
+    for (const [at, value, fixed] of [[1.5, 3, false], [.75, 8.5, true]] as const) {
+      await button(pane, `记录潮位，${at} 秒`).click();
+      await expectNumber(cueField(page), at);
+      await openParameters(pane);
+      await expect(field(pane, '单独设置目标潮位')).toBeChecked({ checked: fixed });
+      await expectNumber(field(pane, '目标潮位'), value);
+      await expect(pane).toContainText('等蓝图结束后继续剧情');
+    }
+    await context.capture('02-blueprint-reopened');
+    await closeLineSheet(page);
+  });
+}
+
+async function chapterFixture(options: DesktopAcceptanceFixture) {
+  const project = await fixture(options);
+  const sheet = getSheet(project);
+  sheet.cues = [];
+  getLine(project).actions = [
+    { kind: 'background', assetId: 'keeper_image', transition: 'none' },
+    sheet,
+    { kind: 'background', assetId: 'sailor_image', transition: 'dissolve', duration: 1, wait: false },
+    { kind: 'pause', seconds: .5 },
+  ];
+  const next = getLine(project, 'arrival_repeat');
+  next.textPresentation = { speed: 'instant' };
+  const last = getLine(project, emptyId);
+  last.textPresentation = { speed: 'instant' };
+  last.actions = [{ kind: 'pause', seconds: .5 }, { kind: 'chapter', title: '靠岸', subtitle: '', duration: .5, effect: 'none', wait: false }];
+  return project;
+}
+
+async function chapterOverlay(context: DesktopAcceptanceContext) {
+  const seek = (seconds: number) => number(field(storySidePreview(context.page), '定位演出时间（秒）'), seconds);
+  const expectOverlay = async (frame: Locator, title: string, dialogue: string, elapsed: number) => {
+    const layer = frame.locator('.preview-scene-layers > [data-stage-chapter-layer]');
+    await expect(layer).toHaveCount(1);
+    await expect(layer).toHaveCSS('pointer-events', 'none');
+    await expect(layer.locator('.chapter-preview')).toHaveAttribute('data-elapsed', String(elapsed));
+    await expect(layer.locator('.chapter-preview-presence')).toHaveCSS('opacity', '1');
+    await expect(layer.locator('.chapter-preview-letters')).toBeVisible();
+    await expect(layer.locator('.chapter-preview-letters')).toContainText(title);
+    await expect(frame.locator('.ui-dialogue-preview')).toBeVisible();
+    await expect(frame.locator('.ui-dialogue-preview')).toContainText(dialogue);
+  };
+  await context.check('从触发点菜单添加并行标题，背景转场和本句对白同时可见', async () => {
+    const { page } = context;
+    await textLine(page);
+    await expand(page);
+    const pane = editor(page);
+    await number(local(page), 0);
+    await button(pane, '触发点').click();
+    await expect(field(pane, '选择指令触发点').locator('option[value="blueprint"]')).toHaveCount(0);
+    await field(pane, '选择指令触发点').selectOption('chapter');
+    await pane.locator('.line-cue-detail summary').filter({ hasText: '指令参数' }).click();
+    await field(pane, '章节标题').fill('潮起');
+    await field(pane, '章节副标题').fill('清晨');
+    await number(field(pane, '章节时长（秒）'), 2);
+    await field(pane, '章节动效').selectOption('none');
+    const frame = preview(page).locator('.preview-stage-frame');
+    await number(clock(page), .75);
+    await expect(frame.locator('.text-stage-world > .text-stage-background')).toBeVisible();
+    await expect(frame.locator('.preview-transition-ghost')).toBeVisible();
+    await expectOverlay(frame, '潮起', words, .75);
+    await context.capture('01-chapter-dialogue');
+    const wait = pane.getByRole('checkbox', { name: '等待章节标题播放完毕', exact: true });
+    await expect(wait).not.toBeChecked();
+    await wait.check();
+    await expect(pane.getByText(/已排好时间的轨道照常播放/)).toBeVisible();
+    await number(clock(page), .75);
+    await expect(frame.locator('[data-stage-chapter-layer]')).toContainText('潮起');
+    await expect(frame).not.toContainText(words);
+    await context.capture('01b-chapter-wait');
+    await number(clock(page), 2.5);
+    await expect(frame.locator('.ui-dialogue-preview')).toContainText(words);
+    await wait.uncheck();
+    await number(clock(page), 2);
+    await expect(frame.locator('[data-stage-chapter-layer]')).toHaveCount(0);
+    await expect(frame.locator('.ui-dialogue-preview')).toContainText(words);
+    await closeLineSheet(page);
+    const saved = getSheet(await context.save()).cues.find(cue => cue.action.kind === 'chapter');
+    assert.ok(saved?.at === 0 && saved.action.kind === 'chapter' && saved.action.wait === false && saved.action.duration === 2);
+    await expectOverlay(storySidePreview(page).locator('.preview-stage-frame'), '潮起', words, .5);
+  });
+  await context.check('下一句继承已播的半秒，剩余时间到期后可回拖', async () => {
+    await context.reopen();
+    const { page } = context;
+    const stage = storySidePreview(page).locator('.preview-stage-frame');
+    await textLine(page, '灯还亮着。', 'arrival_repeat');
+    await expectOverlay(stage, '潮起', '灯还亮着。', .5);
+    await seek(1.5);
+    await expect(stage.locator('[data-stage-chapter-layer]')).toHaveCount(0);
+    await seek(1);
+    await expectOverlay(stage, '潮起', '灯还亮着。', 1.5);
+    await context.capture('02-chapter-carried');
+  });
+  await context.check('流程编辑中后一个标题覆盖前一个，切换等待后对白按时进入', async () => {
+    const { page } = context;
+    const stage = storySidePreview(page).locator('.preview-stage-frame');
+    await flowLine(page, emptyWords, emptyId);
+    const wait = page.locator('.story-flow-editor-inspector').getByRole('checkbox', { name: '等待章节标题播放完毕', exact: true });
+    await expect(wait).not.toBeChecked();
+    await seek(.25);
+    await expectOverlay(stage, '潮起', '灯还亮着。', .75);
+    await seek(.75);
+    await expectOverlay(stage, '靠岸', emptyWords, .25);
+    await context.capture('03-chapter-replaced');
+    await seek(1);
+    await expect(stage.locator('[data-stage-chapter-layer]')).toHaveCount(0);
+    await wait.check();
+    await seek(.75);
+    await expect(stage).not.toContainText(emptyWords);
+    await expect(stage.locator('.text-stage-world .chapter-preview-letters')).toContainText('靠岸');
+    await seek(1);
+    await expect(stage.locator('.ui-dialogue-preview')).toContainText(emptyWords);
+    await wait.uncheck();
+    const action = getLine(await context.save(), emptyId).actions.at(-1);
+    assert.ok(action?.kind === 'chapter' && action.wait === false);
+  });
 }
 
 await runDesktopAcceptance({ label: '本句多轨验收', artifactFolder: 'character-editor-polish-2026-12-01', modules: {
+  'line-blueprint-cues': { fixture: blueprintFixture, run: blueprintCues },
+  'line-chapter-overlay': { fixture: chapterFixture, run: chapterOverlay },
+  'line-interface-cues': { fixture, run: interfaceCues },
   'line-clocks-modes': { fixture, run: clocksAndModes }, 'line-tracks-authoring': { fixture, run: authorTracks },
 } });

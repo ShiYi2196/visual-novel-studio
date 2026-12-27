@@ -15,6 +15,11 @@ export function stageObjectId(target: StageObjectTarget): string {
   return `stage:actor:${number === 1 ? target.characterId : number !== undefined ? `actor-number:${target.characterId}:${number}` : `instance:${target.instanceId}`}`;
 }
 
+export function stageObjectTargetKey(target: StageObjectTarget): string {
+  const id = stageObjectId(target);
+  return target.kind === 'actor' ? `${id}:${target.characterId}` : id;
+}
+
 const offset = z.number().finite().min(-4).max(4);
 const size = z.number().finite().min(.001).max(4);
 export const stageObjectHotspotSchema = z.strictObject({ x: offset, y: offset, width: size, height: size });

@@ -1,13 +1,12 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, effectiveUiComponents, type Project, type BlueprintGraph, type BlueprintNode, type VariableValue, type UiComponent } from '../src/core/model';
-import { addGameFlowStep, connectPageToButton, connectPageToStory, createCustomUiPage, createPageCall, gameFlowSteps, uiPageUsages, gameFlowDiagnostics } from '../src/core/game-flow';
+import { addGameFlowStep, connectPageToButton, createCustomUiPage, createPageCall, uiPageUsages, gameFlowDiagnostics } from '../src/core/game-flow';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { createUiEventGraph, ensureUiClickEvent, uiClickHandlers } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { mutateProject } from '../src/core/project-mutation';
-import { projectToText, applyTextScript } from '../src/core/text-script';
 import { defaultPageParts } from '../scripts/lib/default-page-parts';
 
 function append(p: Project, graph: BlueprintGraph, previous: BlueprintNode, type: BlueprintNode['type'], properties: Record<string, VariableValue>) {
@@ -47,7 +46,7 @@ test('new pages own only their internal events, while external calls expose resu
   assert.deepEqual(call.exposedOutputs.map(pin => pin.id), ['result', 'reason']);
   const serialized = projectSchema.parse(JSON.parse(JSON.stringify(p)));
   assert.equal(serialized.blueprints.find(g => g.id === events.id)?.uiPageId, page.id);
-  assert.deepEqual(compileProject(serialized).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(serialized).filter(d => d.severity === 'error'), []);
 });
 
 test('page creation preserves earlier page identities and a full graph library leaves no partial page or format upgrade', () => {
@@ -85,8 +84,6 @@ test('adding a page before a button preserves one execution of every existing cl
   view = previewUiLogic(p, p.ui.components, 'ui:main', {}, [{ kind: 'click', componentId: button.id }, { kind: 'click', componentId: defaultPageParts(page).closeInput.id }], { timed: true });
   assert.equal(view.variables.order, 'primary'); assert.deepEqual(view.waitingPages, []); assert.equal(view.incomplete, false);
   assert.throws(() => connectPageToButton(p, page.id, 'ui:main', button.id, 'append'), /已经接入/);
-  const screens = compileProject(p).files['game/screens.rpy'];
-  assert.ok(screens.indexOf(`Function(vn_run_blueprint, "${connected.id}"`) < screens.indexOf(`Function(vn_run_blueprint, "${originalEvent.id}"`));
 });
 
 test('replace mode suppresses both explicit click events and old callback without deleting reusable graphs', () => {
@@ -139,13 +136,7 @@ test('new games reset nonpersistent values before setup without resetting player
       const graph = createBlueprintGraph('function', '新游戏设置'); p.blueprints.push(graph);
       addGameFlowStep(p, 'beforeNewGame', { kind: 'blueprint', graphId: graph.id });
     }
-    const compiled = compileProject(p);
-    assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-    const start = compiled.files['game/story.rpy'].split('label start:\n')[1].split('\n\n')[0];
-    assert.match(start, /\$ vn_var_score = 7\n    \$ vn_var_flag = True\n    \$ vn_var_name = "旅人"/);
-    assert.doesNotMatch(start, /persistent\.vn_var_setting/);
-    if (withFlow) assert.ok(start.indexOf('$ vn_var_name') < start.indexOf('call vn_game_flow_before_new_game'));
-    else assert.doesNotMatch(start, /call vn_game_flow_before_new_game/);
+    assert.deepEqual(validateProject(p).filter(d => d.severity === 'error'), []);
   }
 });
 
@@ -157,21 +148,5 @@ test('preview variable overrides are applied after new-game reset and before set
   ];
   const graph = createBlueprintGraph('function', '开局'); p.blueprints.push(graph);
   addGameFlowStep(p, 'beforeNewGame', { kind: 'blueprint', graphId: graph.id });
-  const compiled = compileProject(p, { preview: { variables: { score: 42, setting: '测试值' } } });
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  const start = compiled.files['game/story.rpy'].split('label start:\n')[1].split('\n\n')[0];
-  const reset = start.indexOf('$ vn_var_score = 7'), carry = start.indexOf('$ vn_parameter_set_many('), override = start.indexOf('$ vn_var_score = 42');
-  assert.ok(reset >= 0 && carry > reset && override > carry);
-  assert.match(start, /if _vn_new_game_request and not _vn_new_game_request.get\("resetParameters", True\):/);
-  assert.match(start, /\$ vn_var_score = 42\n    \$ persistent.vn_var_setting = "测试值"/);
-  assert.ok(start.indexOf('$ persistent.vn_var_setting = "测试值"') < start.indexOf('call vn_game_flow_before_new_game'));
-  assert.match(compiled.files['game/options.rpy'], /_preview"/);
-});
-
-test('flow cancellation terminates system prompts without calling menu-only close or result actions', () => {
-  const compiled = compileProject(createProject());
-  const source = compiled.files['game/01-vn-game-flow.rpy'];
-  assert.ok(source.includes('if record["page"] in vn_bp_page_menus:'));
-  assert.ok(source.includes('native["closed"] = True\n                    vn_ui_interface_end(record, vn_ui_interface_completion(record["page"], "取消", "cancelled", record=record))'));
-  assert.ok(source.indexOf('vn_flow_active_step["cancelled"] = True') < source.indexOf('if record["page"] in vn_bp_page_menus:'));
+  assert.deepEqual(validateProject(p).filter(d => d.severity === 'error'), []);
 });

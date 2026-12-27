@@ -1,3 +1,4 @@
+import { localChromiumOptions } from './helpers/local-chromium';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
@@ -38,7 +39,7 @@ test('演出和可折叠界面分栏只保存确认尺寸，取消不改变内�
     bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', loader: { '.css': 'empty' }, logLevel: 'silent',
     define: { 'process.env.NODE_ENV': '"production"' },
   });
-  const browser = await chromium.launch(existsSync(chromium.executablePath()) ? { executablePath: chromium.executablePath() } : process.platform === 'win32' ? { channel: 'msedge' } : {});
+  const browser = await chromium.launch(localChromiumOptions(chromium.executablePath()));
   context.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 960, height: 1040 } });
   await page.route('https://panel.test/', route => route.fulfill({ contentType: 'text/html', body: `<div id="root"></div><output hidden id="${editorLayoutKeys.timeline}">0</output><output hidden id="qa-animation-layout">0</output><style>.performance-dock{display:grid;height:500px}.dock-left{grid-area:1/1/4/2}.dock-top{grid-area:1/3}.dock-bottom{grid-area:3/3}.dock-right{grid-area:1/5/4/6}.divider-left{grid-area:1/2/4/3}.divider-right{grid-area:1/4/4/5}.divider-top{grid-area:2/3}</style>` }));

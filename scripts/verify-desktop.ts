@@ -14,7 +14,7 @@ await fs.cp(path.join(studio, 'resources', 'example'), input, { recursive: true 
 const example = JSON.parse(await fs.readFile(path.join(input, 'project.vns.json'), 'utf8'));
 const errors: string[] = [];
 const checks: string[] = [];
-const application = await electron.launch({ executablePath: require('electron'), args: [studio], cwd: studio, env: { ...process.env, VNS_PROJECT_PATH: path.join(input, 'project.vns.json'), VNS_TEST_ROOT: output, VNS_USER_DATA: path.join(output, 'user-data'), VNS_RENPY_SDK: path.join(studio, 'resources', 'runtime') } });
+const application = await electron.launch({ executablePath: require('electron'), args: [studio], cwd: studio, env: { ...process.env, VNS_PROJECT_PATH: path.join(input, 'project.vns.json'), VNS_TEST_ROOT: output, VNS_USER_DATA: path.join(output, 'user-data') } });
 try {
   const page = await application.firstWindow();
   page.on('pageerror', error => errors.push(error.message));

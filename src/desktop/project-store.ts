@@ -1,5 +1,6 @@
 import { createReadStream, promises as fs, type BigIntStats } from 'node:fs';
 import { parseTimedGif } from '../core/timed-gif';
+import { assertProjectUiObjects } from '../core/ui-authored-objects';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,7 +9,9 @@ import { assetCategoryNames, ensureAssetAssignments, ensureResourceFolders, infe
 import type { ProjectDiskRevision, ProjectRecoveryOptions, ProjectRecoverySnapshot, ProjectRecoveryStamp, ProjectSession } from '../core/bridge';
 import { parseRecoveryProjectData, projectDraftSchema, projectRecoveryOptionsSchema } from '../core/project-draft-schema';
 import { checkProjectFormatError, projectFormatVersion, requireProjectFormat, UnsupportedProjectFormatError, withStoredTextFormat } from '../core/project-format';
-import { copyProjectRuntimeExtensions } from './runtime-extension-library';
+import { unknownProjectFeatures } from '../core/format/feature-catalog';
+import { runtimeExtensionStorageDirectory } from '../core/runtime-extension-schema';
+import { copyProjectRuntimeExtensions, runtimeExtensionCacheKey, runtimeExtensionFingerprint } from './runtime-extension-library';
 import { sameProjectValue } from '../core/project-history';
 import { pngMetadataAsync, withPortraitMetadata } from './image-metadata';
 import { planResourceLayout } from './resource-layout';
@@ -118,6 +121,12 @@ function checkProjectFormat(input: unknown): Record<string, unknown> {
   const source = input as Record<string, unknown>;
   if (isPageAssetIndex(input)) throw new UnsupportedProjectFormatError('这是分文件保存的工程。请从原目录打开 project.vns.json，便携导出需包含完整工程数据。');
   if (!projectFormatVersion.safeParse(source.schemaVersion).success) throw new UnsupportedProjectFormatError('工程格式不受支持，请手动更新工程或使用原编辑器导出当前格式；原文件和备份保持不变。');
+  if (source.requiredFeatures !== undefined) {
+    if (!Array.isArray(source.requiredFeatures)) throw new UnsupportedProjectFormatError('工程能力声明格式不受支持，原文件和备份保持不变，不会自动用旧备份替换。');
+    if (source.requiredFeatures.some(item => typeof item !== 'string')) throw new UnsupportedProjectFormatError('工程能力声明包含无效项，原文件和备份保持不变，不会自动用旧备份替换。');
+    const unknownFeatures = unknownProjectFeatures(source.requiredFeatures);
+    if (unknownFeatures.length) throw new UnsupportedProjectFormatError(`工程声明了暂不支持的能力“${unknownFeatures[0]}”，原文件和备份保持不变，不会自动用旧备份替换。`);
+  }
   if (source.extensions !== undefined && (!source.extensions || typeof source.extensions !== 'object' || !('formatVersion' in source.extensions) || source.extensions.formatVersion !== 2)) throw new UnsupportedProjectFormatError('扩展记录必须使用当前格式 2，请手动更新扩展；原文件和备份保持不变。');
   checkBlueprintFormat(source);
   return source;
@@ -130,6 +139,7 @@ export function parseProject(input: unknown, mode: 'save' | 'recovery' = 'save')
     const first = result.error.issues[0];
     throw new Error(`项目数据无效：${first.path.join('.')} ${first.message}`);
   }
+  assertProjectUiObjects(result.data);
   return { project: result.data };
 }
 
@@ -228,7 +238,10 @@ export async function loadProject(file: string, expectedProjectId?: string, stor
   }
   if (expectedProjectId && project.id !== expectedProjectId) throw new Error('选择的文件属于另一个工程，请选择原工程移动后的文件。');
   const root = path.dirname(file);
-  const compatibilityNotice = [recoveryNotice, resourceDirectoryNotice].filter(Boolean).join('\n');
+  const hasRetiredScripts = project.runtimeExtensions?.length || project.assets.some(asset => asset.kind === 'script' || /\.rpy$/i.test(asset.path))
+    || project.minigames.some(game => game.script) || project.blueprints.some(graph => graph.native) || project.timelinePresets?.some(graph => graph.native);
+  const scriptNotice = hasRetiredScripts ? '已保留旧版 Ren’Py 扩展和脚本数据。Godot 无法执行旧脚本，请在作品检查中查看需要替换的调用。' : undefined;
+  const compatibilityNotice = [recoveryNotice, resourceDirectoryNotice, scriptNotice].filter(Boolean).join('\n');
   project = relocateProjectAssets(project, project.assets.filter(asset => !asset.externalPath && !Object.keys(asset.externalFiles ?? {}).length).map(asset => ({ assetId: asset.id, files: Object.fromEntries(assetFiles(asset).map(relative => [relative, storedResourceName(root, relative, asset.id)])) })));
   ensureAssetAssignments(project);
   project = await withPortraitMetadata(project, root);
@@ -314,6 +327,23 @@ export async function publishProjectFile(file: string, contents: string, guard?:
 
 export interface ProjectSaveOptions { portable?: boolean; managedSourceDirectory?: string }
 
+async function copyRetiredExtensions(project: Project, original: string, destination: string) {
+  const missing: string[] = [];
+  for (const manifest of project.runtimeExtensions ?? []) {
+    try { await copyProjectRuntimeExtensions({ runtimeExtensions: [manifest] }, original, destination); }
+    catch (error) {
+      const failure = error as NodeJS.ErrnoException;
+      if (failure.code !== 'ENOENT' || failure.syscall !== 'lstat' || !failure.path) throw error;
+      const directory = path.join(original, runtimeExtensionStorageDirectory);
+      const absentSource = failure.path === directory || failure.path === path.join(directory, runtimeExtensionFingerprint(manifest));
+      const absentCache = path.basename(failure.path) === 'runtime' || path.basename(failure.path) === runtimeExtensionCacheKey(manifest);
+      if (!absentSource && !absentCache) throw error;
+      missing.push(manifest.name);
+    }
+  }
+  return missing;
+}
+
 export async function saveProject(file: string, project: Project, sourceDir?: string, beforeCommit?: () => Promise<void>, expectedRevision?: ProjectDiskRevision | null, expectedRecovery?: ProjectRecoveryStamp, options: ProjectSaveOptions = {}): Promise<ProjectSession & { deferRecoveryCleanup?: true }> {
   let valid = parseProjectForWrite(project);
   const dir = path.dirname(path.resolve(file));
@@ -345,12 +375,13 @@ export async function saveProject(file: string, project: Project, sourceDir?: st
   let prepared: Awaited<ReturnType<NonNullable<typeof layout>['prepare']>> | undefined;
   let documents: Awaited<ReturnType<typeof stageProjectAssetFiles>> | undefined;
   let visible: Awaited<ReturnType<typeof prepareResourceDirectory>> | undefined;
+  let missingExtensions: string[] = [];
   try {
     await fs.mkdir(dir, { recursive: true });
     if (!options.portable) visible = await prepareResourceDirectory(dir, valid.id, contents, files, file);
     if (original) {
       await copies?.copy();
-      await copyProjectRuntimeExtensions(valid, original, dir);
+      missingExtensions = await copyRetiredExtensions(valid, original, dir);
     }
     await createResourceDirectories(dir, valid);
     await managed?.copy();
@@ -407,6 +438,7 @@ export async function saveProject(file: string, project: Project, sourceDir?: st
     byAsset.set(relocation.assetId, { ...before, ...relocation, files: { ...before?.files, ...relocation.files } });
   }
   const relocations = [...byAsset.values()];
+  if (missingExtensions.length) notices.push('原工程和本机未找到以下已停用的 Ren’Py 扩展文件，另存时已保留清单和蓝图引用：' + missingExtensions.join('、'));
   return { project: valid, path: file, recovered: false, diskRevision, ...(deferRecoveryCleanup ? { deferRecoveryCleanup: true } : {}), ...(notices.length ? { compatibilityNotice: notices.join('\n') } : {}), ...(relocations.length ? { assetRelocations: relocations } : {}), ...(prepared?.relocations.length || prepared?.skipped.length ? { resourceReport: { moved: prepared.relocations.length, skipped: prepared.skipped, retained } } : {}) };
 }
 
@@ -474,9 +506,9 @@ export function assetKindForFile(source: string): Asset['kind'] {
   const audio = ['.ogg', '.opus', '.wav', '.mp3', '.flac'].includes(extension);
   const font = ['.ttf', '.otf'].includes(extension);
   const video = ['.webm', '.mp4', '.ogv'].includes(extension);
-  const script = extension === '.rpy';
-  if (!image && !audio && !font && !video && !script) throw new Error(`不支持的素材格式：${extension}`);
-  return image ? 'image' : font ? 'font' : video ? 'video' : script ? 'script' : 'audio';
+  if (extension === '.rpy') throw new Error('Ren’Py 的 .rpy 脚本导入已停用，请使用蓝图或受限脚本。');
+  if (!image && !audio && !font && !video) throw new Error(`不支持的素材格式：${extension}`);
+  return image ? 'image' : font ? 'font' : video ? 'video' : 'audio';
 }
 
 export async function importAsset(dir: string, source: string, options: { mode?: 'copy' | 'reference'; directory?: string; subdirectory?: string; category?: AssetCategory; existingIds?: ReadonlySet<string> } = {}): Promise<Asset> {

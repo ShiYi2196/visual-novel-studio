@@ -2,16 +2,24 @@ import type { VariableValue, VisualObject } from './model';
 import { visualInstancePath } from './visual-selection';
 
 export type VisualPath = (string | number)[];
-export interface VisualValueEntry { path: VisualPath; value: VariableValue }
+export interface VisualValueEntry<V = VariableValue> { path: VisualPath; value: V }
 
-export function visualParameterEntries(root: VisualObject, entries: VisualValueEntry[], includeDefaults = true): VisualValueEntry[] {
-  const values = new Map(entries.map(entry => [JSON.stringify(entry.path), entry]));
+const forbiddenVisualKeys = new Set<string | number>(['__proto__', 'prototype', 'constructor']);
+export function assertSafeVisualParameterPath(path: VisualPath): void {
+  if (!path.length || path.some(part => forbiddenVisualKeys.has(part))) throw new Error('视觉参数路径包含禁止的原型键或为空。');
+}
+
+export function visualParameterEntries<V = VariableValue>(root: VisualObject, entries: VisualValueEntry<V>[], includeDefaults = true): VisualValueEntry<V | VariableValue>[] {
+  const values = new Map<string, VisualValueEntry<V | VariableValue>>(entries.map(entry => { assertSafeVisualParameterPath(entry.path); return [JSON.stringify(entry.path), entry] as const; }));
   const visit = (object: VisualObject, prefix: VisualPath) => {
     for (const parameter of object.parameters ?? []) {
       const path = [...prefix, 'parameterValues', parameter.id];
+      assertSafeVisualParameterPath(path);
+      for (const target of parameter.targets) assertSafeVisualParameterPath(target.path);
       const key = JSON.stringify(path);
       if (!includeDefaults && !values.has(key)) continue;
-      const value = values.get(key)?.value ?? object.parameterValues?.[parameter.id] ?? parameter.defaultValue;
+      const authored = object.parameterValues && Object.hasOwn(object.parameterValues, parameter.id) ? object.parameterValues[parameter.id] : undefined;
+      const value = values.get(key)?.value ?? authored ?? parameter.defaultValue;
       values.set(key, { path, value });
       for (const target of parameter.targets) {
         const relative = visualInstancePath(object, target.instanceId);

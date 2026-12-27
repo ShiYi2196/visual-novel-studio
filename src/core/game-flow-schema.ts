@@ -2,13 +2,14 @@ import { z } from 'zod';
 import { uiPageOpeningSchema } from './ui-page-opening-schema';
 import { flowTransitionSchema } from './flow-transition-schema';
 import { blueprintValueSchema } from './ui-transform-value';
+import { blueprintInputBindingsSchema } from './blueprint-input-binding-schema';
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const values = z.record(z.string(), blueprintValueSchema);
 const common = { id, name: z.string().max(120).optional(), allowSkip: z.boolean().default(false) };
 export const gameFlowStepSchema = z.discriminatedUnion('kind', [
   z.object({ ...common, kind: z.literal('page'), pageId: z.union([id, z.string().regex(/^ui:[a-zA-Z]+$/)]), saveMode: z.enum(['save', 'load']).optional(), wait: z.boolean().default(true), modal: z.boolean().optional(), opening: uiPageOpeningSchema.optional(), completion: z.enum(['close', 'auto', 'confirm']).default('close'), duration: z.number().min(.05).max(3600).default(2), cancel: z.enum(['continue', 'title']).default('continue'), inputs: values.optional() }),
-  z.object({ ...common, kind: z.literal('blueprint'), graphId: id, inputs: values.optional() }),
+  z.object({ ...common, kind: z.literal('blueprint'), graphId: id, inputs: values.optional(), inputBindings: blueprintInputBindingsSchema.optional(), outputs: z.record(id, id).optional() }),
   z.object({ ...common, kind: z.literal('video'), assetId: id }),
 ]);
 export const gameFlowSchema = z.object({
@@ -26,5 +27,6 @@ export const gameFlowSchema = z.object({
 export type GameFlowStep = z.infer<typeof gameFlowStepSchema>;
 export type GameFlow = z.infer<typeof gameFlowSchema>;
 export type GameFlowPhase = 'beforeTitle' | 'beforeNewGame';
+
 export const gameFlowPhaseNames = { beforeTitle: '标题前流程', beforeNewGame: '新游戏前流程' } as const;
 export const gameFlowRepeatNames = { launch: '每次应用启动', title: '每次进入标题', profile: '本机玩家资料首次', version: '指定版本首次' } as const;

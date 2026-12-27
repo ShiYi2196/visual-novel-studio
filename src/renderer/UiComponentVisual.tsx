@@ -1,13 +1,14 @@
 import { UiVideoView, type UiVideoFeedback } from './UiVideoView';
 import { dialogueIndicatorForTarget, dialogueIndicatorSourceSize, isUiPageMedia } from '../core/ui-page-media';
 import type { UiComponentState } from '../core/ui-component-state';
+import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import { uiLayoutStyle } from './ui-layout-style';
 import type { UiLayoutGeometry } from '../core/ui-layout';
 import { UiImageView, type UiImageFeedback } from './UiImageView';
 import type { CSSProperties, ReactNode } from 'react';
 import { type Project, type UiButtonState, type UiComponent, type UiTheme, type VariableValue } from '../core/model';
 import { uiComponentTheme } from '../core/ui-page-settings';
-import { uiComponentBounds, uiComponentFontSize, uiSkinAsset, uiTextColor } from '../core/ui';
+import { uiCaptionInset, uiComponentBounds, uiComponentFontSize, uiSkinAsset, uiTextColor } from '../core/ui';
 import { uiPropertyApplies, uiPropertyDefault } from '../core/ui-properties';
 import { uiControlDefinition } from '../core/ui-control-properties';
 import { UiSkinImage, uiFontFamily, uiStateColor, uiTextShadow } from './UiAppearance';
@@ -17,11 +18,20 @@ import './ui-common-appearance.css';
 import { confirmationMessageReceiver } from '../core/ui-native-confirmation';
 import { UiConfirmationText } from './UiConfirmationPreview';
 import { uiBuiltinRenderRoute, uiCornerBadgeForHost, uiCornerBadgeStyle } from '../core/ui-builtin-components';
+import { uiButtonForegroundMember } from '../core/ui-object-projection';
 import { uiComponentPageId } from '../core/ui-page-settings';
 import { uiImagePaintsFill, uiImagePaintsPicture } from '../core/ui-image';
 import { uiScrollbarMount } from '../core/ui-scrollbar';
 import { UiLinkedScrollbar } from './UiLinkedScrollbar';
 import { uiValueStackContentBinding } from '../core/ui-value-stack-schema';
+
+function componentFrame(project: Project, component: UiComponent, scale: number, bounds: ReturnType<typeof uiComponentBounds>, geometry?: UiLayoutGeometry): CSSProperties {
+  return {
+    left: bounds.x * scale, top: bounds.y * scale, width: bounds.width * scale, height: bounds.height * scale,
+    opacity: (component.style?.opacity ?? 1) * (component.style?.playerOpacity ? Number(project.playerDefaults?.dialogueOpacity ?? 1) : 1),
+    ...uiLayoutStyle(geometry, scale),
+  };
+}
 
 export function uiComponentPreviewStyle(project: Project, component: UiComponent, scale: number, state: UiButtonState = 'idle', point: { x: number; y: number } = component, geometry?: UiLayoutGeometry, resolvedTheme?: UiTheme): CSSProperties {
   if (component.audioSource || isUiPageMedia(component)) return { display: 'none', pointerEvents: 'none' };
@@ -34,28 +44,51 @@ export function uiComponentPreviewStyle(project: Project, component: UiComponent
     : component.parentId ? component.style?.[backgroundKey] ?? component.style?.background : component.style?.background;
   const framed = !component.stageDisplay && uiPropertyApplies(component, 'borderWidth');
   const radius = framed ? Math.max(0, Math.min(component.style?.radius ?? 0, b.width / 2, b.height / 2)) * scale : 0;
-  const caption = component.kind === 'text' && !component.binding && component.style?.textBox === 'caption';
+  const caption = uiCaptionInset(component);
   const choiceSurface = (component.kind === 'preferenceChoice' || component.kind === 'preference') && uiControlDefinition(project, component)?.choice;
   const transparentBackground = choiceSurface || component.kind === 'panel' || component.stageDisplay || component.kind === 'button' && skin || component.kind === 'progress' || component.kind === 'image' && !uiImagePaintsFill(component);
   return {
-    left: b.x * scale, top: b.y * scale, width: b.width * scale, height: b.height * scale,
+    ...componentFrame(project, component, scale, b, geometry),
     overflow: framed || component.kind === 'historyList' && component.list?.historyScrollbar ? 'visible' : undefined,
     borderRadius: radius,
     color: uiTextColor(component, theme, state),
-    opacity: (component.style?.opacity ?? 1) * (component.style?.playerOpacity ? Number(project.playerDefaults?.dialogueOpacity ?? 1) : 1),
     fontSize: uiComponentFontSize(component, theme, project.width, project.height) * scale,
     lineHeight: 'normal', textShadow: uiTextShadow(component, scale), fontFamily: uiFontFamily(component.style?.fontAssetId ?? theme.fontAssetId),
     textAlign: component.style?.align ?? (component.kind === 'text' ? 'left' : 'center'),
-    alignItems: caption || component.kind === 'text' && component.templatePart === 'title' ? 'center' : undefined,
+    alignItems: caption ? 'center' : undefined,
     justifyContent: component.style?.align === 'left' ? 'flex-start' : component.style?.align === 'right' ? 'flex-end' : component.kind === 'text' && !component.style?.align ? 'flex-start' : 'center',
     backgroundColor: transparentBackground ? 'transparent' : ['choiceList', 'saveSlots'].includes(component.kind) ? undefined : component.kind === 'button' ? uiStateColor(component, state, theme.accent) : childBackground,
-    padding: component.kind === 'button' && !component.skin?.hideText || caption ? `${4 * scale}px ${8 * scale}px` : 0,
+    padding: caption ? `${caption.y * scale}px ${caption.x * scale}px` : component.kind === 'button' && !component.skin?.hideText ? `${4 * scale}px ${8 * scale}px` : 0,
     '--component-border-width': `${framed ? Math.max(0, Math.min(component.style?.borderWidth ?? 0, b.width / 2, b.height / 2)) * scale : 0}px`,
     '--component-border-color': component.style?.borderColor ?? '#ffffff',
     '--component-radius': `${radius}px`,
     '--component-surface': component.style?.background ?? '#283133',
-    ...uiLayoutStyle(geometry, scale),
   } as CSSProperties;
+}
+
+interface UiPaintContext {
+  project: Project; assetUrl: AssetUrl; scale: number; nativeBackgroundOwner?: string; origin?: { x: number; y: number };
+}
+
+export function renderUiComponentRows<Row extends UiHierarchyRow>(rows: readonly Row[], { project, assetUrl, scale, nativeBackgroundOwner, origin }: UiPaintContext,
+  render: (row: Row, deferBadge: boolean) => ReactNode): ReactNode[] {
+  const result: ReactNode[] = [];
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index], { component, geometry } = row;
+    if (component.kind !== 'button' || !component.objectId || !component.scriptBehaviors?.length) {
+      result.push(render(row, false));
+      continue;
+    }
+    const badge = uiButtonForegroundMember(component, rows[index + 1]?.component) && uiCornerBadgeForHost(project, component, 'editor');
+    result.push(render(row, !!badge));
+    if (!badge) continue;
+    while (uiButtonForegroundMember(component, rows[index + 1]?.component)) result.push(render(rows[++index], false));
+    const frame = componentFrame(project, component, scale, uiComponentBounds(component, project.width, project.height), geometry);
+    if (origin) { frame.left = -origin.x * scale; frame.top = -origin.y * scale; }
+    if (component.objectId === nativeBackgroundOwner) frame.zIndex = -1;
+    result.push(uiBuiltinCornerBadge(badge, component.id, assetUrl, scale, frame));
+  }
+  return result;
 }
 
 export interface UiPreviewBindings { speaker?: string; dialogue?: string; /** Styled dialogue words; replaces the plain text when set. */ dialogueContent?: ReactNode; dialogueAlign?: CSSProperties['textAlign']; effectiveStates?: ReadonlyMap<string, UiComponentState>; parameterValues?: Readonly<Record<string, VariableValue>>; confirmation?: string; tooltip?: string; chapterTitle?: string; chapterSubtitle?: string; chapterTitleImageId?: string }
@@ -71,18 +104,16 @@ export function ContinueIndicator({ project, assetUrl, scale, targetId, effectiv
 }
 
 /** Authored primitives shared by the UI canvas and dialogue preview. */
-export function UiComponentContent({ project, component, assetUrl, scale, state = 'idle', bindings = {}, imageFeedback, videoFeedback, spineFeedback, theme, geometry }: {
-  project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state?: UiButtonState; bindings?: UiPreviewBindings; imageFeedback?: UiImageFeedback; videoFeedback?: UiVideoFeedback; spineFeedback?: UiSpineFeedback; theme?: UiTheme; geometry?: UiLayoutGeometry;
+export function UiComponentContent({ project, component, assetUrl, scale, state = 'idle', bindings = {}, imageFeedback, videoFeedback, spineFeedback, theme, geometry, deferBadge }: {
+  project: Project; component: UiComponent; assetUrl: AssetUrl; scale: number; state?: UiButtonState; bindings?: UiPreviewBindings; imageFeedback?: UiImageFeedback; videoFeedback?: UiVideoFeedback; spineFeedback?: UiSpineFeedback; theme?: UiTheme; geometry?: UiLayoutGeometry; deferBadge?: boolean;
 }) {
   const content = UiComponentBaseContent({ project, component, assetUrl, scale, state, bindings, imageFeedback, videoFeedback, spineFeedback, theme });
   const scrollbar = uiScrollbarMount(component)?.builtin;
-  const badge = uiBuiltinCornerBadge(project, component, assetUrl, scale);
-  return scrollbar || badge ? <>{content}{scrollbar && <UiLinkedScrollbar project={project} host={component} fields={scrollbar.fields} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} />}{badge}</> : content;
+  const badge = !deferBadge && uiCornerBadgeForHost(project, component, 'editor');
+  return scrollbar || badge ? <>{content}{scrollbar && <UiLinkedScrollbar project={project} host={component} fields={scrollbar.fields} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} />}{badge && uiBuiltinCornerBadge(badge, component.id, assetUrl, scale)}</> : content;
 }
 
-function uiBuiltinCornerBadge(project: Project, component: UiComponent, assetUrl: AssetUrl, scale: number) {
-  const badge = uiCornerBadgeForHost(project, component, 'editor');
-  if (!badge) return null;
+function uiBuiltinCornerBadge(badge: NonNullable<ReturnType<typeof uiCornerBadgeForHost>>, hostId: string, assetUrl: AssetUrl, scale: number, frame?: CSSProperties) {
   const { asset, label, ratio, top, right } = badge;
   const size = `max(${scale}px, ${ratio * 100}cqmin)`;
   const look = uiCornerBadgeStyle;
@@ -93,7 +124,7 @@ function uiBuiltinCornerBadge(project: Project, component: UiComponent, assetUrl
     color: look.color, background: label ? look.background : 'transparent',
     fontSize: `max(${look.minimumFontSize * scale}px, ${ratio * look.labelRatio * 100}cqmin)`, lineHeight: 1, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden',
   };
-  return <div className="ui-builtin-corner-badge" data-ui-builtin-overlay={badge.mountId} aria-hidden="true" style={{ position: 'absolute', inset: 0, zIndex: 1, overflow: 'hidden', pointerEvents: 'none', containerType: 'size' }}><span style={style}>
+  return <div key={`badge:${hostId}`} className="ui-builtin-corner-badge" data-ui-builtin-host={hostId} data-ui-builtin-overlay={badge.mountId} aria-hidden="true" style={{ position: 'absolute', ...(frame ?? { inset: 0, zIndex: 1 }), overflow: 'hidden', pointerEvents: 'none', containerType: 'size' }}><span style={style}>
     {asset && <img src={assetUrl(asset.id)} alt="" style={{ width: size, height: size, objectFit: 'contain', flex: 'none' }} />}
     {label && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
   </span></div>;

@@ -21,7 +21,7 @@ export function UiFlowNodeFace({ node, look, component, width, height, scale, st
   const marker = component.list?.layout === 'flow' ? component.list.flowCurrentMarker : undefined;
   const hidden = look.skin?.hideText || locked && look.skin?.disabled;
   const align = look.style?.align ?? 'center';
-  // As in Ren'Py, an unreached caption is one part and uses the last style slot.
+
   const texts = locked ? [component.list?.flowLockedCaption ?? '未到达'] : [...(node.parts ?? [node.name])];
   if (!locked && texts.length) texts[texts.length - 1] += suffix;
   const pieces = useMemo(() => texts.map((text, index) => {

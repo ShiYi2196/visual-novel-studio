@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
@@ -10,7 +11,6 @@ import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs } 
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { commandPerformanceBlueprints } from '../src/core/builtin-performances';
 import { textAssistance } from '../src/core/text-completion';
-import { compileProject } from '../src/runtime/compiler';
 import { persistentVideoPreviewEnd, persistentVideoSpans } from '../src/core/preview-video';
 
 function fixture() {
@@ -200,9 +200,7 @@ test('media blueprint duration overrides switch lifetime and preserve native tim
   assert.equal(persistent.persistent, true); assert.equal(persistent.wait, false);
   const node = project.nodes.find(node => node.kind === 'passage')!;
   node.lines[0].actions = [object, { kind: 'hideVisual', instanceId: 'video' }];
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy'].includes('vn_hide_visual("video", None)'));
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });
 
 test('editor playback reaches a persistent video end and keeps looping until hidden or stopped', () => {

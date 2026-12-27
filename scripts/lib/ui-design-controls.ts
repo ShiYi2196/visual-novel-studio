@@ -92,8 +92,8 @@ export async function setUiCanvasPreview(page: Page, label: string, value: strin
 
 export async function openUiPageUsage(page: Page) {
   const settings = await openUiPageSettings(page);
-  await settings.getByRole('button', { name: '页面使用位置', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '页面使用位置', exact: true })).toBeVisible();
+  await settings.getByRole('button', { name: '页面入口', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '页面入口', exact: true })).toBeVisible();
 }
 
 export async function setUiNativeContent(page: Page, enabled: boolean) {

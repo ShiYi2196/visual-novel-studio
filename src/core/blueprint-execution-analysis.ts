@@ -9,6 +9,7 @@ import { blueprintFlowControlInitial, blueprintFlowControlPageId, blueprintFlowC
 import { uiPage, uiPageOpenProblem } from './ui-pages';
 import { flowPageOpening, resolveUiPageOpening, openingInputFromModal, type UiPageOpening } from './ui-page-opening';
 import { blueprintNodeDefaults, callablePins } from './blueprint';
+import { validBlueprintStateValue } from './blueprint-state';
 import { rawSavedBlueprintAction } from './blueprint-authoring';
 import { blueprintCapabilityNames, blueprintEnvironments, blueprintNodeCapabilities, type BlueprintCapability, type BlueprintEnvironment } from './blueprint-capability-types';
 import { blueprintStaticInput, blueprintStaticOutput, staticTruth, unknownBlueprintValue as unknown, type StaticBlueprintValue as Value, type StaticValueContext } from './blueprint-static-values';
@@ -61,10 +62,17 @@ interface Context {
   closeRequestPageId?: string;
   lifecyclePhase?: string;
 }
+function callArguments(inputs?: Record<string, BlueprintValue>, inputBindings?: Record<string, string>) {
+  const values = new Map<string, Value>(Object.entries(inputs ?? {}));
+  for (const id of Object.keys(inputBindings ?? {})) values.set(id, unknown);
+  return values;
+}
+
 interface Frame { graph: BlueprintGraph; inputs: Map<string, Value>; context: Context }
 interface Run {
   controls: Map<string, boolean>;
   state: State;
+  locals: Map<string, Value>;
   results: Map<string, Value>;
   outputs: Map<string, Value>;
   stop?: 'return' | 'cancelled' | 'blocked' | 'jump';
@@ -74,7 +82,8 @@ interface Handler { graphId: string; nodeId?: string; inputs?: Map<string, Value
 interface EventBundle { handlers: Handler[]; component?: UiComponent; primary?: boolean; timer?: boolean; passive?: boolean; key?: string; message?: string; presented?: boolean }
 type ComponentBinding = ReturnType<typeof inspectUiBehaviorBindings>['bindings'][number];
 const cloneState = (state: State): State => ({ controls: new Map(state.controls), pages: new Map(state.pages), closed: new Map(state.closed), ui: new Map(state.ui), events: new Set(state.events), messages: new Set(state.messages) });
-const cloneRun = (run: Run): Run => ({ ...run, controls: new Map(run.controls), state: cloneState(run.state), results: new Map(run.results), outputs: new Map(run.outputs) });
+const emptyRun = (state: State): Run => ({ state, controls: new Map(), locals: new Map(), results: new Map(), outputs: new Map() });
+const cloneRun = (run: Run, state = cloneState(run.state)): Run => ({ ...run, controls: new Map(run.controls), state, locals: new Map(run.locals), results: new Map(run.results), outputs: new Map(run.outputs) });
 const emptyState = (): State => ({ controls: new Map(), pages: new Map(), closed: new Map(), ui: new Map(), events: new Set(), messages: new Set() });
 const alive = (state: State, owner?: number) => owner === undefined || [...state.pages.values()].some(session => session.token === owner);
 const valueKey = (value: Value) => value === unknown ? { unknown: true } : value;
@@ -115,7 +124,7 @@ class BlueprintPathAnalyzer {
         const before = states;
         if (step.kind === 'blueprint') {
           const graph = this.byId.get(step.graphId);
-          if (graph) states = states.flatMap(state => this.invoke(graph, state, context, undefined, new Map(Object.entries(step.inputs ?? {}))).filter(run => !run.stop || run.stop === 'return').map(run => run.state));
+          if (graph) states = states.flatMap(state => this.invoke(graph, state, context, undefined, callArguments(step.inputs, step.inputBindings)).filter(run => !run.stop || run.stop === 'return').map(run => run.state));
         } else if (step.kind === 'page') {
           const opening = flowPageOpening(this.project, step);
           states = uiPage(this.project, step.pageId)?.template ? states.flatMap(state => this.openBuiltinPage(step.pageId, state, context)) : states.flatMap(state => this.openPage(step.pageId, opening.wait, opening.input === 'block', step.completion, state, context, undefined, opening).filter(outcome => !outcome.blocked && !(outcome.reason === 'cancelled' && step.cancel === 'title')).map(outcome => outcome.state));
@@ -160,9 +169,9 @@ class BlueprintPathAnalyzer {
     return this.diagnostics;
   }
 
-  analyzeCallable(graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>): BlueprintCapabilitySummary {
+  analyzeCallable(graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>, inputBindings?: Record<string, string>): BlueprintCapabilitySummary {
     this.fuel = 24000;
-    this.summarizeSurvivingPages(this.invoke(graph, emptyState(), { origin: graph.name, path: [], calls: [], menus: [] }, undefined, new Map(Object.entries(inputs ?? {}))));
+    this.summarizeSurvivingPages(this.invoke(graph, emptyState(), { origin: graph.name, path: [], calls: [], menus: [] }, undefined, callArguments(inputs, inputBindings)));
     return { required: [...this.required], incomplete: this.incomplete };
   }
 
@@ -236,7 +245,7 @@ class BlueprintPathAnalyzer {
     return state.ui.get(id + ':' + property) ?? unknown;
   }
   private values(frame: Frame, run: Run): StaticValueContext {
-    return { project: this.project, graph: frame.graph, inputs: frame.inputs, results: run.results,
+    return { project: this.project, graph: frame.graph, inputs: frame.inputs, results: run.results, locals: run.locals,
       onRead: source => this.checkNode(frame.context, source), uiValue: (source, id, design) => this.uiValue(source, id, run.state, design) };
   }
   private read(frame: Frame, run: Run, node: BlueprintNode, pin: string): Value {
@@ -249,8 +258,14 @@ class BlueprintPathAnalyzer {
   }
   private invoke(graph: BlueprintGraph, state: State, context: Context, rootId?: string, arguments_ = new Map<string, Value>(), scriptFunction?: string): Run[] {
     const inputs = new Map<string, Value>(graph.exposedInputs.map(pin => [pin.id, arguments_.has(pin.id) ? arguments_.get(pin.id)! : pin.defaultValue]));
-    const run: Run = { state, controls: new Map(), results: new Map(), outputs: new Map(graph.exposedOutputs.map(pin => [pin.id, pin.defaultValue])) };
+    const run = emptyRun(state);
+    for (const pin of graph.exposedOutputs) run.outputs.set(pin.id, pin.defaultValue);
     const root = rootId ? graph.nodes.find(node => node.id === rootId) : graph.nodes.find(node => node.type === 'event');
+    if (root?.type.startsWith('event')) {
+      for (const variable of graph.localVariables ?? []) {
+        run.locals.set(variable.id, validBlueprintStateValue(variable.type, variable.initial) ? variable.initial : unknown);
+      }
+    }
     const key = graph.id + ':' + (rootId ?? scriptFunction ?? '') + ':' + (context.owner ?? '');
     const nested = { ...context, path: [...context.path, graph.name], calls: [...context.calls, key] };
     if (context.calls.includes(key)) {
@@ -287,7 +302,8 @@ class BlueprintPathAnalyzer {
   }
   private call(frame: Frame, run: Run, node: BlueprintNode, graph: BlueprintGraph, arguments_: Map<string, Value>): Run[] {
     return this.invoke(graph, run.state, frame.context, undefined, arguments_).map(called => {
-      const result = { ...run, state: called.state, results: new Map(run.results), outputs: new Map(run.outputs), stop: called.stop === 'return' ? undefined : called.stop };
+      const result = cloneRun(run, called.state);
+      result.stop = called.stop === 'return' ? undefined : called.stop;
       for (const [id, value] of called.outputs) result.results.set(node.id + ':out_' + id, value);
       return result;
     });
@@ -444,23 +460,29 @@ class BlueprintPathAnalyzer {
     }
     if (node.type === 'forLoop') {
       const first = read('first_index'), last = read('last_index');
-      const known = typeof first === 'number' && typeof last === 'number';
-      const count = known ? Math.max(0, Math.trunc(last) - Math.trunc(first) + 1) : undefined;
+      const start = typeof first === 'number' && Number.isSafeInteger(first) ? first : undefined;
+      const count = start !== undefined && typeof last === 'number' && Number.isSafeInteger(last) ? Math.max(0, last - start + 1) : undefined;
       const body = this.next(frame.graph, node, 'loop_body') ?? this.next(frame.graph, node, 'loopBody');
+      const indexKey = node.id + ':index';
       let items = [run];
       if (body && count !== 0) {
-        if (count !== undefined && count <= 16) {
-          for (let i = 0; i < count; i++) items = this.bound(items.flatMap(item => {
-            item.results.set(node.id + ':index', Math.trunc(first as number) + i);
+        if (start !== undefined && count !== undefined && count <= 16) {
+          for (let offset = 0; offset < count; offset++) items = this.bound(items.flatMap(item => {
+            if (item.stop) return [item];
+            item.results.set(indexKey, start + offset);
             return this.walk(frame, item, body.node, seen, body.pin);
           }), context);
         } else {
           this.limit(context, node);
-          const once = cloneRun(run); once.results.set(node.id + ':index', unknown);
+          const once = cloneRun(run);
+          once.results.set(indexKey, unknown);
+          once.locals.clear();
           items = this.walk(frame, once, body.node, seen, body.pin);
           if (count === undefined) items.push(run); // The runtime range can be empty.
         }
       }
+      const completedIndex = start !== undefined && count !== undefined && Number.isSafeInteger(start + count) ? start + count : unknown;
+      for (const item of items) if (!item.stop) item.results.set(indexKey, completedIndex);
       return follow(items, 'completed');
     }
     if (node.type === 'callFunction' || node.type === 'callMacro') {
@@ -526,6 +548,12 @@ class BlueprintPathAnalyzer {
     if (node.type === 'uiAction') {
       const screen = read('screen');
       return follow(this.openMenu(screen, run.state, context, node).map(state => ({ ...cloneRun(run), state })));
+    }
+    if (node.type === 'setVariable' && node.properties.scope === 'call') {
+      const variable = frame.graph.localVariables?.find(item => item.id === node.properties.variableId);
+      const value = read('value');
+      if (variable) run.locals.set(variable.id, validBlueprintStateValue(variable.type, value) ? value : unknown);
+      return follow([run]);
     }
     if (node.type === 'setOutput') {
       run.outputs.set(String(node.properties.outputId), read('value'));
@@ -601,6 +629,11 @@ class BlueprintPathAnalyzer {
       const transition = action.kind === 'visual' && action.transitionWait && (visualTransitionSeconds(action.visualTransitions?.enter) > 0 || visualTransitionSeconds(action.visualTransitions?.replace) > 0);
       return timing.wait && (timing.duration > 0 || linked) || transition ? this.interact(items, frame.context) : items;
     };
+    if (action.kind === 'effect' || action.kind === 'characterFeature' || 'afterBlueprintId' in action && action.afterBlueprintId) {
+      let items = [run];
+      for (const nested of expandStageAction(this.project, action)) items = this.bound(items.flatMap(item => item.stop ? [item] : this.action(frame, item, node, nested, depth + 1)), frame.context);
+      return items;
+    }
     if (action.kind === 'startDialogue') this.requirements(frame.context, ['dialogue'], node);
     if (action.kind === 'show') {
       if (!action.characterId) this.requirements(frame.context, ['dialogue'], node);
@@ -608,12 +641,7 @@ class BlueprintPathAnalyzer {
     }
     if (action.kind === 'blueprint') {
       const graph = this.byId.get(action.blueprintId);
-      if (graph) return this.call(frame, run, node, graph, new Map(Object.entries(action.inputs ?? {})));
-    }
-    if (action.kind === 'effect' || action.kind === 'characterFeature') {
-      let items = [run];
-      for (const nested of expandStageAction(this.project, action)) items = this.bound(items.flatMap(item => item.stop ? [item] : this.action(frame, item, node, nested, depth + 1)), frame.context);
-      return items;
+      if (graph) return this.call(frame, run, node, graph, callArguments(action.inputs, action.inputBindings));
     }
     return after([run]);
   }
@@ -691,7 +719,7 @@ class BlueprintPathAnalyzer {
     const marker = 'closeRequest:' + pageId;
     state.controls.set(marker, false);
     const requestedContext = { ...context, eventPage: pageId, owner: session?.token, closeRequestPageId: pageId, lifecyclePhase: 'closeRequested' };
-    const requested = force ? [{ state, controls: new Map<string, boolean>(), results: new Map<string, Value>(), outputs: new Map<string, Value>() } as Run] : this.dispatch(uiPageLifecycleHandlers(this.project, pageId, 'closeRequested'), state, requestedContext);
+    const requested = force ? [emptyRun(state)] : this.dispatch(uiPageLifecycleHandlers(this.project, pageId, 'closeRequested'), state, requestedContext);
     return this.bound(requested.flatMap<{ state: State; closed: boolean }>(run => {
       const prevented = run.state.controls.get(marker); run.state.controls.delete(marker);
       if (run.stop === 'blocked' || prevented && !force) return [{ state: run.state, closed: false }];
@@ -759,7 +787,7 @@ class BlueprintPathAnalyzer {
     return [...bundles, ...grouped.values()].filter(bundle => bundle.handlers.length || bundle.primary && bundle.component?.action);
   }
   private dispatch(handlers: Handler[], state: State, context: Context): Run[] {
-    let runs: Run[] = [{ state, controls: new Map(), results: new Map(), outputs: new Map() }];
+    let runs: Run[] = [emptyRun(state)];
     for (const handler of handlers) {
       const graph = this.byId.get(handler.graphId);
       if (!graph) continue;
@@ -982,8 +1010,8 @@ export function gameFlowPathDiagnostics(project: Project): Diagnostic[] {
 export function uiBlueprintPathDiagnostics(project: Project): Diagnostic[] {
   return new BlueprintPathAnalyzer(project).analyzeUiPages();
 }
-export function callableBlueprintCapabilities(project: Project, graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>): BlueprintCapabilitySummary {
-  return new BlueprintPathAnalyzer(project).analyzeCallable(graph, inputs);
+export function callableBlueprintCapabilities(project: Project, graph: BlueprintGraph, inputs?: Record<string, BlueprintValue>, inputBindings?: Record<string, string>): BlueprintCapabilitySummary {
+  return new BlueprintPathAnalyzer(project).analyzeCallable(graph, inputs, inputBindings);
 }
 export function blueprintNodeCapabilitySummary(project: Project, node: CapabilityNode, callerGraph?: BlueprintGraph): BlueprintCapabilitySummary {
   return new BlueprintPathAnalyzer(project).analyzeNode(node, callerGraph);

@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { actorKey } from '../src/core/actor-instance';
@@ -9,7 +10,6 @@ import { createProject, projectSchema, type ActorMotionDefinition, type StageAct
 import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/performance-timeline';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { actionText, applyTextScript, projectToText, textCommandAction } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 const enter: ActorMotionDefinition = { id: 'drop', name: '从天而降', phase: 'enter', duration: 1, amount: 1, curves: { y: [{ at: 0, value: -.8, easing: 'linear' }, { at: 1, value: 0, easing: 'linear' }] } };
 const exit: ActorMotionDefinition = { id: 'rise', name: '向上离场', phase: 'exit', duration: .6, amount: 1, curves: { y: [{ at: 0, value: 0, easing: 'linear' }, { at: 1, value: -.4, easing: 'linear' }] } };
@@ -112,8 +112,7 @@ test('text, blueprint and compiler keep definitions live and invocation values d
   if (fromGraph.kind === 'show' && fromHide.kind === 'hide') { assert.deepEqual(fromGraph.actorMotion, authored.actorMotion); assert.deepEqual(fromHide.actorMotion, hide.actorMotion); }
   const saved = projectSchema.parse({ ...project, schemaVersion: 19 });
   assert.deepEqual(applyTextScript(saved, projectToText(saved)).issues, []);
-  const compiled = compileProject(saved);
-  assert.equal(compiled.diagnostics.some(issue => issue.severity === 'error'), false, JSON.stringify(compiled.diagnostics));
+  assert.equal(validateProject(saved).some(issue => issue.severity === 'error'), false, JSON.stringify(validateProject(saved)));
   assert.equal(resolveActorMotion(project, 'actor', 'exit', { id: 'drop' })?.id, 'drop');
   assert.equal(resolveActorMotion(project, 'actor', 'exit', false), undefined);
   assert.equal(resolveActorMotion(project, 'actor', 'exit')?.duration, .6);

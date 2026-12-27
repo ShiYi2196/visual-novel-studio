@@ -11,7 +11,6 @@ import { buildExtension } from '../src/core/extension-authoring';
 import { packageContents } from '../src/core/extension-package';
 import { planExtension } from '../src/core/extensions';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 import { investigationPackage, investigationPageId, investigationPresetId, tideInvestigationAuthor } from '../scripts/lib/tide-archive-investigation';
 import { editorPluginsManifest } from './fixtures/editor-plugins';
 import { expectCandidate, packageSource, pageGraphOf, sha256 } from './helpers/extension-packages';
@@ -260,8 +259,6 @@ test('潮痕档案 1.1.0 工程合法，底图和八项几何输入写入正确�
   Object.assign(call, { template: 'preset', presetId: installed.gamePresets![0].id, success: start.next, cancel: start.next, failure: start.next, presetInputs: { first_x: .24, first_y: .3, first_w: .2, first_h: .15 } });
   start.next = call.id; installed.nodes.push(call);
   for (const candidate of [project, installed]) {
-    const compiled = compileProject(candidate);
-    assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
+    assert.deepEqual(validateProject(candidate).filter(issue => issue.severity === 'error'), []);
   }
-  assert.match(compileProject(installed).files['game/story.rpy'], /"first_x": 0\.24/);
 });

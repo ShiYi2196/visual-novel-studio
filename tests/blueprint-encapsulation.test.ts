@@ -1,13 +1,12 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, makeId, projectSchema, type BlueprintGraph, type BlueprintNode, type Project, type VariableValue } from '../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { encapsulateBlueprintSelection, inspectBlueprintEncapsulation } from '../src/core/blueprint-encapsulation';
 import { assignBlueprintGroup, blueprintGroup } from '../src/core/blueprint-authoring';
-import { compileProject } from '../src/runtime/compiler';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { mutateProject } from '../src/core/project-mutation';
 
 function kit() {
   const project = createProject('封装验收');
@@ -63,7 +62,7 @@ test('encapsulation deduplicates typed boundary inputs, preserves output fanout 
   assert.ok(f.selection.every(id => !result.source.nodes.some(n => n.id === id)));
   assert.deepEqual(f.sample(f.project, { amount: 4 }), original); assert.equal(original.variables.result, 16);
   assert.deepEqual(validateBlueprints(f.project).filter(d => d.severity === 'error'), []);
-  assert.deepEqual(compileProject(f.project).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(f.project).filter(d => d.severity === 'error'), []);
   const restored = projectSchema.parse(JSON.parse(JSON.stringify(f.project)));
   assert.deepEqual(f.sample(restored, { amount: 5 }).variables, { result: 25, second: 25, sum: 0 });
   assert.deepEqual(before.blueprints.find(g => g.id === f.identity.id), f.project.blueprints.find(g => g.id === f.identity.id));
@@ -93,7 +92,7 @@ test('loop bodies and sequential subflows remain internal and preserve their ord
   synchronizeBlueprintSignatures(project); const expected = f.sample(project);
   encapsulateBlueprintSelection(project, graph.id, [sequence, first, loop, read, add, write].map(n => n.id), '计数模块');
   assert.deepEqual(f.sample(project), expected); assert.equal(expected.variables.sum, 6); assert.equal(expected.variables.second, 8);
-  assert.deepEqual(compileProject(project).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });
 
 test('a tail fragment without an outgoing exec wire still returns to its original caller', () => {
@@ -251,7 +250,6 @@ test('an already produced return value stays valid when only its original input 
   assert.deepEqual(f.sample(f.project), expected);
 });
 
-
 test('loop analysis rechecks reads on later iterations, not only on the first pass', () => {
   const f = valueFixture(), { graph, node, wire } = f;
   graph.links = graph.links.filter(l => graph.nodes.find(n => n.id === l.fromNodeId)!.pins.find(p => p.id === l.fromPinId)!.dataType !== 'exec');
@@ -315,5 +313,5 @@ test('saved actions, text commands and effect-contained calls retain explicit re
   const result = encapsulateBlueprintSelection(f.project, f.graph.id, [text.id, saved.id, effect.id], '含隐藏资源引用的模块');
   assert.deepEqual(f.sample(f.project), expected); assert.equal(expected.variables.sum, 9);
   assert.equal(result.module.nodes.find(n => n.id === saved.id)!.properties.action, savedReference);
-  assert.deepEqual(compileProject(f.project).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(f.project).filter(d => d.severity === 'error'), []);
 });

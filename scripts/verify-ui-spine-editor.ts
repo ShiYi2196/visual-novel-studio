@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { projectSchema, type BlueprintNode } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { createUiSpineFixture, writeUiSpineFixtureAssets } from './lib/ui-spine-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
@@ -163,7 +163,7 @@ try {
   await preview.getByRole('button', { name: '暂停计时', exact: true }).click();
   checks.push('模态父页继续动画、子页重开新实例、内置模板完成事件和后台播放/暂停共用状态。');
   assert.equal(await fs.readFile(projectFile, 'utf8'), beforePreview); await close(); saved = await read();
-  assert.deepEqual(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error'), []); assert.deepEqual(errors, []); report.status = 'passed';
+  assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []); assert.deepEqual(errors, []); report.status = 'passed';
 } catch (error) {
   report.status = 'failed'; report.error = error instanceof Error ? error.stack : String(error);
   await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); process.exitCode = 1;

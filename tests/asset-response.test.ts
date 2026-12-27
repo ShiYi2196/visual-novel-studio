@@ -5,6 +5,23 @@ import path from 'node:path';
 import test from 'node:test';
 import { assetResponse, assetBufferResponse, checkedAssetResponse, networkAssetResponse } from '../src/desktop/asset-response';
 
+test('Ogg 视频和音频共用容器时，分段读取仍按实际素材返回媒体类型', async () => {
+  const header = Buffer.alloc(64);
+  header.write('OggS');
+  header[26] = 1;
+  header[27] = 36;
+  const request = new Request('https://local/asset', { headers: { range: 'bytes=12-25' } });
+  for (const [type, signature, file, expected] of [[1, 'vorbis', 'sound.ogg', 'audio/ogg'],
+    [128, 'theora', 'film.ogg', 'video/ogg'], [0, 'fishead', '片头.OGV', 'video/ogg']] as const) {
+    header[28] = type;
+    header.write(signature, 29);
+    const response = assetBufferResponse(header, file, request);
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get('content-type'), expected);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), header.subarray(12, 26));
+  }
+});
+
 test('SVG project assets have an image media type so the browser can decode them',async t=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'vns-svg-response-'));
  t.after(()=>fs.rm(directory,{recursive:true,force:true}));

@@ -10,7 +10,6 @@ import { applyUiAnimationTrackSnapshot, uiAnimationInitial } from '../src/core/u
 import { appendUiPreviewEvent, previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { validateProject } from '../src/core/validate';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { compileProject } from '../src/runtime/compiler';
 import { createUiLayoutFixture } from '../scripts/lib/ui-layout-fixture';
 
 const viewport={width:1000,height:500};
@@ -186,13 +185,4 @@ test('wheel replay coalesces same-direction bursts but preserves reversals and i
 test('large sibling sets sample visibility once per identity and do not copy the project into geometry',()=>{
   const components=[c('p',{layout:{version:1,flow:'vertical',scroll:'vertical'}}),...Array.from({length:1000},(_,i)=>c('item_'+i,{parentId:'p',height:.01}))];let visits=0;
   const rows=resolveUiLayout(components,viewport,()=>{visits++;return true;});assert.equal(visits,1001);assert.equal(rows.size,1001);assert.deepEqual(Object.keys(rows.get('p')!.basis).sort(),['height','width','x','y']);
-});
-
-test('native compilation contains shared layout snapshots, affine placement and save-safe event scrolling',()=>{
-  const f=createUiLayoutFixture(),compiled=compileProject(f.project),source=Object.values(compiled.files).join('\n');
-  assert.deepEqual(compiled.diagnostics.filter(d=>d.severity==='error'),[]);
-  assert.match(source,/vn_ui_layout_resolve/);assert.match(source,/vn_layout_children:/);assert.match(source,/transform_anchor=True/);assert.match(source,/raw_layout=False/);assert.match(source,/create_native=False/);assert.match(source,/vn_ui_layout_scroll/);assert.match(source,/layout_rows=_vn_layout/);assert.match(source,/vn_ui_layout_paintable/);
-  assert.match(source,/def vn_ui_property_changes_applied\(changes, prepared_effects=None\):[\s\S]*?if prepared_effects is None:[\s\S]*?for component_id in videos: vn_ui_video_sync\(component_id\)[\s\S]*?for component_id in spines: vn_ui_spine_sync\(component_id\)[\s\S]*?elif layout: vn_ui_layout_changed\(\)/);
-  assert.doesNotMatch(source,/default vn_ui_layout_(?:surfaces|widgets|rows|tasks)/);
-  assert.doesNotMatch(source,/renpy\.absolute/); assert.match(source,/Transform\(pos=\(absolute\(x\),absolute\(y\)\), anchor=\(absolute\(px\),absolute\(py\)\)/);
 });

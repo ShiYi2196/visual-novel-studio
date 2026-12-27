@@ -10,7 +10,6 @@ import { uiBehaviorDefinitionProblem, uiBehaviorIsRouteOnly } from '../src/core/
 import { materializeUiBehaviorRouteNodes, materializeUiBehaviorRouteNodesInPlace, parseUiComponentRouteProperty, serializeUiComponentRoute, syncUiBehaviorGraphFromRoutes, syncUiBehaviorRoutesFromGraph, uiComponentRouteNodeProblems, uiComponentRouteSummary } from '../src/core/ui-behavior-graph';
 import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 import { hungryLambPages, hungryLambVisualRouteVersion } from '../scripts/lib/hungry-lamb-interface';
 import { migrateHungryLambPackage } from '../scripts/lib/hungry-lamb-page-logic';
 
@@ -129,9 +128,7 @@ test('节点化纯路由不编译执行入口；同图添加执行流后既投�
   { ...bounds, width: 1, height: 1, id: 'start_button', kind: 'button', objectId: 'page_owner' }];
   project.ui.pages = { main: { layout: 'custom' } };
   assert.equal(uiBehaviorIsRouteOnly(graph), true);
-  const pure = compileProject(project);
-  assert.deepEqual(pure.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.doesNotMatch(pure.files['game/story.rpy'], /label vn_blueprint_page_logic/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   const event = blueprintNodeDefaults('event'), wait = blueprintNodeDefaults('delay');
   graph.componentDefinition!.events = [{ id: 'show', event: 'show', entryNodeId: event.id }];
   event.pins = componentBlueprintPins(project, graph, event)!;
@@ -141,10 +138,7 @@ test('节点化纯路由不编译执行入口；同图添加执行流后既投�
   assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   const resolved = resolveUiControllerPage(project, project.ui.components);
   assert.deepEqual(resolved.problems, []); assert.equal(resolved.components.find(component => component.id === 'start_button')?.action, 'start');
-  const mixed = compileProject(project);
-  assert.deepEqual(mixed.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(mixed.files['game/story.rpy'], /label vn_blueprint_page_logic[^]*?3\.75/);
-  assert.ok(!Object.values(mixed.sourceMap).some(origin => origin.nodeId === routePair(graph, 'button').node.id));
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('按钮执行蓝图的内嵌引用与声明引用都能追踪和重映射', () => {

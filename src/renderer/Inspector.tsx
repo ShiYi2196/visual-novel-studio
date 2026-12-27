@@ -10,7 +10,9 @@ import { AssetReferenceInput } from './AssetReferenceInput';
 import { themeAssetUse } from '../core/extension-theme-lifecycle';
 
 import { applyAudioClipInputs } from '../core/audio-clip';
-import { stageActionCatalog, type StageActionCatalog } from '../core/stage-action-catalog';
+import type { StageActionCatalog } from '../core/stage-action-catalog';
+import { commandSignature } from '../core/command-parameters';
+import { stageActionCatalog } from './ExtensionAuthoringChoices';
 import { TimelineAudioClipEditor } from './TimelineAudioClipEditor';
 import { ShowOffsetsEditor } from './EntranceOffsetsEditor';
 import { VisualObjectEditor } from './VisualObjectEditor';
@@ -23,7 +25,7 @@ import { CharacterStationImport } from './CharacterStationImport';
 import { NumberInput } from './NumberInput';
 import { MusicTrackInput } from './MusicTrackField';
 import { ChapterFields } from './ChapterFields';
-import { GamePresetCallFields } from './GamePresetCallFields';
+import { GameCallTargetField, GamePresetCallFields } from './lazy-preset-editors';
 import { isStandaloneNode } from '../core/standalone-performance';
 import { PerformancePlaybackFields } from './PerformancePlaybackFields';
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -64,6 +66,7 @@ import { ActorTransitionFields, actorTransitionSources } from './ActorTransition
 import { ActorMotionClipFields, ActorMotionField, CharacterMotions } from './CharacterMotions';
 import { actorTransitionDefaults, resolveActorTransitions, graphShowsActors } from '../core/actor-transitions';
 import { BlueprintCallFields } from './BlueprintCallFields';
+import { blueprintPackagingProblem, type StoryInputTarget } from './BlueprintInputSources';
 import { TextPresentationFields } from './TextPresentationEditor';
 import { speakerTextStyle } from '../core/text-presentation';
 import { lineMarks } from '../core/text-spans';
@@ -72,6 +75,16 @@ import { blueprintGroup } from '../core/blueprint-authoring';
 import { copyStoryModule } from '../core/story-modules';
 import { addNodeToStoryGroup } from '../core/story-groups';
 import { setStoryTransition } from '../core/flow-transitions';
+import { addStageHotspot, bindStageHotspot, changeInteractionRequirement, connectStageHotspot, hotspotLimit, removeStageHotspot, renameStageHotspot } from '../core/interaction-stage-edit';
+import { interactionObjectLabel } from '../core/interaction-object-preview';
+import { projectStageObjects } from '../core/stage-object-projection';
+import { stageObjectId } from '../core/stage-object-schema';
+import { InteractionBlueprintAction } from './InteractionBlueprintAction';
+import { InteractionReplyFields } from './InteractionReplyFields';
+import { InteractionConditions } from './InteractionConditions';
+import { ObjectEventDetails } from './ObjectEventFields';
+import { StoryBlueprintResults } from './BlueprintCallResults';
+import { EditorPageTextInput } from './EditorPageTextInput';
 import { characterDefaultExpression, characterLegacyBlueprint, characterDeletionDependents, removeUnreferencedCharacter } from '../core/character-legacy';
 import { nonSpeakerModes } from '../core/character-appearance';
 import { CharacterColorControl } from './CharacterColorControl';
@@ -83,6 +96,7 @@ export type ResourceSelection = {
   id: string;
 };
 const ThemeInspector = lazyWorkspace('界面属性', () => import('./UiInspector').then(module => module.ThemeInspector));
+const ExplorationFields = lazyWorkspace('自由探索', () => import('./ExplorationFields').then(module => module.ExplorationFields));
 
 export function Inspector({
   project,
@@ -97,8 +111,10 @@ export function Inspector({
   commit,
   assetUrl,
   selectNode,
+  openBlueprint,
   selectResource,
   hideDialogue = false,
+  busy = false,
   selectUi,
   onParameter,
 }: {
@@ -114,13 +130,18 @@ export function Inspector({
   commit: Commit;
   assetUrl: AssetUrl;
   selectNode: (id: string, lineId?: string) => void;
+  openBlueprint?: (id: string) => void;
   selectResource: (resource?: ResourceSelection) => void;
   hideDialogue?: boolean;
+  busy?: boolean;
   selectUi?: (id?: string) => void;
   onParameter?: (id: string) => void;
 }) {
   const node = project.nodes.find((n) => n.id === nodeId);
+  const visualLabels = useMemo(() => node?.kind === 'interaction' && node.hotspots.some(area => area.objectTarget?.kind === 'visual')
+    ? new Map(projectStageObjects(project).map(item => [item.id, item.label])) : undefined, [node, project]);
   const line = hideDialogue ? undefined : findLine(project, nodeId, lineId);
+  const packagingProblem = line && blueprintPackagingProblem(line.actions);
   const hasActionMenus = !projectSettings && !resource && view !== 'ui' && !!node && node.kind !== 'start';
   const actionCatalog = useMemo(() => hasActionMenus ? stageActionCatalog(project) : undefined, [project, hasActionMenus]);
   const effects = project.effects ?? [];
@@ -129,10 +150,10 @@ export function Inspector({
   const [lineSheet, setLineSheet] = useState<{ nodeId: string; lineId: string; sheetId: string }>();
   const [nodeDeletionError, setNodeDeletionError] = useState('');
   useEffect(() => setNodeDeletionError(''), [project, nodeId]);
-  const editNode = (label: string, edit: (node: StoryNode) => void) =>
-    commit(label, (p) => {
-      const n = p.nodes.find((n) => n.id === nodeId);
-      if (n) edit(n);
+  const editNode = (label: string, edit: (node: StoryNode, draft: Project) => void) =>
+    commit(label, draft => {
+      const current = draft.nodes.find(item => item.id === nodeId);
+      if (current) edit(current, draft);
     });
   let title =
     view === "ui"
@@ -364,6 +385,7 @@ export function Inspector({
                     {action.kind === 'linePerformance' ? <button type="button" className="small-button" onClick={() => setLineSheet({ nodeId: node.id, lineId: line.id, sheetId: action.id })}>打开本句时间轴</button> : <ActionEditor
                       project={project}
                       action={action}
+                      storyTarget={action.kind === 'blueprint' ? { nodeId: node.id, lineId: line.id, index: i, expected: action, commit } : undefined}
                       onChange={(next) =>
                         editNode(`编辑动作 ${line.id} ${i}`, (n) => {
                           if (n.kind === "passage")
@@ -372,6 +394,8 @@ export function Inspector({
                         })
                       }
                     />}
+                    {action.kind === 'blueprint' && <StoryBlueprintResults project={project} call={{ nodeId: node.id, lineId: line.id, index: i, expected: action }} commit={commit} />}
+                    {openBlueprint && <ObjectEventDetails key={`${action.kind}-${i}`} project={project} nodeId={node.id} line={line} index={i} commit={commit} openBlueprint={openBlueprint} assetUrl={assetUrl} />}
                   </div>
                 ))}
                 <select
@@ -406,11 +430,11 @@ export function Inspector({
                     <Field label="新效果名称"><input autoFocus maxLength={120} value={effectDraft.name} onChange={event => setEffectDraft({ ...effectDraft, name: event.target.value })} /></Field>
                     <label className="check-field"><input type="checkbox" checked={effectDraft.replace} onChange={event => setEffectDraft({ ...effectDraft, replace: event.target.checked })} />本行动作替换为效果调用</label>
                     <div className="inspector-footer-actions">
-                      <button className="small-button" disabled={!effectDraft.name.trim() || effects.some(effect => effect.name === effectDraft.name.trim()) || !line.actions.length} onClick={() => {
+                      <button className="small-button" title={packagingProblem} disabled={!!packagingProblem || !effectDraft.name.trim() || effects.some(effect => effect.name === effectDraft.name.trim()) || !line.actions.length} onClick={() => {
                         const id = makeId("effect");
                         commit("保存为效果", changed => {
                           const source = findLine(changed, effectDraft.nodeId, effectDraft.lineId);
-                          if (!source?.actions.length) return;
+                          if (source?.id !== effectDraft.lineId || !source.actions.length || blueprintPackagingProblem(source.actions)) return;
                           (changed.effects ??= []).push({ id, name: effectDraft.name.trim(), commands: [], actions: cloneData(source.actions) });
                           if (effectDraft.replace) source.actions = [{ kind: "effect", effectId: id }];
                         });
@@ -420,7 +444,7 @@ export function Inspector({
                     </div>
                     {effects.some(effect => effect.name === effectDraft.name.trim()) && <span role="alert" className="danger-text">效果名称已存在</span>}
                   </div>
-                ) : <button className="text-button" disabled={!line.actions.length} onClick={() => {
+                ) : <button className="text-button" disabled={!line.actions.length || !!packagingProblem} title={packagingProblem} onClick={() => {
                   const base = '演出效果';
                   let name = base;
                   for (let index = 2; effects.some(effect => effect.name === name); index += 1) name = `${base} ${index}`;
@@ -428,6 +452,8 @@ export function Inspector({
                 }}><Save size={14} />保存为效果</button>}
               </>
             )}
+            {node.kind === 'exploration' && <ExplorationFields key={[project.id, node.id, node.sceneId].join('/')}
+              project={project} node={node} commit={commit} assetUrl={assetUrl} busy={busy} openBlueprint={openBlueprint} />}
             {actionCatalog && <SceneInstanceEditor project={project} sceneId={node.sceneId} actionCatalog={actionCatalog} commit={commit} selectNode={selectNode} />}
             {node.kind === "jump" && (
               <SceneTransitionEditor project={project} node={node} onChange={(transition) => editNode("场景转场", (changed) => { if (changed.kind === "jump") changed.sceneTransition = transition; })} onTarget={target => editNode("转场目标", changed => { if (changed.kind === "jump") { changed.target = target; if (changed.sceneTransition) changed.sceneTransition = { ...changed.sceneTransition, fromSceneId: changed.sceneId, toSceneId: project.nodes.find(item => item.id === target)?.sceneId }; } })} />
@@ -558,7 +584,7 @@ export function Inspector({
                   显示可点击区域
                 </label>
                 <NumberField label="超时秒数（0 为不限时）" value={node.timeoutSeconds} min={0} step={0.1} onChange={value => editNode("互动超时", changed => { if (changed.kind === "interaction") changed.timeoutSeconds = value; })} />
-                <div className="inspector-section-title">互动区域 <span>{node.hotspots.length} / 64</span></div>
+                <div className="inspector-section-title">互动区域 <span>{node.hotspots.length} / {hotspotLimit}</span></div>
                 {node.hotspots.map((hotspot, index) => {
                   const editHotspot = (label: string, edit: (value: typeof hotspot) => void) => editNode(label, changed => {
                     if (changed.kind === "interaction") {
@@ -570,52 +596,39 @@ export function Inspector({
                     <div className="choice-editor" key={hotspot.id}>
                       <div className="action-editor-header">
                         <strong>区域 {index + 1}</strong><div className="spacer" />
-                        <IconButton title="删除互动区域" disabled={node.hotspots.length <= 1} onClick={() => commit("删除互动区域", draft => { const changed = draft.nodes.find(item => item.id === node.id); if (changed?.kind === "interaction") { setStoryTransition(draft, changed.id, hotspot.id, undefined); changed.hotspots = changed.hotspots.filter(item => item.id !== hotspot.id); } })}><Trash2 size={14} /></IconButton>
+                        <IconButton title="删除互动区域" disabled={node.hotspots.length <= 1} onClick={() => editNode("删除互动区域", (changed, draft) => { if (changed.kind === 'interaction') removeStageHotspot(draft, changed, hotspot.id); })}><Trash2 size={14} /></IconButton>
                       </div>
-                      <Field label="区域名称"><input value={hotspot.name} onChange={event => editHotspot(`区域名称 ${hotspot.id}`, value => { value.name = event.target.value; })} /></Field>
-                      <Field label="关联角色">
-                        <select value={hotspot.characterId ?? ""} onChange={event => editHotspot("互动角色", value => { value.characterId = event.target.value || undefined; })}>
-                          <option value="">场景区域</option>
-                          {project.characters.map(character => <option key={character.id} value={character.id}>{character.name}</option>)}
-                        </select>
-                      </Field>
-                      <div className="field-row">
+                      <Field label="区域名称"><EditorPageTextInput label="区域名称" value={hotspot.name} onChange={name => editNode(`区域名称 ${hotspot.id}`, (changed, draft) => { if (changed.kind === 'interaction') renameStageHotspot(draft, changed, hotspot, name); })} /></Field>
+                      {hotspot.objectTarget ? <>
+                        <p className="muted">跟随 {hotspot.objectTarget.kind === 'visual' ? visualLabels?.get(stageObjectId(hotspot.objectTarget)) || '视觉对象已缺失' : interactionObjectLabel(project, hotspot.objectTarget)}，可在「编辑舞台」中重新点选。</p>
+                        <button type="button" className="small-button" onClick={() => editNode('恢复手绘区域', (changed, draft) => { if (changed.kind === 'interaction') bindStageHotspot(draft, changed, hotspot); })}>恢复手绘区域</button>
+                      </> : <><div className="field-row">
                         <NumberField label="左侧位置 %" value={hotspot.x * 100} min={0} max={(1 - hotspot.width) * 100} onChange={value => editHotspot("互动区域位置", changed => { changed.x = value / 100; })} />
                         <NumberField label="顶部位置 %" value={hotspot.y * 100} min={0} max={(1 - hotspot.height) * 100} onChange={value => editHotspot("互动区域位置", changed => { changed.y = value / 100; })} />
                       </div>
                       <div className="field-row">
                         <NumberField label="区域宽度 %" value={hotspot.width * 100} min={1} max={(1 - hotspot.x) * 100} onChange={value => editHotspot("互动区域尺寸", changed => { changed.width = value / 100; })} />
                         <NumberField label="区域高度 %" value={hotspot.height * 100} min={1} max={(1 - hotspot.y) * 100} onChange={value => editHotspot("互动区域尺寸", changed => { changed.height = value / 100; })} />
-                      </div>
-                      <Field label="点击后前往"><TargetSelect label="点击后前往" project={project} value={hotspot.target} onChange={value => editHotspot("互动区域连接", changed => { changed.target = value; })} /></Field>
-                      <label className="check-field">
-                        <input type="checkbox" checked={!!hotspot.condition} onChange={event => editHotspot("互动区域条件", value => { value.condition = event.target.checked ? { kind: "all", conditions: [] } : undefined; })} />
-                        满足条件时显示
-                      </label>
-                      {hotspot.condition && <ConditionEditor project={project} condition={hotspot.condition} onChange={condition => editHotspot("互动区域条件", value => { value.condition = condition; })} />}
+                      </div></>}
+                      <Field label="点击后前往"><TargetSelect label="点击后前往" project={project} value={hotspot.target} onChange={value => editNode("互动区域连接", (changed, draft) => { if (changed.kind === 'interaction') connectStageHotspot(draft, changed, hotspot, value); })} /></Field>
+                      {openBlueprint && <InteractionBlueprintAction project={project} nodeId={node.id} hotspot={hotspot} assetUrl={assetUrl} commit={commit} selectNode={selectNode} openBlueprint={openBlueprint} />}
+                      <InteractionReplyFields project={project} nodeId={node.id} hotspot={hotspot} commit={commit} selectNode={selectNode} />
+                      <InteractionConditions project={project} hotspot={hotspot}
+                        onCharacter={characterId => editNode('互动角色', changed => { if (changed.kind === 'interaction') changeInteractionRequirement(changed, hotspot, { characterId }); })}
+                        onCondition={condition => editNode('互动区域条件', changed => { if (changed.kind === 'interaction') changeInteractionRequirement(changed, hotspot, { condition }); })} />
                     </div>
                   );
                 })}
-                <button className="text-button" disabled={node.hotspots.length >= 64} onClick={() => editNode("添加互动区域", changed => { if (changed.kind === "interaction") changed.hotspots.push({ id: makeId("hotspot"), name: `互动区域 ${changed.hotspots.length + 1}`, x: 0.35, y: 0.3, width: 0.3, height: 0.4 }); })}><Plus size={14} />添加互动区域</button>
+                <button className="text-button" disabled={node.hotspots.length >= hotspotLimit} onClick={() => editNode("添加互动区域", changed => { if (changed.kind === "interaction") addStageHotspot(changed, makeId('hotspot'), { x: .35, y: .3, width: .3, height: .4 }); })}><Plus size={14} />添加互动区域</button>
               </>
             )}
             {node.kind === "minigame" && (
               <>
-                <Field label="小游戏类型">
-                  <select value={node.template} onChange={event => editNode("小游戏类型", changed => { if (changed.kind === "minigame") changed.template = event.target.value as typeof node.template; })}>
-                    <option value="preset">调用玩法预设</option><option value="custom">自定义小游戏</option><option value="password">密码锁示例</option><option value="timedClicks">限时点击示例</option>
-                  </select>
-                </Field>
+                {node.template !== 'preset' && <GameCallTargetField project={project} node={node} commit={commit} />}
                 {node.template !== 'preset' && <><Field label="小游戏标题"><input value={node.title} onChange={event => editNode("小游戏标题", changed => { if (changed.kind === "minigame") changed.title = event.target.value; })} /></Field>
                 <Field label="小游戏提示"><textarea rows={2} value={node.prompt} onChange={event => editNode("小游戏提示", changed => { if (changed.kind === "minigame") changed.prompt = event.target.value; })} /></Field>
                 </>}{node.template === 'preset' ? <GamePresetCallFields project={project} node={node} commit={commit} /> : node.template === "custom" ? <>
-                  <Field label="小游戏定义">
-                    <select value={node.minigameId ?? ""} onChange={event => editNode("小游戏定义", changed => { if (changed.kind === "minigame") changed.minigameId = event.target.value || undefined; })}>
-                      <option value="">请选择小游戏定义</option>
-                      {(project.minigames ?? []).map(game => <option key={game.id} value={game.id}>{game.name}</option>)}
-                    </select>
-                  </Field>
-                  <p className="muted">旧工程兼容定义。已有逻辑可继续修改；新交互请在任意页面的事件图中使用通用蓝图和状态，无需单独的小游戏设置。</p>
+                  {!project.minigames.some(game => game.id === node.minigameId) && <p role="alert">原来的小游戏定义已不存在。请选择作品中已有的玩法，或添加带有玩法预设的扩展。</p>}
                 </> : node.template === "password" ? <>
                   <Field label="正确密码"><input value={node.password} maxLength={128} onChange={event => editNode("小游戏密码", changed => { if (changed.kind === "minigame") changed.password = event.target.value; })} /></Field>
                   <NumberField label="允许尝试次数" value={node.attempts} min={1} step={1} onChange={value => editNode("密码尝试次数", changed => { if (changed.kind === "minigame") changed.attempts = value; })} />
@@ -693,7 +706,7 @@ export function Inspector({
                 </Field>
               </>
             )}
-            {node.kind !== "choice" &&
+            {node.kind !== "choice" && node.kind !== 'exploration' &&
               targets(node).filter(port => (node.kind !== "interaction" || port.port === "timeout" || port.port === "cancel") && (node.kind !== 'call' || port.port !== 'target')).map((port) => (
                 <Field
                   key={port.port}
@@ -768,7 +781,7 @@ function SceneInstanceEditor({ project, sceneId, actionCatalog, commit, selectNo
   return <details className="scene-instance-editor">
     <summary>场景实例 · {scene.name}</summary>
     <Field label="基础场景"><select value={scene.baseSceneId ?? ''} onChange={event => edit('场景继承', scene => { scene.baseSceneId = event.target.value || undefined; })}><option value="">无，独立场景</option>{project.scenes.filter(item => !inheritanceReaches(project.scenes, item.id, sceneId, scene => scene.baseSceneId)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-    <Field label="场景蓝图"><select value={scene.blueprintId ?? ''} onChange={event => edit('场景蓝图', scene => { scene.blueprintId = event.target.value || undefined; })}><option value="">不绑定</option>{blueprintResources(project).map(graph => <option key={graph.id} value={graph.id}>{graph.name}</option>)}</select></Field>
+    <Field label="场景蓝图"><select value={scene.blueprintId ?? ''} onChange={event => edit('场景蓝图', scene => { scene.blueprintId = event.target.value || undefined; })}><option value="">不绑定</option>{blueprintResources(project).filter(graph => !graph.native || graph.id === scene.blueprintId).map(graph => <option key={graph.id} value={graph.id} disabled={!!graph.native}>{graph.name}{graph.native && '（旧脚本已停用）'}</option>)}</select></Field>
     <button className="text-button" onClick={() => {
       const id = makeId('scene');
       const passage = newNode('passage', id);
@@ -1056,7 +1069,7 @@ export function ResourceInspector({
         ) : asset.kind === 'video' ? (
           <video className="asset-video-preview" controls preload="metadata" src={assetUrl(asset.id)} />
         ) : asset.kind === 'script' ? (
-          <div className="asset-script-preview"><FileCode2 size={28} /><span>Ren'Py .rpy</span></div>
+          <div className="asset-script-preview"><FileCode2 size={28} /><span role="status">旧脚本仅供查阅，Godot 无法执行。</span></div>
         ) : (
           <audio controls preload="none" src={assetUrl(asset.id)} />
         )}
@@ -1074,7 +1087,7 @@ export function ResourceInspector({
           <span className="path-value">{asset.path}</span>
         </Field>
         <Field label="类型">
-          <span>{{ image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: 'Ren\'Py 脚本' }[asset.kind]}</span>
+          <span>{{ image: '图片', audio: '音频', video: '视频', font: '字体', spine: '骨骼动画', script: '旧脚本（已停用）' }[asset.kind]}</span>
         </Field>
         <Field label="素材分类"><select aria-label="素材分类" value={assetCategories(project).get(asset.id) ?? 'other'} onChange={event => commit('设置素材分类', draft => setAssetCategory(draft, [asset.id], event.target.value as AssetCategory))}>{(Object.entries(assetCategoryNames) as [AssetCategory, string][]).filter(([category]) => categoryAcceptsKind(category, asset.kind)).map(([category, name]) => <option key={category} value={category}>{name}</option>)}</select></Field>
         {asset.width && (
@@ -1157,7 +1170,7 @@ export function ResourceInspector({
         </section>}
         {(oldBlueprint.blueprintId || character.blueprintDisabled) && <section className="character-setting-card" aria-label="旧角色显示后蓝图">
           <h3>显示后的额外蓝图</h3>
-          <p className="muted">{oldBlueprint.enabled ? `显示这个角色后还会执行“${oldBlueprint.graph?.name ?? oldBlueprint.blueprintId}”。` : '这项额外蓝图已停用，角色立绘仍正常显示。'}</p>
+          <p className="muted">{oldBlueprint.enabled && oldBlueprint.graph?.native ? `角色绑定了已停用的 Ren’Py 入口“${oldBlueprint.graph.name}”，请停用额外蓝图。` : oldBlueprint.enabled ? `显示这个角色后还会执行“${oldBlueprint.graph?.name ?? oldBlueprint.blueprintId}”。` : '这项额外蓝图已停用，角色立绘仍正常显示。'}</p>
           {oldBlueprint.source && <p className="muted">绑定来源：{oldBlueprint.source.id === character.id ? '这个角色的旧设置' : `旧关联角色“${oldBlueprint.source.name}”`}。{oldBlueprint.disabledBy && `停用来源：${oldBlueprint.disabledBy.id === character.id ? '这个角色' : `旧关联角色“${oldBlueprint.disabledBy.name}”`}。`}</p>}
           {oldBlueprint.blueprintId && !oldBlueprint.graph && <p role="alert">绑定蓝图已不存在（{oldBlueprint.blueprintId}）。</p>}
           <div className="field-row">
@@ -1165,9 +1178,9 @@ export function ResourceInspector({
             {oldBlueprint.source && oldBlueprint.source.id !== character.id && <button type="button" className="small-button" onClick={() => selectResource({ kind: 'character', id: oldBlueprint.source!.id })}>查看绑定来源角色</button>}
             {oldBlueprint.disabledBy && oldBlueprint.disabledBy.id !== character.id && oldBlueprint.disabledBy.id !== oldBlueprint.source?.id && <button type="button" className="small-button" onClick={() => selectResource({ kind: 'character', id: oldBlueprint.disabledBy!.id })}>查看停用来源角色</button>}
             {oldBlueprint.enabled && <button type="button" className="small-button" onClick={() => edit('停用角色显示后的额外蓝图', c => { c.blueprintDisabled = true; })}>停用本角色的额外蓝图</button>}
-            {character.blueprintDisabled && <button type="button" className="small-button" onClick={() => edit('还原角色显示后的额外蓝图', c => { delete c.blueprintDisabled; })}>还原本角色的蓝图设置</button>}
+            {character.blueprintDisabled && !oldBlueprint.graph?.native && <button type="button" className="small-button" onClick={() => edit('还原角色显示后的额外蓝图', c => { delete c.blueprintDisabled; })}>还原本角色的蓝图设置</button>}
           </div>
-          {character.blueprintDisabled && <p className="muted">还原后重新采用原有绑定及上级角色的停用设置；只恢复这项额外蓝图。</p>}
+          {character.blueprintDisabled && !oldBlueprint.graph?.native && <p className="muted">还原后重新采用原有绑定及上级角色的停用设置；只恢复这项额外蓝图。</p>}
         </section>}
         {(!characterSection || characterSection === 'appearance') && <>
         <section className="character-setting-card character-expression-settings" aria-label="角色表情">
@@ -1346,6 +1359,8 @@ export function ResourceInspector({
 export function ActionEditor({
   project,
   action: authoredAction,
+  storyTarget,
+  blueprintChoices,
   entranceOffsets = true,
   hostCharacterId,
   speakerId,
@@ -1354,6 +1369,8 @@ export function ActionEditor({
 }: {
   project: Project;
   action: StageAction;
+  storyTarget?: StoryInputTarget;
+  blueprintChoices?: ReturnType<typeof projectGraphs>;
   entranceOffsets?: boolean;
   hostCharacterId?: string;
   speakerId?: string;
@@ -1365,7 +1382,7 @@ export function ActionEditor({
   if (authoredAction.kind === 'visual') return <VisualObjectEditor project={project} object={authoredAction} onChange={onChange} />;
   if (authoredAction.kind === 'hideVisual') return <><Field label="对象ID" hint="填写显示图片、视频或文字时使用的 ID。"><input value={authoredAction.instanceId} onChange={event => onChange({ ...authoredAction, instanceId: event.target.value })} /></Field><VisualTransitionField label="离场过渡" value={authoredAction.exitTransition} inherit onChange={exitTransition => onChange({ ...authoredAction, exitTransition })} /><Field label="等待离场结束"><input type="checkbox" checked={authoredAction.wait !== false} onChange={event => onChange({ ...authoredAction, wait: event.target.checked })} /></Field></>;
   if (authoredAction.kind === 'startDialogue') return <p className="muted">从此处开始本句文字和配音，继续执行后面的图片、角色和音效演出。同一句只触发一次；独立演出中没有台词时跳过。可在前面添加“等待”来设置开始时间。</p>;
-  if (authoredAction.kind === 'hideInterface' || authoredAction.kind === 'showInterface') return <p className="muted">{authoredAction.kind === 'hideInterface' ? '隐藏对话框及快捷按钮，直到执行“显示界面”。' : '恢复对话框及快捷按钮，后续演出保持显示。'}</p>;
+  if (authoredAction.kind === 'hideInterface' || authoredAction.kind === 'showInterface') return <p className="muted">{commandSignature(actionNames[authoredAction.kind])?.detail}</p>;
   if (authoredAction.kind === 'unlock') return <Field label="解锁素材"><AssetReferenceInput preview project={project} kind="all" label="解锁素材" value={authoredAction.assetId} empty="选择图片或音频" allowEmpty={false} allowedIds={project.assets.filter(asset => asset.kind === 'image' || asset.kind === 'audio').map(asset => asset.id)} assetUrl={assetUrl} onChange={assetId => { if (assetId) onChange({ ...authoredAction, assetId }); }} /></Field>;
   const bindsHost = hostCharacterId && (authoredAction.kind === "show" || authoredAction.kind === "hide" || authoredAction.kind === "animate" || authoredAction.kind === "characterFeature") && characterAncestors(project, hostCharacterId).has(authoredAction.characterId);
   const action: StageAction = bindsHost ? { ...authoredAction, characterId: hostCharacterId } : authoredAction;
@@ -1609,7 +1626,12 @@ export function ActionEditor({
       {action.kind === "shake" && <><div className="field-row"><NumberField label="震动时长" value={action.duration ?? 0.6} step={0.1} onChange={duration => onChange({ ...action, duration })} /><NumberField label="震动幅度（像素）" value={action.amplitude ?? 20} onChange={amplitude => onChange({ ...action, amplitude })} /></div><label className="check-field"><input type="checkbox" checked={action.wait !== false} onChange={event => onChange({ ...action, wait: event.target.checked })} />等待震动完成</label><Field label="震动方向"><select value={action.direction} onChange={event => onChange({ ...action, direction: event.target.value as typeof action.direction })}><option value="horizontal">横向</option><option value="vertical">纵向</option></select></Field></>}
       {action.kind === "effect" && <Field label="效果实例"><select value={action.effectId} onChange={event => onChange({ ...action, effectId: event.target.value })}><option value="missing" disabled>选择效果实例</option>{(project.effects ?? []).map(effect => <option key={effect.id} value={effect.id}>{effect.name}</option>)}</select></Field>}
       {action.kind === 'chapter' && <ChapterFields project={project} action={action} onChange={onChange} assetUrl={assetUrl} />}
-      {action.kind === "blueprint" && <><Field label="蓝图 / 时间轴预设"><select value={action.blueprintId} onChange={event => onChange({ kind: 'blueprint', blueprintId: event.target.value })}><option value="missing" disabled>选择演出资源</option><GraphResourceOptions project={project} graphs={projectGraphs(project)} paths /></select></Field><BlueprintCallFields project={project} graph={projectGraphs(project).find(graph => graph.id === action.blueprintId)} inputs={action.inputs} onChange={inputs => onChange({ ...action, inputs })} assetUrl={assetUrl} speakerId={speakerId} />{graphShowsActors(project, action.blueprintId) && <ActorTransitionFields sources={{ label: '蓝图内角色与节点设置', unresolved: true }} label="本次角色过渡" value={action.actorTransitions} onChange={actorTransitions => onChange({ ...action, actorTransitions })} />}</>}
+      {action.kind === "blueprint" && <>
+        <Field label="蓝图 / 时间轴预设"><select value={action.blueprintId} onChange={event => onChange({ kind: 'blueprint', blueprintId: event.target.value })}><option value="missing" disabled>选择演出资源</option><GraphResourceOptions project={project} graphs={blueprintChoices ?? projectGraphs(project)} paths /></select></Field>
+        <BlueprintCallFields key={action.blueprintId} project={project} graph={projectGraphs(project).find(graph => graph.id === action.blueprintId)}
+          storyTarget={storyTarget} inputs={action.inputs} onChange={inputs => onChange({ ...action, inputs })} assetUrl={assetUrl} speakerId={speakerId} />
+        {graphShowsActors(project, action.blueprintId) && <ActorTransitionFields sources={{ label: '蓝图内角色与节点设置', unresolved: true }} label="本次角色过渡" value={action.actorTransitions} onChange={actorTransitions => onChange({ ...action, actorTransitions })} />}
+      </>}
     </div>
   );
 }

@@ -14,9 +14,8 @@ import { ExtensionLibrary, extensionManifestFile, mediaContentProblem, readExten
 import { isResolvedSharedMedia } from '../src/desktop/shared-extension-media';
 import { TemplateLibrary } from '../src/desktop/template-library';
 import { exportExtension } from '../src/desktop/extension-export';
-import { buildProject } from '../src/runtime/service';
 import { inspectExtensionStorage } from '../src/desktop/extension-storage';
-import { control, expectCandidate, pageProject, sayControls, sayPage, sha256 } from './helpers/extension-packages';
+import { control, expectCandidate, nativeImagePage, objectPageProject, sayControls, sayPage, sha256 } from './helpers/extension-packages';
 
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/jqkAAAAASUVORK5CYII=', 'base64');
 const otherImage = Buffer.concat([imageBytes, Buffer.from([1])]);
@@ -42,7 +41,7 @@ async function fixture(t: TestContext) {
 }
 
 /** A dialogue page framed by one image, as a package's own project holds it. */
-const framed = (setup: (project: Project) => void = () => undefined) => pageProject([control('frame_view', 'say', 'image', { assetId: 'frame' }), ...sayControls()], project => {
+const framed = (setup: (project: Project) => void = () => undefined) => objectPageProject([control('frame_view', 'say', 'image', { assetId: 'frame' }), ...sayControls()], project => {
   project.assets.push({ id: 'frame', name: '边框', kind: 'image', path: framePath });
   setup(project);
 });
@@ -216,7 +215,7 @@ test('a page brings its image, font, sound and skeleton, each stored in the work
   const ogg = Buffer.concat([Buffer.from('OggS'), Buffer.alloc(24)]), font = Buffer.concat([Buffer.from([0, 1, 0, 0]), Buffer.alloc(16)]);
   const files = { [framePath]: imageBytes, 'assets/tick.ogg': ogg, 'assets/kai.ttf': font, 'assets/hero/skeleton.json': '{"skeleton":{"spine":"4.2.0"}}',
     'assets/hero/skeleton.atlas': 'page_0.png\nsize: 1,1\n', 'assets/hero/page_0.png': otherImage, 'assets/unused.png': imageBytes };
-  const project = pageProject([control('frame_view', 'say', 'image', { assetId: 'frame' }), control('body', 'say', 'text', { binding: 'dialogue', style: { fontAssetId: 'kai' } }),
+  const project = objectPageProject([control('frame_view', 'say', 'image', { assetId: 'frame' }), control('body', 'say', 'text', { binding: 'dialogue', style: { fontAssetId: 'kai' } }),
     control('go', 'say', 'button', { text: '继续', action: 'skip', clickSoundId: 'tick' }), control('mascot', 'say', 'spine', { assetId: 'hero' })], item => {
     item.assets = [{ id: 'frame', name: '边框', kind: 'image', path: framePath }, { id: 'tick', name: '滴答', kind: 'audio', path: 'assets/tick.ogg' }, { id: 'kai', name: '楷体', kind: 'font', path: 'assets/kai.ttf' },
       { id: 'hero', name: '骨骼', kind: 'spine', path: 'assets/hero/skeleton.json', spine: { version: '4.2.0', atlasPath: 'assets/hero/skeleton.atlas', pages: [{ name: 'page_0.png', path: 'assets/hero/page_0.png', width: 1, height: 1 }],
@@ -525,10 +524,13 @@ test('retired bundled folders are skipped before reading, while explicitly impor
 
 test('shared packages keep files outside the work while ordinary save preserves portable logical paths', async context => {
   const { source, projectRoot, directory, library } = await fixture(context);
-  const { manifestPath, manifest } = await writePackage(source);
+  const project = nativeImagePage('frame');
+  project.assets.push({ id: 'frame', name: '边框', kind: 'image', path: framePath });
+  const { manifestPath, manifest } = await writePackage(source, { project });
   await library.add(manifestPath);
   const disable = await library.enableSharedMedia(); context.after(disable);
   const candidate = expectCandidate(planExtension(createProject('共享包作品'), { kind: 'install', packageId: manifest.id }, await library.source(manifest.id, manifest.version)));
+  assert.ok(candidate.schemaVersion < 10);
   const paths = candidate.assets.flatMap(assetFiles), relative = paths[0];
   await library.prepareShared(manifest, new Set(paths));
   await verifyProjectExtensionMedia(projectRoot, paths);
@@ -570,9 +572,6 @@ test('shared resolution detects byte changes and keeps an existing project copy 
   await fs.writeFile(shared, otherImage);
   assert.throws(() => assetSourcePath(projectRoot, asset), /共享扩展素材已被修改或损坏/);
   await assert.rejects(verifyProjectExtensionMedia(projectRoot, [relative]), /已改变或不可读取/);
-  const result = await buildProject({ project: candidate, projectDir: projectRoot, outputDir: path.join(directory, 'build'), sdkRoot: path.join(directory, 'unused-sdk') });
-  assert.equal(result.ok, false);
-  assert.ok(result.diagnostics.some(item => item.assetId === asset.id && /已被修改或损坏/.test(item.message)), JSON.stringify(result.diagnostics));
   await assert.rejects(fs.access(path.join(directory, 'build')), { code: 'ENOENT' });
 
   await fs.mkdir(path.dirname(path.join(projectRoot, relative)), { recursive: true });

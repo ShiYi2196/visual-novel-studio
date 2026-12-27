@@ -4,8 +4,6 @@ import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, sync
 import { createUiEventGraph, createUiParameterBinding, ensureUiClickEvent, ensureUiTextCommittedEvent, ensureUiValueChangedEvent } from '../../src/core/ui-logic';
 import type { UiProperty } from '../../src/core/ui-properties';
 
-/** The same authored controls exercise the inspector, independent preview and Ren'Py.
- * Broken references and legacy migration examples belong to a separate editor-only page. */
 export function createUiPropertyControlFixture(options: { editor?: boolean; runtimePersistent?: boolean } = {}) {
   const project = createProject('属性控制来源验收');
   project.id = 'ui_property_control'; project.width = 1280; project.height = 720;

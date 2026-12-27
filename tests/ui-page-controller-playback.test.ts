@@ -7,7 +7,6 @@ import { addUiObjectInputReceiver, insertUiObject, uiObjectInputReceiverProblem 
 import { hasStageViewport, stageViewport } from '../src/core/stage-viewport';
 import { uiPageCapabilities } from '../src/core/ui-page-capabilities';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 
 function item(id: string, page: UiComponent['page'], kind: UiComponent['kind'], fields: Partial<UiComponent> = {}): UiComponent {
   return { id, name: id, page, kind, text: '', x: .125, y: .25, width: .5, height: .5, ...fields };
@@ -23,9 +22,7 @@ test('compiled dialogue uses the real speech widget at the referenced object wit
   project.ui.components = [words, controller('dialogue_logic', 'say', { kind: 'text', binding: 'dialogue', targetId: words.id })];
   project.ui.pages = { say: { layout: 'custom' } };
   const snapshot = structuredClone(project);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(entry => entry.severity === 'error'), []);
-  assert.match(compiled.files['game/screens.rpy'], /vn_dialogue_text vn_ui_bound_display\("words", what\) id "what"/);
+  assert.deepEqual(validateProject(project).filter(entry => entry.severity === 'error'), []);
   assert.deepEqual(project, snapshot);
   assert.ok(uiPageCapabilities(project, 'ui:say').data.some(entry => entry.id === 'host:dialogue' && entry.sources.includes(words.name!)));
 });
@@ -65,7 +62,6 @@ test('independent custom pages never resolve another page’s targets or adverti
   assert.ok(!usage.data.some(entry => entry.id === 'variable:score'));
   assert.ok(usage.notes.some(note => note.includes('未生效')));
   assert.ok(validateProject(project).some(entry => entry.code === 'ui.controller.route' && entry.ui?.componentId === 'logic_two'));
-  assert.deepEqual(compileProject(project).files, {});
 });
 
 test('an unconnected input is authored without a variable and only accepts game input after connecting its controller', () => {

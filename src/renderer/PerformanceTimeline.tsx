@@ -32,7 +32,7 @@ import { blueprintNodeDefaults, blueprintCatalog, callablePins, connectBlueprint
 import { validBlueprintTaskValue } from '../core/blueprint-tasks';
 import { blueprintFromPerformance, savedBlueprintAction, rawSavedBlueprintAction } from '../core/blueprint-authoring';
 import { chapterCompositionBlueprint } from '../core/chapter-composition-blueprint';
-import { timelineNodeActions, insertTimelineAction, addTimelineActorAnimation, arrangePerformanceTimeline, performanceTimeline, performanceLifetimes, setTimelineActorEnd, moveTimelineActorLifetime, editTimelineVisualLifetime, timelinePropertyObject, timelineNodeTypes, type TimelineClip } from '../core/performance-timeline';
+import { timelineNodeActions, insertTimelineAction, addTimelineActorAnimation, arrangePerformanceTimeline, performanceTimeline, performanceLifetimes, setTimelineActorEnd, moveTimelineActorLifetime, editTimelineVisualLifetime, timelinePropertyObject, timelineCommandTypes, type TimelineCommandType, type TimelineClip } from '../core/performance-timeline';
 import { appendTimelineActorMotion } from '../core/performance-timeline';
 import { BlueprintNodeFields } from './BlueprintNodeFields';
 import { TimelineNodeParameters, TimelinePublicParameters } from './TimelineNodeParameters';
@@ -609,7 +609,12 @@ export function PerformanceTimeline({ project, graph, model, commit, assetUrl, c
       if (added) { selectRoot(added.value); setParameters(false); onNotice(''); }
     } catch (error) { if (!controller.signal.aborted) onNotice(error instanceof Error ? error.message : String(error)); }
   };
-  const add = (type: (typeof timelineNodeTypes)[number] | 'image' | 'audio' | 'video', assetId?: string, at = getTime(), trackId?: string, characterId?: string) => {
+  const add = (type: TimelineCommandType | 'image' | 'audio' | 'video', assetId?: string, at = getTime(), trackId?: string, characterId?: string) => {
+    if (type === 'hideInterface' || type === 'showInterface') {
+      const added = run('添加界面指令', (draft, target) => insertTimelineAction(draft, target, { kind: type }, at, trackId));
+      if (added) { selectRoot(added.value); setParameters(false); }
+      return;
+    }
     if (type === 'audio') { void addAudio(assetId, at, trackId); return; }
     if (type === 'video') { void addVideo(assetId, at, trackId); return; }
     if (type === 'image') { addVisual('image', assetId, at, trackId); return; }
@@ -899,7 +904,7 @@ export function PerformanceTimeline({ project, graph, model, commit, assetUrl, c
         const at = snap(fromPointer(event.clientX));
         const asset = project.assets.find(asset => asset.id === event.dataTransfer.getData('application/vns-asset'));
         const character = project.characters.find(character => character.id === event.dataTransfer.getData('application/vns-character'));
-        const type = timelineNodeTypes.find(type => type === event.dataTransfer.getData('application/vns-timeline-action'));
+        const type = timelineCommandTypes.find(type => type === event.dataTransfer.getData('application/vns-timeline-action'));
         const content = event.dataTransfer.getData('application/vnd.vns-composition-object');
         const resourceId = (event.dataTransfer.getData('application/vns-blueprint') || event.dataTransfer.getData('application/vns-timeline'));
         if (asset && (asset.kind === 'image' || asset.kind === 'audio' || asset.kind === 'video')) { event.preventDefault(); add(asset.kind === 'image' ? 'image' : asset.kind === 'video' ? 'video' : 'audio', asset.id, at, trackId); }

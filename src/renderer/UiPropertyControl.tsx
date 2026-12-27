@@ -20,13 +20,11 @@ import { uiRepeatSource } from '../core/ui-repeat';
 import { setUiTransformInput } from '../core/ui-transform-binding';
 import type { UiValueAtom, UiValueStack } from '../core/ui-value-stack-schema';
 import { UiValueSourceUnavailableError } from '../core/ui-value-source';
-import { assertUnlocked, templatePage } from '../core/ui-component-templates';
+import { assertUnlocked, templatePage } from '../core/ui-object-authoring';
 import { NumberInput } from './NumberInput';
 import { SpineSpeedValueInput } from './SpineSpeedInput';
 import { NumericEditContext } from './NumericEditContext';
 import { bindingNames, componentName } from './UiNames';
-import { UiPropertyGroup } from './UiPropertyGroup';
-import { useUiInspectorGroupActive } from './UiInspectorContext';
 import { ParameterBehaviorFields } from './ParameterBehaviorFields';
 import { AssetReferenceInput } from './AssetReferenceInput';
 import { UiLayoutTransformSource } from './UiLayoutTransformSource';
@@ -238,6 +236,11 @@ export function UiPropertyControlProvider({ project, component, pageId, commit, 
 export function useUiPropertyControlPreview(component: UiComponent) {
   const context = useContext(Context);
   return context?.component === component ? context.preview.component : component;
+}
+
+export function useUiPropertyExternallyDriven(property: UiProperty) {
+  const context = useContext(Context);
+  return !!context && context.externallyDriven.has(uiPropertyControlKey(context.project, context.component, property));
 }
 
 export function useUiLayoutTransformApply(component: UiComponent) {
@@ -507,6 +510,7 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   const defaultValue = key ? uiPropertyDefault(project, component, key) : undefined;
   const defaultText = typeof defaultValue === 'boolean' ? defaultValue ? '开启' : '关闭' : info?.resource && defaultValue ? project.assets.find(asset => asset.id === defaultValue)?.name ?? '素材已移除' : String(defaultValue ?? '') || '空';
   const originalSource = key ? designSource(project, component, key) : undefined;
+  const combinedVisibility = key === 'visible' && component.visibleWhen && context.pageId === project.gameRuntime?.pageId;
   const pickProperty = (next: string) => {
     const control = isProperty(next) ? uiPropertyControlFor(project, component, next)?.control : undefined;
     const field = control?.stack?.base.kind === 'gameData' || control?.stack?.base.kind === 'row' ? control.stack.base.field : undefined;
@@ -577,7 +581,9 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
         <button type="button" className="text-button" onClick={() => setCreating(false)}>改用已有参数</button>
       </fieldset>}
       {key === 'text' && mode === 'follow' && displayType && <UiTextFormatFields value={format} onChange={setFormat} type={displayType} sample={displaySample} />}
-      {key && <p className="ui-property-control-default">{originalSource ? `保留的默认来源：${originalSource}` : <>保留的默认值：<span title={defaultText}>{defaultText.length > 160 ? `${defaultText.slice(0, 160)}…` : defaultText}</span>{info?.unit ? `（${info.unit}）` : ''}</>}。解除关联后恢复原设置。</p>}
+      {key && <p className="ui-property-control-default">{combinedVisibility
+        ? '常驻画布会同时检查显示条件和关联开关。解除关联后，显示条件继续生效。'
+        : <>{originalSource ? `保留的默认来源：${originalSource}` : <>保留的默认值：<span title={defaultText}>{defaultText.length > 160 ? `${defaultText.slice(0, 160)}…` : defaultText}</span>{info?.unit ? `（${info.unit}）` : ''}</>}。解除关联后恢复原设置。</>}</p>}
       {!!references.length && <details className="ui-property-control-references"><summary>已有蓝图控制 · {references.length} 项</summary>
         {references.some(item => item.managed) && <p>应用新设置会替换这一项的旧自动联动。自定义和共享蓝图保留。</p>}
         {references.some(item => !item.managed) && <p>{mode === 'follow' ? '单向跟随时，蓝图不能写入此属性，请在蓝图中改写来源参数。' : mode === 'sync' ? '这些蓝图对本属性的有效改值也会写回参数。' : '已有蓝图仍可临时修改此属性。'}</p>}
@@ -589,26 +595,14 @@ function PropertyDialog({ context, request, close }: { context: ControlContext; 
   </dialog>, document.body);
 }
 
-/** Compact, secondary entry for uncommon fields and retained invalid references. */
-export function UiPropertyControlSummary({ searchKeywords = [] }: { searchKeywords?: string | readonly string[] }) {
-  const context = useContext(Context);
-  if (!context) return null;
-  const count = Object.keys(context.component.propertyControls ?? {}).length;
-  return <UiPropertyGroup id="property-binding" title="已关联属性" summary={count ? `${count} 项` : '按需关联'} searchKeywords={['控制来源', '默认设置', '单向跟随参数', '与参数双向同步', '右键', ...(typeof searchKeywords === 'string' ? [searchKeywords] : searchKeywords)]}>
-    <PropertySummaryRows context={context} />
-  </UiPropertyGroup>;
-}
-
-function summaryContextActions(context: ControlContext, property?: string) {
-  const disabled = context.disabled || !!property && isProperty(property) && context.externallyDriven.has(uiPropertyControlKey(context.project, context.component, property));
+function repairContextActions(context: ControlContext, property: string) {
+  const disabled = context.disabled || isProperty(property) && context.externallyDriven.has(uiPropertyControlKey(context.project, context.component, property));
   const open = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     const target = event.target, host = event.currentTarget;
     if (disabled || event.defaultPrevented || !(target instanceof Element) || !host.contains(target)) return;
-    const nested = target.closest('[data-linked-property], details, button, a');
-    if (!property && nested && host.contains(nested)) return;
     event.preventDefault(); event.stopPropagation();
     const rect = host.getBoundingClientRect();
-    context.openMenu({ property, label: property ? propertyName(property) : '已关联属性', x: 'clientX' in event ? event.clientX : rect.left, y: 'clientY' in event ? event.clientY : rect.bottom, returnFocus: host, returnFallback: host.closest('.ui-group-body')?.parentElement?.querySelector<HTMLElement>(':scope > summary') ?? undefined });
+    context.openMenu({ property, label: propertyName(property), x: 'clientX' in event ? event.clientX : rect.left, y: 'clientY' in event ? event.clientY : rect.bottom, returnFocus: host, returnFallback: host.closest('.ui-group-body')?.parentElement?.querySelector<HTMLElement>(':scope > summary') ?? undefined });
   };
   return { tabIndex: disabled ? undefined : 0, onContextMenu: open, onKeyDown: (event: KeyboardEvent<HTMLElement>) => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') open(event); } };
 }
@@ -625,23 +619,11 @@ export function UiPropertyControlRepairs() {
   </div>;
 }
 
-function PropertySourceRow({ context, property, control, problem = uiPropertyControlProblem(context.project, context.component, property, control) }: { context: ControlContext; property: string; control: UiPropertyControl; problem?: string }) {
+function PropertySourceRow({ context, property, control, problem }: { context: ControlContext; property: string; control: UiPropertyControl; problem: string }) {
   return <div className="ui-property-control-inline-row" data-linked-property={property}>
-    <span className={`ui-property-control-value${problem ? ' has-problem' : ''}`} role="note" aria-label={`${propertyName(property)}控制来源`} {...summaryContextActions(context, property)}>
+    <span className="ui-property-control-value has-problem" role="note" aria-label={`${propertyName(property)}控制来源`} {...repairContextActions(context, property)}>
       <strong>{propertyName(property)}</strong><span>{control.mode === 'sync' ? '双向' : '跟随'}：{uiPropertyControlSourceName(context.project, control)}</span>
     </span>
-    {problem && <p className="ui-property-control-error" role="alert">{problem}</p>}
-  </div>;
-}
-function PropertySummaryRows({ context }: { context: ControlContext }) {
-  const active = useUiInspectorGroupActive();
-  const entries = Object.entries(context.component.propertyControls ?? {}), references = active ? context.references() : [];
-  return <div className="ui-property-control-summary" role="group" aria-label="已关联属性" {...summaryContextActions(context)}>
-    {entries.map(([property, control]) => <PropertySourceRow key={property} context={context} property={property} control={control} />)}
-    {!entries.length && <p>右键属性名称或输入框可关联参数；默认设置仍允许蓝图临时控制。</p>}
-    {references.length > 0 && <details className="ui-property-control-references"><summary>已有蓝图控制 · {references.length} 项</summary><p>旧联动按原逻辑运行；选择新的控制方式后才会替换可独立管理的联动。</p>{references.map(reference => <div key={`${reference.graphId}/${reference.property}`}>
-      <button type="button" className="text-button" disabled={!context.onOpenGraph} onClick={() => context.onOpenGraph?.(reference.graphId, reference.nodeId)}><span>{propertyName(reference.property)} · {reference.managed ? '旧自动联动' : '蓝图'}</span><small>{reference.graphName}</small></button>
-      {reference.managed && <span className="ui-property-control-value" role="note" aria-label={`${propertyName(reference.property)}旧自动联动`} {...summaryContextActions(context, reference.property)}>旧自动联动：{propertyName(reference.property)}</span>}
-    </div>)}</details>}
+    <p className="ui-property-control-error" role="alert">{problem}</p>
   </div>;
 }

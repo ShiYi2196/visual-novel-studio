@@ -121,8 +121,8 @@ try {
     await editor.locator('.text-look-row', { has: page.getByRole('combobox', { name: '文字演出字体', exact: true }) }).getByRole('button', { name: '恢复为继承值', exact: true }).click();
     const screen = page.locator('.dialogue-screen-text');
     // The screen line inherits the page font, not the custom dialogue component's.
-    assert.match(await sample.evaluate(node => getComputedStyle(node).fontFamily), /vns_runtime_default/);
-    assert.match(await screen.evaluate(node => getComputedStyle(node).fontFamily), /vns_runtime_default/);
+    assert.match(await sample.evaluate(node => getComputedStyle(node).fontFamily), /^"?Microsoft YaHei UI"?,/);
+    assert.match(await screen.evaluate(node => getComputedStyle(node).fontFamily), /^"?Microsoft YaHei UI"?,/);
     for (const align of ['left', 'center', 'right'] as const) {
       await editor.getByLabel('对齐', { exact: true }).selectOption(align);
       await assertAlign(screen, align, 'screen-' + align);
@@ -141,18 +141,18 @@ try {
 
     phase = 'font import';
     const imports = path.join(output, 'imports'); await fs.mkdir(imports, { recursive: true });
-    const newFont = path.join(imports, '新导入的中文字体.ttf');
-    await fs.copyFile(path.join(root, 'resources/runtime/sdk-fonts/SourceHanSansLite.ttf'), newFont);
+    const newFont = path.join(imports, '新导入的等宽字体.ttf');
+    await fs.copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts', 'consola.ttf'), newFont);
     await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, newFont);
     await editor.getByRole('button', { name: '浏览文字演出字体', exact: true }).click();
     await page.getByRole('dialog', { name: '文字演出字体资源浏览器', exact: true }).getByRole('button', { name: '选择项目外素材', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '文字演出字体资源浏览器', exact: true })).toHaveCount(0);
-    await expect(editor.getByRole('combobox', { name: '文字演出字体', exact: true })).toHaveValue('新导入的中文字体');
+    await expect(editor.getByRole('combobox', { name: '文字演出字体', exact: true })).toHaveValue('新导入的等宽字体');
     const save = async () => {
       await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
       return projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
     };
-    const imported = (await save()).assets.find(asset => asset.name === '新导入的中文字体')!;
+    const imported = (await save()).assets.find(asset => asset.name === '新导入的等宽字体')!;
     assert.ok(imported?.kind === 'font');
     assert.equal(sha256(await fs.readFile(path.join(directory, imported.path))), sha256(await fs.readFile(newFont)));
     checks.push('实际导入项目外TTF字体并立即选用，复制文件正确，保存后字体引用仍在');

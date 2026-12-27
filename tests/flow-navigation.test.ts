@@ -1,8 +1,8 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
 import { ensureStoryFlowScrollbar, setStoryFlowPaginationRect, setStoryFlowScrollbarRect, storyFlowBrowseLayout, storyFlowDirectoryLayout, storyFlowPaginationStyle } from '../src/core/story-flow';
-import { compileProject } from '../src/runtime/compiler';
 
 const flow = (list: UiComponent['list'] = {}): UiComponent => ({ id: 'flow_navigation', page: 'flowchart', kind: 'flowchart', text: '', x: 0, y: 0, width: 1, height: 1, list: { layout: 'flow', ...list } });
 const viewport = { x: .1, y: .2, width: .8, height: .6 };
@@ -97,10 +97,5 @@ test('automatic rail appearance and explicit pagination survive the project form
   const restored = projectSchema.parse(JSON.parse(JSON.stringify(project)));
   assert.deepEqual(restored.ui.components.find(c => c.id === component.id)!.list, component.list);
   assert.deepEqual(restored.ui.components.find(c => c.id === directory.id)!.list, directory.list);
-  const result = compileProject(restored);
-  assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
-  const screens = result.files['game/screens.rpy'];
-  assert.ok(screens.includes('"flowPaginationStyle": "numbers"'));
-  for (const id of ['rail', 'normal', 'current']) assert.ok(screens.includes(`assets/${id}.png`));
-  assert.ok(screens.includes('"flowScrollbar": {"trackId": "rail"'), 'the runtime receives the skin without requiring a saved rectangle');
+  assert.deepEqual(validateProject(restored).filter(d => d.severity === 'error'), []);
 });

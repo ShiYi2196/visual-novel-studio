@@ -17,7 +17,7 @@ await fs.mkdir(output, { recursive: true });
 const project = createProject('素材格式筛选验收');
 const png = new PNG({ width: 64, height: 64 }); png.data.fill(255);
 await fs.writeFile(path.join(output, 'image.png'), PNG.sync.write(png));
-await fs.copyFile(path.resolve('../renpy/common/DejaVuSans.ttf'), path.join(output, 'font.ttf'));
+await fs.copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts', 'consola.ttf'), path.join(output, 'font.ttf'));
 await writeTestTone(path.join(output, 'sound.wav'), .2);
 execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:size=64x64:rate=10', '-t', '0.2', '-c:v', 'libvpx', '-an', path.join(output, 'video.webm')], { windowsHide: true });
 project.assets = [

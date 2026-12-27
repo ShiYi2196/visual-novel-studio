@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, type Project } from '../src/core/model';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 function parse(source: string, input = createProject()) {
@@ -19,7 +19,11 @@ function roundTrip(project: Project) {
   assert.deepEqual(restored.scenes, project.scenes);
   assert.deepEqual(restored.chapters, project.chapters);
   assert.equal(restored.entryId, project.entryId);
-  assert.deepEqual(compileProject(restored).files, compileProject(project).files);
+  const before = compileGodotStory(project, {}, 'text-structure');
+  const after = compileGodotStory(restored, {}, 'text-structure');
+  assert.deepEqual(after.diagnostics, before.diagnostics);
+  assert.deepEqual(json(after.book), json(before.book));
+  return after;
 }
 
 test('a cleared story graph preserves its protected entry without synthesizing an ending', () => {
@@ -116,10 +120,11 @@ test('neutral labels infer operation types while keeping each label ID and all f
   assert.ok(call?.kind === 'call'); assert.equal(call.target, 'memory'); assert.equal(call.next, 'choice');
   const memory = project.nodes.find(node => node.id === 'memory');
   assert.ok(memory?.kind === 'passage'); assert.equal(memory.next, 'back');
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /call vn_node_memory[\s\S]*?jump vn_node_choice/);
-  assert.match(compiled.files['game/story.rpy'], /label vn_node_back:[\s\S]*?return/);
+  const { book: { nodes }, diagnostics } = compileGodotStory(project, { entryId: call.id }, 'text-call');
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual([nodes.call?.kind, nodes.call?.target, nodes.call?.next], ['call', 'memory', 'choice']);
+  assert.equal(nodes.memory?.next, 'back');
+  assert.equal(nodes.back?.kind, 'return');
   roundTrip(project);
   const endingAsDialogue = parse(projectToText(project).replace("@返回标题界面", '旁白：我们先等到天亮。'), project);
   const renamedType = endingAsDialogue.nodes.find(node => node.id === 'ending');
@@ -144,9 +149,9 @@ test('jump accepts paragraph, subchapter and chapter names or stable references,
     const departure = project.nodes.find(node => node.id === 'departure');
     assert.ok(departure?.kind === 'passage');
     assert.equal(departure.next, 'arrival', target);
-    const block = compileProject(project).files['game/story.rpy'].split(`label vn_line_${departure.id}_${departure.lines.at(-1)!.id}:`)[1].split('\nlabel ')[0];
-    assert.match(block, /jump vn_node_arrival/);
-    roundTrip(project);
+    const { book, diagnostics } = roundTrip(project);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(book.nodes[departure.id]?.next, 'arrival', target);
   }
 });
 

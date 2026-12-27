@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createProject, projectSchema, type Project } from '../src/core/model';
+import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
 import { projectRecoveryOptionsSchema } from '../src/core/project-draft-schema';
 import { autosaveProject, loadProject, parseProject, saveProject, UnsupportedProjectFormatError } from '../src/desktop/project-store';
 import { autosaveAtLocation, recoverProjectAtLocation, projectRecoveryFile } from '../src/desktop/project-location';
@@ -42,7 +43,10 @@ test('retired independent UI recovery is rejected and retained without rewriting
 test('current recovery preserves unfinished field editing but does not accept obsolete component mounts', async context => {
   const { project, file } = await fixture(context);
   const changed = structuredClone(project);
-  changed.ui.components.push({ id: 'unfinished', kind: 'button', page: 'main', text: '待接线', action: 'blueprint', x: 0, y: 0, width: .2, height: .1 });
+  changed.ui.components.push(
+    { id: 'button_owner', kind: 'panel', objectRoot: true, page: 'main', text: '', x: 0, y: 0, width: .2, height: .1 },
+    { id: 'unfinished', kind: 'button', objectId: 'button_owner', page: 'main', text: '待接线', action: 'blueprint', x: 0, y: 0, width: 1, height: 1 });
+  requireProjectFormat(changed, pageAndBindingFormat(changed));
   assert.equal(projectSchema.safeParse(changed).success, false);
   await autosaveProject(file, changed);
   assert.deepEqual((await loadProject(file)).project.ui.components, changed.ui.components);

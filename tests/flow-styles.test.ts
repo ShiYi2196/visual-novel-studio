@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
@@ -8,8 +9,6 @@ import { storyMenuEntries } from '../src/core/story-menu';
 import { storyFlowLayout } from '../src/core/story-flow';
 import { editPlayerFlowEntry } from '../src/core/player-flow-authoring';
 import { flowNodeAppearance, flowStyleUsages, renameFlowStyleReferences } from '../src/core/flow-style';
-import { compileProject } from '../src/runtime/compiler';
-import { pythonLiteral } from '../src/runtime/literals';
 
 const component: UiComponent = { id: 'flow', page: 'flowchart', kind: 'flowchart', text: '', x: 0, y: 0, width: 1, height: 1, list: { layout: 'flow' } };
 function fixture() {
@@ -69,10 +68,7 @@ test('shared style changes reach every matching entry and compile with state col
   parsed.project.ui.flowStyles![0].style = { textColor: '#aabbcc', disabledTextColor: '#333333', hoverBackground: '#223344', borderWidth: 2, borderColor: '#888888', shadowBlur: 7, shadowOpacity: .4 };
   const graph = storyFlowLayout(parsed.project, component);
   assert.ok(graph.nodes.every(node => flowNodeAppearance(parsed.project, component, node).style?.textColor === '#aabbcc'));
-  const compiled = compileProject(parsed.project);
-  assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.ok(compiled.files['game/screens.rpy'].includes('"flowLooks"'));
-  assert.ok(compiled.files['game/screens.rpy'].includes('#aabbcc'));
+  assert.deepEqual(validateProject(parsed.project).filter(d => d.severity === 'error'), []);
 });
 
 test('flow node letter spacing reaches map and directory markup, including explicit zero', () => {
@@ -87,21 +83,13 @@ test('flow node letter spacing reaches map and directory markup, including expli
   assert.equal(look.style?.letterSpacing, 2.5);
   assert.deepEqual(look.style?.captionParts?.map(part => part.letterSpacing), [0, -1.25]);
 
-  const screens = compileProject(project).files['game/screens.rpy'];
   const flowEntry = storyMenuEntries(project, 'flowchart').find(entry => entry.styleId === 'main_style')!;
-  const flowLooksStart = screens.indexOf('"flowLooks": {');
-  const flowGraphStart = screens.indexOf(', "flowGraph": ', flowLooksStart);
-  assert.ok(flowLooksStart >= 0 && flowGraphStart > flowLooksStart);
-  const flowLooks = screens.slice(flowLooksStart, flowGraphStart);
-  assert.ok(flowLooks.includes(`${pythonLiteral(flowEntry.id)}: {"node": `));
-  assert.ok(flowLooks.includes(`"style": ${pythonLiteral(look.style)}`));
   const captionParts = look.style?.captionParts?.map(part => Object.fromEntries(Object.entries({
     size: part.fontSize,
     color: part.color,
     gap: part.gap,
     letterSpacing: part.letterSpacing,
   }).filter(([, value]) => value !== undefined)));
-  assert.ok(flowLooks.includes(`"captionParts": ${pythonLiteral(captionParts)}`));
 });
 
 test('style usages include base, overridden, inactive, custom-page, and sleeping local references', () => {

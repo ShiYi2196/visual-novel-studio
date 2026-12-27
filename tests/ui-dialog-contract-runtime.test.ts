@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { editableDialogFixture, editableDialogIds as ids } from '../scripts/lib/editable-dialog-fixture';
 import { createUiConfirmPreviewFixture } from '../scripts/lib/ui-confirm-preview-fixture';
@@ -10,13 +8,6 @@ import { editableDialogProjectFormat } from '../src/core/project-format';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { uiPageNodePins } from '../src/core/ui-page-interface';
 import { evaluateUiValueStack, uiValueSourceDesignContext } from '../src/core/ui-value-source';
-import { blueprintConfirmationCall } from '../src/runtime/blueprint-confirmation';
-import { blueprintInvocationRuntime } from '../src/runtime/blueprint-invocation-runtime';
-import { createUiClickStepsRuntime } from '../src/runtime/ui-click-steps-runtime';
-import { createUiConfirmationRuntime } from '../src/runtime/ui-confirmation-runtime';
-import { createUiDataDialogRuntime } from '../src/runtime/ui-data-dialog-runtime';
-import { createUiPageInterfaceRuntime } from '../src/runtime/ui-page-interface-runtime';
-import { createUiValueStackRuntime } from '../src/runtime/ui-value-stack-runtime';
 
 const click = (componentId: string, pageInstance?: number): UiPreviewEvent => ({ kind: 'click', componentId, pageInstance });
 const tick = (seconds: number): UiPreviewEvent => ({ kind: 'advance', seconds });
@@ -125,76 +116,4 @@ test('同页两个数据弹窗保持输入与关闭身份，过期响应不能�
   const final = view([...first, stale, click(accept.id, outer), tick(.7), stale]);
   assert.equal(final.incomplete, false, previewStops(final)); assert.equal(final.variables.dialog_returns, 2);
   assert.deepEqual(final.pageResults.map(page => [page.instance, page.reason]), [[inner, 'cancelled'], [outer, 'completed']]);
-});
-
-function pythonFunction(source: string, name: string) {
-  const start = source.indexOf('    def ' + name + '('); assert.notEqual(start, -1, name);
-  const remaining = source.slice(start), next = remaining.slice(1).search(/\n(?:    (?:def|class) |init |screen |label )/);
-  const body = next < 0 ? remaining : remaining.slice(0, next + 1);
-  return body.split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-}
-
-function pythonConstants(source: string) {
-  const start = source.indexOf('init python:\n') + 'init python:\n'.length, end = source.indexOf('    def ', start);
-  return source.slice(start, end).split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-}
-
-test('生成的 Python 接口解释器区分映射确认与普通数据，并保持可保存结果', () => {
-  const { project } = fixture(), confirmation = createUiConfirmationRuntime(project, project.ui.components), interfaces = createUiPageInterfaceRuntime(project), dialogs = createUiDataDialogRuntime(project);
-  const functions = [
-    ...['vn_ui_confirmation_message_input', 'vn_ui_confirmation_result_output', 'vn_ui_confirmation_supplied'].map(name => pythonFunction(confirmation, name)),
-    ...['vn_ui_interface_definition', 'vn_ui_interface_finite', 'vn_ui_transform_valid', 'vn_ui_interface_valid', 'vn_ui_interface_copy', 'vn_ui_interface_copy_values', 'vn_ui_interface_inputs', 'vn_ui_interface_completion'].map(name => pythonFunction(interfaces, name)),
-    ...['vn_ui_dialog_role', 'vn_ui_dialog_declared'].map(name => pythonFunction(dialogs, name)), pythonFunction(blueprintInvocationRuntime, 'vn_bp_confirmation_result'),
-  ];
-  const source = `import json
-${pythonConstants(confirmation)}
-${pythonConstants(interfaces)}
-${pythonConstants(dialogs)}
-${functions.join('\n')}
-page = "editable_dialog"
-supplied = vn_ui_confirmation_supplied(page, "旧提示", {"amount": 7})
-assert supplied == {"prompt":"旧提示", "amount":7}
-assert vn_ui_confirmation_supplied(page, "旧提示", {"prompt":"显式覆盖"}) == {"prompt":"显式覆盖"}
-assert vn_ui_interface_inputs(page, supplied, confirmation=True) == {"prompt":"旧提示", "amount":7, "slot_text":""}
-first = dict(page=page, key=("native", page, 1), confirmation=True, outputs={"receipt":"第一份", "accepted":False, "confirmed":"普通文字"})
-second = dict(first, key=("native", page, 2), dataDialog=True, outputs={"receipt":"第二份", "accepted":False, "confirmed":"第二份文字"})
-binary = vn_ui_interface_completion(page, reason="completed", record=first)
-assert binary["confirmationOutput"] == "accepted" and binary["outputs"] == {"receipt":"第一份", "accepted":True, "confirmed":"普通文字"}
-wrapped = vn_bp_confirmation_result(binary)
-assert wrapped["confirmed"] is True and wrapped["outputs"]["confirmed"] == "普通文字"
-ordinary = vn_ui_interface_completion(page, reason="completed", record=second)
-assert ordinary["instanceKey"] == ("native", page, 2) and ordinary["outputs"] == second["outputs"] and ordinary["confirmationOutput"] is None
-assert first["outputs"]["accepted"] is False and first["outputs"]["receipt"] == "第一份"
-cancelled = vn_ui_interface_completion(page, reason="cancelled", record=first)
-assert cancelled["outputs"] == {"receipt":"未交付", "accepted":False, "confirmed":"普通文字默认"}
-assert json.loads(json.dumps(ordinary, ensure_ascii=False))["outputs"] == ordinary["outputs"]
-vn_ui_confirmation_contracts[page] = {"version":1}
-assert vn_ui_confirmation_supplied(page, "无映射") == {}
-unmapped = vn_bp_confirmation_result(vn_ui_interface_completion(page, reason="completed", record=first))
-assert unmapped["outputs"]["confirmed"] == "普通文字" and unmapped["outputs"]["accepted"] is False
-legacy = vn_ui_interface_completion("legacy_dialog", reason="completed", supplied={"confirmed":True})
-assert vn_bp_confirmation_result(legacy)["outputs"] == {"confirmed":True}
-try:
-    vn_ui_interface_inputs(page, {"message":"未知字段"}, confirmation=True)
-except Exception as error:
-    assert "输入定义" in str(error)
-else:
-    raise AssertionError("没有拒绝旧固定名称的未知实参")
-`;
-  const python = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(python, ['-I', '-B', '-'], { input: source, encoding: 'utf8', windowsHide: true, timeout: 12000 });
-  assert.equal(result.error, undefined); assert.equal(result.status, 0, result.stdout + result.stderr);
-});
-
-test('仅实际作者接口启用新运行路径，旧确认生成与引脚实参形式保持兼容', () => {
-  const old = createUiConfirmPreviewFixture(), legacy = createUiConfirmationRuntime(old.project, old.project.ui.components);
-  assert.doesNotMatch(legacy, /vn_ui_confirmation_contracts|confirmationOutput/);
-  assert.equal(blueprintConfirmationCall(old.prompt, pin => pin === 'message' ? '"旧消息"' : undefined), '"旧消息", "ui:messageBox", {}');
-  const { project } = fixture();
-  for (const definition of Object.values(project.ui.pageInterfaces ?? {})) delete definition.dialogActions;
-  delete project.ui.clickPlans; delete project.ui.confirmation; project.blueprints = [];
-  assert.match(createUiClickStepsRuntime(project), /def vn_ui_dialog_begin/);
-  assert.match(createUiValueStackRuntime(project), /vn_ui_confirmation_message_input\(record\["page"\]\)/);
-  const modern = createUiConfirmationRuntime(project, project.ui.components);
-  assert.match(modern, /key is not None and vn_ui_confirmation_target\(route\.get\("pageId"\)\) in vn_ui_confirmation_contracts/);
 });

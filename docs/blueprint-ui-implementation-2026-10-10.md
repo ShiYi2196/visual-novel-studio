@@ -621,7 +621,7 @@
 - 这两份实际发行工程没有派生方案或自定义页面；aihong 显式配置了部分内置页面，其余依赖原生默认模板。这一来源事实明确保留，不能把它说成所有模板、派生方案或存档场景已经覆盖。
 - 修复加载时将“格式不支持”当作损坏文件而自动回退的风险：未知工程版本和未知蓝图节点抛出可辨识的兼容错误，主文件及较新的同工程自动保存不自动被旧备份替换。旧的或其他工程的无效自动保存不阻挡有效主文件；真正损坏的 JSON 保留原有恢复路径。
 - 迁移备份跟随真正选中的来源：主文件、自动保存或 previous 备份分别保留原始字节；第一次恢复副本不覆盖，后续内容不同的迁移使用内容哈希后缀保留新副本。自动保存的恢复副本保留原封装以便追溯。
-- 增补 tests/store.test.ts；新增 scripts/lib/released-project-fixture.ts、tests/released-project-migration.test.ts、scripts/verify-released-project-migration.ts。待执行覆盖原始文档不被改写、稳定故事／资源／控件／图 ID、旧调用名和公开引脚、混合图入口、迁移收敛、保存重开、恢复来源与未知格式拒绝。命令 test:released-project-migration 会先核对真实发行包，再比较包内原始文档与夹具，而不是只信当前生成的项目。
+- 当时增补了存储测试和旧发行工程迁移专项（迁移脚本及对应命令已退役）。计划先核对真实发行包，再比较包内原始文档与夹具，检查原始文档不被改写、稳定故事／资源／控件／图 ID、旧调用名和公开引脚、混合图入口、迁移收敛、保存重开、恢复来源与未知格式拒绝。
 - 上述来源及工程文档检查不等于旧游戏存档兼容：真实旧运行库生成的存档／回滚、所有系统宿主模板以及旧派生方案仍是后续完整矩阵的必需工作，未标记完成。
 
 本批仍未编译、运行测试、启动测试窗口或生成临时游戏。新提取的原始发行文档是可追溯的持久测试输入，不属于应删除的临时产物。
@@ -632,9 +632,9 @@
 - 新增 ui-save-migration-runtime.ts，显式处理真实 0.8.0 的字符串 open-pages 记录与旧 vn_ui_overrides；补充 token/session/order，已打开页不重播 Created/OnShow。旧存档没有父子身份时恢复 parent=None，不猜测嵌套关系；关闭／已删除页面的旧覆盖只保留在 recovery，不污染下一次新实例。
 - 迁移前预核对候选原生 screen 身份和页面定义，原始 open/results/overrides 深复制到 recovery，并保留有界迁移记录。未知版本、无法识别的打开方式和已删除的打开页明确报错；after-load 与 interact 共用迁移入口，以便识别旧回滚检查点。
 - 重新保留旧 call screen vn_custom_page_<id>(_vn_waiting=True) 的调用文本供 Ren’Py 匹配旧 .rpyc 存档位置；兼容包装只等待，共享 host 绘制页面一次。等待屏幕捕获确切实例 token；返回后才建立旧存档可能跳过的局部变量，再还原作者可见的文字结果。
-- 新增 released-distribution / released-runtime-fixture / released-native-cases 与 verify-released-runtime-migration.ts。待执行流水线将实核原始发行 ZIP、exe 和 asar 哈希，在隔离提取的真实 0.8.0 bridge 中保存、编译，生成真实 .save 并自回读，再携带原 .rpyc 升级、回读／再保存／回滚；原 .save 不得被改写。
+- 当时的旧运行时迁移专项（已退役）计划核对原始发行 ZIP、exe 和 asar 哈希，在隔离提取的真实 0.8.0 bridge 中保存、编译，生成真实 .save 并自回读，再携带原 .rpyc 升级、回读／再保存／回滚；原 .save 不得被改写。
 - 两个原始工程不做增强；另外三方案输入明确标记为作者增强，由旧解析器和旧编译器处理，不冒充发行包原始样本。0.8.0 未提供作者键盘接线或真实 gameOver 宿主是历史限制，不能伪造旧版能力。菜单／确认存档按 Ren’Py 的基础上下文恢复，不宣称临时回调或菜单上下文可复活。
-- 新增 ui-system-host-fixture / verify-ui-system-hosts-runtime.ts 和 ui-system-hosts.test.ts：当前全部内置宿主及新增页、三方案、确认／章节 native/custom 布局、类型化接口、关闭重开、存读档和回滚均纳入待执行矩阵。登记 test:ui-system-hosts-runtime、test:released-runtime-migration；当前仍无这些脚本的运行证据。
+- 新增 ui-system-host-fixture / verify-ui-system-hosts-runtime.ts 和 ui-system-hosts.test.ts：当时全部内置宿主及新增页、三方案、确认／章节 native/custom 布局、类型化接口、关闭重开、存读档和回滚均纳入待执行矩阵。登记 test:ui-system-hosts-runtime；当时尚无这些脚本的运行证据。
 
 ## 2026-10-17 续接：资源引用、旧调用名与草稿矩阵（实现，待统一验收）
 

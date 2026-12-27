@@ -3,6 +3,7 @@ import { resolveActorClip, resolvePreviewActorMotions } from './actor-motion';
 import { makeId, type LineCueAction, type LinePerformance, type LinePerformanceCue, type LinePerformanceTrack, type Project, type StageAction } from './model';
 import { actionTiming } from './performance-timing';
 import { lineStoryCueProblem } from './line-story-cue';
+import { expandStageActions } from './stage-action-expansion';
 
 export const lineTrackLabels = { actor: '角色', image: '图片', sound: '音效', command: '指令', dialogue: '台词', voice: '配音' } as const;
 export const lineCueTime = (seconds: number) => Number.isFinite(seconds) ? Math.max(0, Math.round(seconds * 1000) / 1000) : 0;
@@ -15,12 +16,37 @@ export function orderedLineCues(sheet: LinePerformance): LinePerformanceCue[] {
   return [...sheet.cues].sort((left, right) => left.at - right.at);
 }
 
-export function lineCueDuration(project: Project, action: LineCueAction): number {
+function stepDuration(project: Project | undefined, action: StageAction): number {
+  if (!project) return actionTiming(action).duration;
   try {
     if (action.kind === 'playActorMotion') return resolveActorClip(project, action).duration;
     if (action.kind === 'show' || action.kind === 'hide') resolvePreviewActorMotions(project, action);
   } catch { return 0; }
   return actionTiming(action).duration;
+}
+
+export function holdsLineCursor(waitForEnd: boolean, kind: string, wait: boolean) {
+  return waitForEnd || kind === 'chapter' && wait;
+}
+
+export function lineCueGroup(project: Project | undefined, cue: Pick<LinePerformanceCue, 'at' | 'action'>, waitForEnd: boolean, expanded?: readonly StageAction[]) {
+  const actions = expanded ?? (project && (cue.action.kind === 'effect' || cue.action.kind === 'characterFeature')
+    ? expandStageActions(project, [cue.action]).actions : [cue.action]);
+  let cursor = cue.at, end = cursor, hold = waitForEnd ? cursor : 0;
+  const steps = actions.map(source => {
+    const at = cursor, duration = stepDuration(project, source), { wait } = actionTiming(source);
+    end = Math.max(end, at + duration);
+    if (holdsLineCursor(waitForEnd, source.kind, wait)) hold = Math.max(hold, at + duration);
+    if (wait) cursor += duration;
+    const action = source.kind === 'chapter' && wait ? { ...source, wait: false } : source;
+    return { at, action, duration, wait };
+  });
+  return { steps, end, hold, cursor };
+}
+
+export function lineCueDuration(project: Project, action: LineCueAction): number {
+  if (action.kind !== 'effect' && action.kind !== 'characterFeature') return stepDuration(project, action);
+  return lineCueGroup(project, { at: 0, action }, false).end;
 }
 
 export function linePerformanceDuration(project: Project, sheet: LinePerformance): number {

@@ -1,6 +1,8 @@
 import type { Project, UiComponent } from './model';
 import { uiActionAvailable, uiActionHostProblem } from './ui-availability';
-import { retiredUiPagesInUse } from './ui-page-authoring-visibility';
+import { storedUiPagesInUse } from './ui-page-authoring-visibility';
+import { isOptionalUiPanel, optionalUiPanels } from './ui-page-catalog';
+import { pageSystemRoles } from './ui-system-presenters';
 
 type Action = NonNullable<UiComponent['action']>;
 const groups = ['游戏与导航', '打开界面', '剧情播放', '显示与设置', '音乐播放', '自定义逻辑', '弹窗结果', '玩法结果'] as const;
@@ -16,12 +18,12 @@ export const uiActionInfo = {
   save: { name: '打开存档界面', group: '打开界面', description: '保存游戏进度：打开存档界面，由玩家选择位置；不会直接覆盖存档。' },
   load: { name: '打开读档界面', group: '打开界面', description: '打开读档界面，由玩家选择要读取的存档。' },
   preferences: { name: '打开设置界面', group: '打开界面', description: '打开游戏设置，供玩家调整音量、文字速度等选项。' },
-  pause: { name: '打开暂停菜单', group: '打开界面', description: '打开暂停菜单；返回后继续当前剧情。' },
+  pause: { name: '打开暂停菜单', group: '打开界面', description: '暂停当前剧情，玩家选择「继续游戏」后从原处继续。' },
   history: { name: '打开对白历史', group: '打开界面', description: '查看当前周目的对白记录。' },
   gallery: { name: '打开画廊', group: '打开界面', description: '查看已解锁的图片和图鉴分组。' },
   music: { name: '打开音乐鉴赏', group: '打开界面', description: '打开音乐列表，由玩家选择曲目。' },
   voiceCollection: { name: '打开语音收藏', group: '打开界面', description: '查看和播放可用的剧情语音收藏。' },
-  chapterSelect: { name: '打开章节选择', group: '打开界面', description: '打开章节目录，由玩家选择可进入的剧情。' },
+  chapterSelect: { name: '打开章节选择', group: '打开界面', description: '显示章节列表，玩家选择章节后从该章的剧情入口开始。' },
   flowchart: { name: '打开剧情流程图', group: '打开界面', description: '打开玩家剧情图，查看路线和剧情进度。' },
   staff: { name: '打开制作人员名单', group: '打开界面', description: '显示作品的制作人员名单。' },
   voiceSettings: { name: '打开角色音量', group: '打开界面', description: '打开各角色的配音音量设置。' },
@@ -55,9 +57,13 @@ export const uiActionInfo = {
 export function uiActionGroups(project: Project, component: UiComponent, pageId?: string) {
   const owner = pageId ?? (component.page === 'custom' ? project.ui.customPages.find(page => page.components.some(item => item.id === component.id))?.id : 'ui:' + component.page);
   const minigame = component.page === 'custom' && (project.minigames.some(game => game.uiPageId === owner) || component.action?.startsWith('minigame'));
+  const panels = storedUiPagesInUse(project, optionalUiPanels.filter(role => uiActionAvailable(project.ui, role)));
+  const roles = owner ? pageSystemRoles(project, owner) : [];
   const actions = (Object.keys(uiActionInfo) as Action[]).filter(action =>
     uiActionAvailable(project.ui, action)
-    && (action !== 'chapterSelect' || component.action === action || retiredUiPagesInUse(project).has('chapterSelect'))
+    && (!isOptionalUiPanel(action) || component.action === action || panels.has(action))
+    && (action !== 'pause' || roles.includes('say'))
+    && (action !== 'chapterSelect' || roles.some(role => role === 'main' || role === 'say' || role === 'pause'))
     && (!action.startsWith('minigame') || minigame)
     && !uiActionHostProblem(action, component.page));
   return groups.map(name => ({ name, actions: actions.filter(action => uiActionInfo[action].group === name) })).filter(group => group.actions.length);

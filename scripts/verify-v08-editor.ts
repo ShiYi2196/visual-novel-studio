@@ -91,18 +91,18 @@ try {
   await input.focus(); await input.press('Control+End'); await input.press('Enter'); await input.pressSequentially('@返回标题界面');
   phase = 'export settings';
   await page.locator('.export-button').click(); const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
-  await settings.getByLabel('Windows 打包格式', { exact: true }).selectOption('exe');
-  await expect(settings.getByText(/每次启动会将引擎和素材释放到临时目录/)).toBeVisible();
+  await settings.getByLabel('导出文件位置', { exact: true }).fill('GodotDemo');
+  await expect(settings.locator('.export-output-preview')).toContainText('GodotDemo.pck');
   await expect(settings.getByRole('button', { name: '导出', exact: true })).toBeEnabled({ timeout: 30000 });
-  await page.screenshot({ path: path.join(output, 'single-exe-settings.png') });
+  await page.screenshot({ path: path.join(output, 'godot-settings.png') });
   await settings.getByRole('button', { name: '完成', exact: true }).click();
   await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
-  const saved = projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8'))); assert.equal(saved.exportSettings?.windows.format, 'exe');
+  const saved = projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8'))); assert.equal(saved.exportSettings?.windows.engine, 'godot');
   const parsed = applyTextScript(saved, saved.scriptText!.content); assert.deepEqual(parsed.issues, []);
   const first = parsed.project.nodes.find(n => n.kind === 'passage')!.lines[0].actions[0];
   assert.ok(first.kind === 'visual'); assert.deepEqual(first.visualTransitions, { enter: { mode: 'dissolve', duration: .4 }, exit: { mode: 'move', duration: .7 } }); assert.equal(first.transitionWait, true);
   await page.reload(); await enterFixtureProject(page, projectFile); await expect(page.locator('.project-title strong')).toHaveText(project.name); await page.locator('.export-button').click();
-  await expect(page.getByLabel('Windows 打包格式', { exact: true })).toHaveValue('exe'); assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', projectFile, errors, pixels: actual, checks: ['phase properties and waits', 'actual crossfade pixels', 'hide inheritance', '1280x720 picker', 'plain text', 'EXE option preflight', 'unified show command without characters', 'save/reopen'] }, null, 2));
+  await expect(page.getByLabel('导出文件位置', { exact: true })).toHaveValue('GodotDemo'); assert.deepEqual(errors, []);
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', projectFile, errors, pixels: actual, checks: ['phase properties and waits', 'actual crossfade pixels', 'hide inheritance', '1280x720 picker', 'plain text', 'Godot release preflight', 'unified show command without characters', 'save/reopen'] }, null, 2));
 } catch (error) { await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {}); await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, error: String(error), errors }, null, 2)); throw error; }
 finally { await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(w => w.destroy())).catch(() => {}); await app.close().catch(() => {}); console.log(output); }

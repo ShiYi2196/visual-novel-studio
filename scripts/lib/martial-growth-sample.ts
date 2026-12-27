@@ -3,7 +3,8 @@ import type { ExtensionMetadata, ExtensionSelection } from '../../src/core/exten
 import { type BlueprintGraph, type BlueprintNode, type Project, type StoryLine, type UiComponent, type VariableValue } from '../../src/core/model';
 import { wayfarerKitProject, wayfarerPanel, wayfarerText, wayfarerPalette } from './wayfarer-kit';
 import { bundledUiEditions } from './bundled-ui-editions';
-import { createSamplePrefab, placeSamplePrefab } from './sample-prefab';
+import { addSampleObject, createSamplePrefab, placeSamplePrefab } from './sample-prefab';
+import { uiObjectRoot } from '../../src/core/ui-objects';
 import { componentShape, graphShape, projectIdentities, referenceContext, rewriteReferences } from '../../src/core/project-references';
 import { wayfarerSettingsIds } from './wayfarer-settings';
 
@@ -117,15 +118,15 @@ export function addMartialGrowth(project: Project) {
   synchronizeBlueprintSignatures(project);
 }
 
-function statCard(key: string, title: string, left: number): UiComponent[] {
-  const root: UiComponent = { id: `martial_card_${key}`, page: 'say', kind: 'image', name: `${title}卡片`, text: '',
-    x: left, y: .06, width: .16, height: .14, style: { background: wayfarerPalette.panel, borderColor: wayfarerPalette.accent, borderWidth: 1, radius: 4 } };
-  return [root,
-    { id: `martial_card_${key}_label`, parentId: root.id, page: 'say', kind: 'text', name: '项目名称', text: title,
-      x: .07, y: .09, width: .86, height: .3, style: { fontSize: 19, textColor: wayfarerPalette.muted } },
-    { id: `martial_card_${key}_value`, parentId: root.id, page: 'say', kind: 'text', name: '项目数值', text: '',
-      x: .07, y: .43, width: .86, height: .46, style: { fontSize: 32, textColor: wayfarerPalette.text } },
-  ];
+function statCard(project: Project) {
+  const { owner: root } = addSampleObject(project, { page: 'say', kind: 'image', name: '日程卡片', imageMode: 'color',
+    x: .045, y: .06, width: .16, height: .14, style: { background: wayfarerPalette.panel, borderColor: wayfarerPalette.accent, borderWidth: 1, radius: 4 } });
+  addSampleObject(project, { page: 'say', kind: 'text', parentId: root.id, name: '项目名称', text: '日程',
+    x: .07, y: .09, width: .86, height: .3, style: { fontSize: 19, textColor: wayfarerPalette.muted } });
+  const { member: value } = addSampleObject(project, { page: 'say', kind: 'text', parentId: root.id, name: '项目数值', text: '',
+    x: .07, y: .43, width: .86, height: .46, style: { fontSize: 32, textColor: wayfarerPalette.text } });
+  bindNumberReadout(value, martialGrowthIds.day);
+  return createSamplePrefab(project, 'ui:say', root.id, '手札 · 数值卡片', martialGrowthIds.card);
 }
 
 function bindNumberReadout(component: UiComponent, parameterId: string) {
@@ -138,47 +139,42 @@ export function martialGrowthProject(): Project {
 
 function configureMartialSample(project: Project) {
   const ids = martialGrowthIds;
-  project.schemaVersion = 12;
   project.id = 'studio_martial_growth_sample'; project.name = '松风手札 · 一日入门';
   project.characters = [{ id: 'martial_mentor', name: '山门前辈', color: wayfarerPalette.accent, expressions: [] }];
   project.chapters = [{ id: 'martial_chapter', name: '松风驿的一天' }];
   project.scenes = [{ id: 'martial_scene', chapterId: 'martial_chapter', name: '山门' }]; project.entryId = 'martial_start';
   addMartialGrowth(project);
-  const sourceCard = statCard('source', '日程', .045);
-  project.ui.components.push(...sourceCard);
-  bindNumberReadout(sourceCard[2], ids.day);
-  const card = createSamplePrefab(project, 'ui:say', sourceCard[0].id, '手札 · 数值卡片', ids.card);
+  const card = statCard(project);
   card.revision = 2;
-  const labelId = card.components.find(component => component.name === '项目名称')!.id;
-  const valueId = card.components.find(component => component.name === '项目数值')!.id;
+  const labelId = card.components.find(component => component.kind === 'text' && component.name === '项目名称')!.id;
+  const valueId = card.components.find(component => component.kind === 'text' && component.name === '项目数值')!.id;
+  const background = card.components.find(component => component.kind === 'image' && component.objectId === card.rootId)!;
   card.exposed = [{ id: 'label', name: '项目名称', componentId: labelId, path: 'text' },
-    { id: 'color', name: '底板颜色', componentId: card.rootId, path: 'style.background' }];
-  project.ui.components = project.ui.components.filter(component => !sourceCard.some(source => source.id === component.id));
+    { id: 'color', name: '底板颜色', componentId: background.id, path: 'style.background' }];
   for (const [index, [key, title, variableId]] of [['day', '日程', ids.day], ['courage', '胆识', ids.courage], ['skill', '身法', ids.skill]].entries()) {
     const instance = placeSamplePrefab(project, ids.card, 'ui:say', { [ids.day]: variableId }, `martial_card_${key}`);
     const root = project.ui.components.find(component => component.id === instance.rootId)!;
     root.x = .045 + index * .18; root.y = .06; root.name = `${title}卡片`;
     project.ui.components.find(component => component.id === instance.ids[labelId])!.text = title;
-    project.ui.components.find(component => component.id === instance.ids[valueId])!.name = `${title}数值`;
+    uiObjectRoot(project.ui.components, instance.ids[valueId])!.name = `${title}数值`;
   }
-  const result = wayfarerPanel('say', 'trial_result', .64, .06, .315, .28);
-  result.id = 'martial_trial_result'; result.name = '已保存的检定结果'; result.visibleWhen = { kind: 'compare', variableId: ids.settled, operator: 'eq', value: true };
-  const description = wayfarerText('say', 'trial_caption', '', .05, .08, .9, .32, 25);
-  description.id = 'martial_trial_caption'; description.parentId = result.id; description.propertyControls = { text: { mode: 'follow', parameterId: ids.result } };
-  const totalLabel = wayfarerText('say', 'trial_total_label', '总值', .06, .50, .24, .2, 20); totalLabel.parentId = result.id;
-  const total = wayfarerText('say', 'trial_total', '', .32, .46, .21, .3, 34); total.id = 'martial_trial_total'; total.parentId = result.id;
-  const rolls = wayfarerText('say', 'trial_once', '一次检定 · 随存档保存', .06, .79, .88, .15, 17); rolls.parentId = result.id;
-  project.ui.components.push(result, description, totalLabel, total, rolls);
+  const { owner: result } = addSampleObject(project, { ...wayfarerPanel('say', 'trial_result', .64, .06, .315, .28),
+    id: 'martial_trial_result', name: '已保存的检定结果', visibleWhen: { kind: 'compare', variableId: ids.settled, operator: 'eq', value: true } });
+  addSampleObject(project, { ...wayfarerText('say', 'trial_caption', '', .05, .08, .9, .32, 25), parentId: result.id,
+    id: 'martial_trial_caption', propertyControls: { text: { mode: 'follow', parameterId: ids.result } } });
+  addSampleObject(project, { ...wayfarerText('say', 'trial_total_label', '总值', .06, .50, .24, .2, 20), parentId: result.id });
+  const { member: total } = addSampleObject(project, { ...wayfarerText('say', 'trial_total', '', .32, .46, .21, .3, 34),
+    id: 'martial_trial_total', parentId: result.id });
   bindNumberReadout(total, ids.score);
-  const warning = wayfarerPanel('say', 'incompatible_panel', .045, .39, .91, .16, '#60362D');
-  warning.id = 'martial_incompatible_panel'; warning.name = '玩法版本不兼容提示';
-  warning.visibleWhen = { kind: 'compare', variableId: ids.version, operator: 'ne', value: 1 };
-  const warningText = wayfarerText('say', 'incompatible_text', martialGrowthText.incompatible, .035, .17, .93, .68, 24);
-  warningText.id = 'martial_incompatible_text'; warningText.parentId = warning.id;
-  project.ui.components.push(warning, warningText);
+  addSampleObject(project, { ...wayfarerText('say', 'trial_once', '一次检定 · 随存档保存', .06, .79, .88, .15, 17), parentId: result.id });
+  const { owner: warning } = addSampleObject(project, { ...wayfarerPanel('say', 'incompatible_panel', .045, .39, .91, .16, '#60362D'),
+    id: 'martial_incompatible_panel', name: '玩法版本不兼容提示', visibleWhen: { kind: 'compare', variableId: ids.version, operator: 'ne', value: 1 } });
+  addSampleObject(project, { ...wayfarerText('say', 'incompatible_text', martialGrowthText.incompatible, .035, .17, .93, .68, 24),
+    id: 'martial_incompatible_text', parentId: warning.id });
   const nightComponents = project.ui.components.filter(component => component.page === 'say' || component.page === 'choice').map(component => {
     const dark = structuredClone(component);
-    dark.style = { ...dark.style, ...(dark.kind === 'panel' ? { background: '#132333', borderColor: '#7D9CB7' } : { textColor: '#E1EDF7' }),
+    if (dark.objectRoot) return dark;
+    dark.style = { ...dark.style, ...(dark.kind === 'image' ? { background: '#132333', borderColor: '#7D9CB7' } : { textColor: '#E1EDF7' }),
       ...(dark.kind === 'choiceList' ? { background: '#233C52', hoverBackground: '#42657D' } : {}) };
     return dark;
   });

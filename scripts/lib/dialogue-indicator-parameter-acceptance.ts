@@ -28,35 +28,3 @@ export function configureDialogueIndicatorParameter(project: Project, member: Ui
     return { path: asset.path, bytes: PNG.sync.write(png) };
   });
 }
-
-export const dialogueIndicatorAssertionHelpers = `
-init python:
-    def qa_cue_paths(displayable):
-        result = []
-        filename = getattr(displayable, "filename", None)
-        if isinstance(filename, str): result.append(filename)
-        for child in displayable.visit():
-            if child is not None: result.extend(qa_cue_paths(child))
-        return result
-
-    def qa_cue_paths_now():
-        text = renpy.get_widget("say", "what")
-        cue = getattr(text, "vn_component_ctc", None)
-        return qa_cue_paths(cue) if cue is not None else []
-`;
-
-export const dialogueIndicatorParameterCase = `testcase dialogue_indicator_parameter:
-    pause until screen "main_menu"
-    click id "vn_main_start" pos (.5, .5)
-    pause until "${indicatorDialogueLine}"
-    assert eval qa_cue_paths_now() == ["assets/indicator-a.png"]
-    screenshot "dialogue-indicator-initial.png"
-    run Function(vn_parameter_set, "${indicatorParameterId}", "${indicatorSecondAsset}")
-    pause until eval qa_cue_paths_now() == ["assets/indicator-b.png"]
-    assert eval qa_cue_paths_now() == ["assets/indicator-b.png"]
-    screenshot "dialogue-indicator-updated.png"
-    run Function(vn_parameter_set, "${indicatorParameterId}", "")
-    pause until eval not qa_cue_paths_now()
-    assert eval getattr(renpy.get_widget("say", "what"), "vn_component_ctc", None) is None
-    screenshot "dialogue-indicator-empty.png"
-`;

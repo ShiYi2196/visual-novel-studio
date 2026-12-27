@@ -1,9 +1,11 @@
 import type { BlueprintTraceEntry, BlueprintTraceFrame, BlueprintTraceKind, BlueprintTraceSnapshot } from './blueprint-trace';
 import type { Project, VariableValue } from './model';
 import { projectGraphs } from './project-resources';
+import { objectEventTraceSource } from './object-event-trace';
 import { uiPage } from './ui-pages';
 import { uiGraphOnPage, uiPageComponents, uiPageGraphs } from './ui-logic';
 import { blueprintStateScopes } from './blueprint-state';
+import { playerPreferences, preferenceInfo, type PlayerPreference } from './preferences';
 import type { UiPreviewTraceTarget } from './ui-preview-actions';
 
 export const blueprintTraceKindNames: Record<BlueprintTraceKind, string> = {
@@ -38,7 +40,15 @@ export function blueprintTraceView(project: Project) {
     const variables = entry.scope === 'call' ? graphs.get(entry.graphId ?? '')?.localVariables : entry.scope === 'page' ? project.ui.pageVariables?.[entry.targetPageId ?? entry.pageId ?? ''] : project.variables;
     return variables?.find(variable => variable.id === entry.variableId)?.name ?? entry.variableId ?? '';
   };
-  const state = (entry: BlueprintTraceEntry) => [entry.scope ? blueprintStateScopes[entry.scope].name : '', variableName(entry), entry.targetPageId ? pageName(entry.targetPageId) + (entry.targetPageInstance !== undefined ? ' · 实例 #' + entry.targetPageInstance : '') : ''].filter(Boolean).join(' / ');
+  const state = (entry: BlueprintTraceEntry) => {
+    if (entry.scope === 'preference') {
+      const [key, character] = (entry.variableId ?? '').split(':');
+      const label = Object.hasOwn(playerPreferences, key) ? preferenceInfo(project, key as PlayerPreference).name : key;
+      const speaker = character ? project.characters.find(item => item.id === character)?.name ?? character : '旁白及其他';
+      return ['玩家选项', label, key === 'characterVolume' ? speaker : ''].filter(Boolean).join(' / ');
+    }
+    return [entry.scope ? blueprintStateScopes[entry.scope].name : '', variableName(entry), entry.targetPageId ? pageName(entry.targetPageId) + (entry.targetPageInstance !== undefined ? ' · 实例 #' + entry.targetPageInstance : '') : ''].filter(Boolean).join(' / ');
+  };
   const summary = (entry: BlueprintTraceEntry) => [entry.reason, blueprintTraceHasValue(entry) ? blueprintTraceValue(entry) : '', state(entry)].filter(Boolean).join(' · ');
   const graphTarget = (graphId?: string, nodeId?: string, pageId?: string): UiPreviewTraceTarget | undefined => {
     if (!graphId) return undefined;
@@ -51,8 +61,19 @@ export function blueprintTraceView(project: Project) {
     return { graphId, nodeId, pageId: targetPage, uiInstanceId: instance };
   };
   const pageTarget = (pageId?: string, componentId?: string): UiPreviewTraceTarget | undefined => pageId && uiPage(project, pageId) && (!componentId || uiPageComponents(project, pageId).some(component => component.id === componentId)) ? { pageId, componentId, uiInstanceId: pageId.startsWith('ui:') ? project.ui.activeInstanceId ?? 'base' : undefined } : undefined;
-  const searchable = (entry: BlueprintTraceEntry) => [blueprintTraceKindNames[entry.kind], graphName(entry.graphId), nodeName(entry.graphId, entry.nodeId), pinName(entry.graphId, entry.nodeId, entry.pinId), summary(entry), origin(entry), componentName(entry.pageId, entry.componentId), entry.graphId, entry.nodeId, entry.pinId, entry.trigger].filter(Boolean).join(' ').toLocaleLowerCase();
-  return { graphName, nodeName, pinName, pageName, componentName, origin, state, summary, graphTarget, pageTarget, searchable };
+  const eventLabels = new Map<string, string>();
+  const eventLabel = (frame?: BlueprintTraceFrame) => {
+    if (!frame?.objectEvent) return '';
+    const { nodeId, lineId, actionIndex } = frame.objectEvent;
+    const key = `${frame.graphId}/${nodeId}/${lineId}/${actionIndex}`;
+    if (!eventLabels.has(key)) {
+      const source = objectEventTraceSource(project, frame);
+      eventLabels.set(key, source ? `${source.node.name} · 第 ${source.lineIndex + 1} 句 · ${source.label}` : '');
+    }
+    return eventLabels.get(key)!;
+  };
+  const searchable = (entry: BlueprintTraceEntry) => [blueprintTraceKindNames[entry.kind], graphName(entry.graphId), nodeName(entry.graphId, entry.nodeId), pinName(entry.graphId, entry.nodeId, entry.pinId), summary(entry), origin(entry), eventLabel(entry.stack[0]), componentName(entry.pageId, entry.componentId), entry.graphId, entry.nodeId, entry.pinId, entry.trigger].filter(Boolean).join(' ').toLocaleLowerCase();
+  return { graphName, nodeName, pinName, pageName, componentName, origin, state, summary, graphTarget, pageTarget, searchable, eventLabel };
 }
 export function filterBlueprintTrace(snapshot: BlueprintTraceSnapshot | undefined, view: ReturnType<typeof blueprintTraceView>, options: { kind?: BlueprintTraceFilter; query?: string; invocationId?: number } = {}) {
   const query = options.query?.trim().toLocaleLowerCase();

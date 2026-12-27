@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLUEPRINT_MEMBER_MIME, blueprintMemberAccess, parseBlueprintMemberReference, type BlueprintMemberAction, type BlueprintMemberReference } from '../src/core/blueprint-member-access';
@@ -10,7 +11,6 @@ import { validateBlueprints } from '../src/core/blueprint-validation';
 import { changeUiPageParameter, uiPageInputValues, uiPageOutputDefaults } from '../src/core/ui-page-interface';
 import { uiPageCompletion } from '../src/core/ui-page-session';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject('蓝图成员闭环'); project.id = 'member_access_project';
@@ -94,10 +94,7 @@ test('blueprint input and output members preserve caller values and return stabl
     assert.deepEqual(memberAction(project, graph, outputRef, 'write').properties.value, supplied);
     const authored = withAuthorWorkflowFormat(project, before);
     assert.equal(authored.schemaVersion, dataType === 'uiTransform' ? uiConfirmationProjectFormat : before.schemaVersion);
-    const compiled = compileProject(authored);
-    assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-    assert.ok(compiled.files['game/story.rpy'].includes('vn_bp_in_' + graph.id + '_provided'));
-    assert.ok(compiled.files['game/story.rpy'].includes('vn_bp_out_' + graph.id + '_returned'));
+    assert.deepEqual(validateProject(authored).filter(issue => issue.severity === 'error'), []);
   }
 });
 
@@ -123,9 +120,7 @@ test('resource inputs are typed references that connect to their real actions an
   assert.equal(JSON.stringify(project), before);
   for (const [dataType, value] of examples) assert.equal(restored.blueprints.find(item => item.id === 'resource_' + dataType)!.exposedInputs.find(pin => pin.dataType === dataType)?.defaultValue, value);
   assert.deepEqual(validateBlueprints(restored).filter(issue => issue.severity === 'error'), []);
-  const compiled = compileProject(restored); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /vn_bp_scene_label\(vn_bp_in_resource_scene_input_scene\)/);
-  assert.match(compiled.files['game/story.rpy'], /vn_ui_set\(vn_bp_in_resource_component_input_component,/);
+ assert.deepEqual(validateProject(restored).filter(issue => issue.severity === 'error'), []);
   for (const dataType of ['character', 'asset'] as const) {
     const graph = restored.blueprints.find(item => item.id === 'resource_' + dataType)!, context = previewActionContext(restored);
     const actions = expandPreviewActions(restored, [{ kind: 'blueprint', blueprintId: graph.id }], context);
@@ -168,10 +163,7 @@ test('page members work from another graph with an explicit page and preserve re
   assert.deepEqual(outputValues, { flag_result: false, count_result: 0, text_result: '', layout_result: { opacity: 0 } });
   assert.deepEqual(uiPageCompletion(project, 'ui:main', '完成', 'completed', outputValues).outputs, outputValues);
   assert.deepEqual(uiPageCompletion(project, 'ui:main', '取消', 'cancelled', outputValues).outputs, uiPageOutputDefaults(project, 'ui:main'));
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /vn_ui_interface_get\("ui:main", "inputs", "flag", "boolean"\)/);
-  assert.match(compiled.files['game/story.rpy'], /vn_ui_interface_set_output\("ui:main", "flag_result",/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('page state and persistent project members retain their distinct storage and fresh defaults', () => {
@@ -192,9 +184,7 @@ test('page state and persistent project members retain their distinct storage an
   assert.equal(pageValue, 0); assert.equal(context.variables.shared_member, 0); assert.equal(context.variables.player_member, false);
   project.variables.find(variable => variable.id === 'shared_member')!.initial = 23;
   assert.equal(memberAction(project, graph, projectRef, 'write').properties.value, 23);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /vn_ui_state_set\("ui:main",/);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('owner, scope, deletion and interface-version checks reject identities without changing the graph', () => {

@@ -1,5 +1,7 @@
 import type { Project, StoryLine, StoryNode } from './model';
-import { linePreviewSnapshot, type PreviewSelection } from './line-preview';
+import { linePreviewSnapshot, type PreviewTarget } from './line-preview';
+import { projectGraphs } from './project-resources';
+import { updatePreviewGameData } from './ui-preview-game-data';
 
 function sameValue(before: unknown, next: unknown): boolean {
   if (Object.is(before, next)) return true;
@@ -19,20 +21,25 @@ function sameFields(
   return keys.length === Object.keys(b).filter(key => !isIgnored(key)).length && keys.every(key => Object.hasOwn(b, key) && compare(key, a[key], b[key]));
 }
 
-// These values belong to the text preview, while this cache owns only stage
-// simulation. Keep them out of stage invalidation and refresh current dialogue
-// references separately below.
+// Text presentation never changes stage simulation. Dialogue prose can be an
+// input to blueprint actions or routes; otherwise refresh its references only.
 const textOnlyLineFields = new Set(['text', 'textPresentation', 'textSpans', 'textPauses']);
+const textPresentationOnlyLineFields = new Set(['textPresentation', 'textSpans', 'textPauses']);
 
-function sameLines(before: StoryLine[], next: StoryLine[]): boolean {
-  return before === next || before.length === next.length && before.every((line, index) => line === next[index]
-    || sameFields(line, next[index], undefined, textOnlyLineFields));
+function stageReadsDialogueText(project: Project): boolean {
+  return project.variables.some(variable => variable.source === 'dialogue')
+    || projectGraphs(project).some(graph => graph.nodes.some(node => node.type === 'getGameData' && node.properties.field === 'dialogue'));
 }
 
-function sameNodes(before: StoryNode[], next: StoryNode[]): boolean {
+function sameLines(before: StoryLine[], next: StoryLine[], ignored = textOnlyLineFields): boolean {
+  return before === next || before.length === next.length && before.every((line, index) => line === next[index]
+    || sameFields(line, next[index], undefined, ignored));
+}
+
+function sameNodes(before: StoryNode[], next: StoryNode[], ignored = textOnlyLineFields): boolean {
   return before === next || before.length === next.length && before.every((node, index) => {
     const other = next[index];
-    return node === other || sameFields(node, other, (key, a, b) => key === 'lines' && node.kind === 'passage' && other.kind === 'passage' ? sameLines(a as StoryLine[], b as StoryLine[]) : sameValue(a, b));
+    return node === other || sameFields(node, other, (key, a, b) => key === 'lines' && node.kind === 'passage' && other.kind === 'passage' ? sameLines(a as StoryLine[], b as StoryLine[], ignored) : sameValue(a, b));
   });
 }
 
@@ -61,15 +68,17 @@ function sameUiStageInputs(before: Project['ui'], next: Project['ui']): boolean 
 const previewMetadata = new Set(['scriptText', 'schemaVersion']);
 
 function sameStageInputs(before: Project, next: Project): boolean {
-  return before === next || sameFields(before, next, (key, first, second) => {
-    if (key === 'nodes') return sameNodes(first as StoryNode[], second as StoryNode[]);
+  if (before === next) return true;
+  const ignored = stageReadsDialogueText(before) || stageReadsDialogueText(next) ? textPresentationOnlyLineFields : textOnlyLineFields;
+  return sameFields(before, next, (key, first, second) => {
+    if (key === 'nodes') return sameNodes(first as StoryNode[], second as StoryNode[], ignored);
     if (key === 'ui') return sameUiStageInputs(first as Project['ui'], second as Project['ui']);
     return sameValue(first, second);
   }, previewMetadata);
 }
 
 /** Per-preview cache for immutable project snapshots. Returned stage data is read-only.
- * Dialogue prose and text presentation fields do not affect stage simulation; stage inputs still invalidate it.
+ * Dialogue prose is reusable only when no stage input reads it; text presentation never invalidates simulation.
  */
 export function createLinePreviewReader() {
   let previous: Project | undefined;
@@ -77,7 +86,7 @@ export function createLinePreviewReader() {
   let indexedNodes: Project['nodes'] | undefined;
   const indexedNodeLines = new Map<string, { node: StoryNode; keys: string[] }>();
   const linesByKey = new Map<string, StoryLine>();
-  return (project: Project, selected?: PreviewSelection, actionCount?: number) => {
+  return (project: Project, selected?: PreviewTarget, actionCount?: number) => {
     if (!previous || !sameStageInputs(previous, project)) snapshots.clear();
     previous = project;
     if (indexedNodes !== project.nodes) {
@@ -133,9 +142,17 @@ export function createLinePreviewReader() {
       const before = refreshStage(snapshot.before), after = refreshStage(snapshot.after);
       const resolvedLine = selected && linesByKey.get(JSON.stringify([selected.nodeId, selected.lineId]));
       const currentLine = sameValue(resolvedLine, snapshot.line) ? snapshot.line : resolvedLine;
-      const value = currentLine === snapshot.line && before === snapshot.before && after === snapshot.after
+      let context = snapshot.context;
+      // Silent performances clear game data while retaining the last stage
+      // dialogue. Never restore that retained prose into a silent context.
+      if (!currentLine?.silent && after.dialogue !== snapshot.after.dialogue && after.dialogueNodeId
+        && (currentLine || snapshot.context.gameData?.('dialogue') === (snapshot.after.dialogue?.text ?? ''))) {
+        context = { ...snapshot.context, variables: { ...snapshot.context.variables } };
+        updatePreviewGameData(project, context, after.dialogueNodeId, after.dialogue);
+      }
+      const value = currentLine === snapshot.line && before === snapshot.before && after === snapshot.after && context === snapshot.context
         ? snapshot
-        : { ...snapshot, line: currentLine, before, after };
+        : { ...snapshot, line: currentLine, before, after, context };
       cached = { project, value };
       snapshots.set(key, cached);
     }

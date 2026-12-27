@@ -3,7 +3,7 @@ import type { Project } from '../core/model';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import { uiOverlayReferenceScene, type ReferencePage } from '../core/ui-overlay-reference-scene';
 import { collectionSupports } from '../core/ui-collection-layout';
-import { UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
+import { renderUiComponentRows, UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
 import { UiCollectionPreview } from './UiCollectionPreview';
 import { UiCollectionEditProvider, type CollectionEditing } from './UiCollectionEditing';
 import { ChoicePreview } from './UiChoicePreview';
@@ -29,7 +29,7 @@ export const UiOverlayReference = memo(function UiOverlayReference({ project, pa
   const scene = useMemo(() => page === 'transparent' ? undefined : uiOverlayReferenceScene(project, page), [project, page]);
   if (!scene) return null;
   const { pageProject, background, stage, stageTarget } = scene, theme = pageProject.ui;
-  const renderRow = ({ component, state, geometry }: UiHierarchyRow) => {
+  const renderRows = (rows: readonly UiHierarchyRow[]) => renderUiComponentRows(rows, { project: pageProject, assetUrl, scale }, ({ component, state, geometry }, deferBadge) => {
     const repeat = scene.repeats.get(component.id);
     if (repeat) {
       const area = repeat.row.parentId ? scene.rowsById.get(repeat.row.parentId) : undefined;
@@ -43,17 +43,17 @@ export const UiOverlayReference = memo(function UiOverlayReference({ project, pa
         : component.kind === 'choiceList' ? <ChoicePreview {...shared} />
           : collectionSupports(component) || component.kind === 'flowchart' || component.kind === 'pauseMenu' ? <UiCollectionPreview {...shared} geometry={geometry} filled saveMode="load" />
             : component.kind === 'preference' || component.kind === 'preferenceChoice' ? <AuthoredPreferencePreview {...shared} value={values?.numberValue ?? values?.booleanValue ?? values?.stringValue} />
-              : <UiComponentContent {...shared} theme={theme} bindings={{ ...scene.story, effectiveStates: scene.states }} />}
+              : <UiComponentContent {...shared} theme={theme} deferBadge={deferBadge} bindings={{ ...scene.story, effectiveStates: scene.states }} />}
     </div>;
-  };
+  });
   return <UiCollectionEditProvider value={readOnlyCollection}><div className="ui-overlay-reference" data-reference-page={page} aria-hidden inert>
     <div className="ui-overlay-reference-layer" data-reference-layer="color" style={{ backgroundColor: background.color, opacity: background.opacity }} />
     {background.imageId && <img className="ui-overlay-reference-layer" data-reference-layer="image" src={assetUrl(background.imageId)} alt="" draggable={false} style={{ opacity: background.opacity }} />}
-    {scene.backgroundRows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="title-background">{scene.backgroundRows.map(renderRow)}</div>}
+    {scene.backgroundRows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="title-background">{renderRows(scene.backgroundRows)}</div>}
     {background.shade && <div className="ui-overlay-reference-layer" data-reference-layer="title-shade" />}
     {stage && !stageTarget && <div className="ui-overlay-reference-layer" data-reference-layer="stage"><PlaybackStage project={pageProject} sample={stage} assetUrl={assetUrl} /></div>}
-    {scene.nativeRows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="native">{scene.nativeRows.map(renderRow)}</div>}
-    {scene.rows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="objects">{scene.rows.map(renderRow)}</div>}
-    {scene.topRows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="quick-menu">{scene.topRows.map(renderRow)}</div>}
+    {scene.nativeRows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="native">{renderRows(scene.nativeRows)}</div>}
+    {scene.rows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="objects">{renderRows(scene.rows)}</div>}
+    {scene.topRows.length > 0 && <div className="ui-overlay-reference-layer" data-reference-layer="quick-menu">{renderRows(scene.topRows)}</div>}
   </div></UiCollectionEditProvider>;
 });

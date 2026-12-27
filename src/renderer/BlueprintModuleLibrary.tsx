@@ -16,7 +16,7 @@ export function BlueprintModuleLibrary({ session, graphs, graphId, environmentOn
   const [expanded, setExpanded] = useState(session?.expanded ?? false), [query, setQuery] = useState(session?.query ?? '');
   const sidebar = useUiEventSidebar();
   useLayoutEffect(() => { if (session) Object.assign(session, { expanded, query }); }, [session, expanded, query]);
-  const modules = useMemo(() => graphs.filter(graph => graph.id !== graphId && !graph.uiPageId && ['function', 'macro', 'effect'].includes(graph.kind) && !isTimelineComponent(graph)), [graphs, graphId]);
+  const modules = useMemo(() => graphs.filter(graph => !graph.native && graph.id !== graphId && !graph.uiPageId && ['function', 'macro', 'effect'].includes(graph.kind) && !isTimelineComponent(graph)), [graphs, graphId]);
   if (sidebar) {
     const showing = expanded || !!sidebar.search.trim();
     const candidates = showing ? modules.filter(graph => completionScore(graph.name, sidebar.search, [graph.description ?? '']) > 0).map(graph => ({ graph, ...check(graph) })).filter(item => !environmentOnly || !item.problem) : [];

@@ -1,4 +1,3 @@
-
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -8,7 +7,6 @@ import { createProject } from '../src/core/model';
 import { createVisualObject } from '../src/core/visual-object';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
-import { buildProject, runRenpy } from '../src/runtime/service';
 const root=path.resolve('.'),output=path.join(root,'artifacts/transition-compositing',new Date().toISOString().replaceAll(':','-'));await fs.mkdir(output,{recursive:true});
 const project=createProject('过渡合成验收');project.width=800;project.height=450;
 for(const [id,rgb]of [['red',[255,0,0]],['blue',[0,0,255]]] as const){const png=new PNG({width:800,height:450});for(let i=0;i<png.data.length;i+=4)png.data.set([...rgb,255],i);await fs.writeFile(path.join(output,id+'.png'),PNG.sync.write(png));project.assets.push({id,name:id,kind:'image',path:id+'.png',width:800,height:450});}
@@ -29,30 +27,16 @@ try{
  }
  assert.deepEqual(errors,[]);
 }finally{await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();}
-const sdk=path.join(root,'resources/runtime'),game=path.join(output,'game');const build=await buildProject({project,projectDir:output,outputDir:game,sdkRoot:sdk});assert.ok(build.ok,build.log);await fs.mkdir(path.join(game,'tests'),{recursive:true});
-await fs.writeFile(path.join(game,'game/testcases.rpy'),`
-init -999 python:
-    import renpy as _engine
-    _engine.safe_mode_checked = True
-init python:
-    class QAFrozenTransition(renpy.Displayable):
-        def __init__(self, child, time):
-            super(QAFrozenTransition, self).__init__()
-            self.child, self.time = child, time
-        def render(self, width, height, st, at):
-            return renpy.render(self.child, width, height, self.time, self.time)
-    def qa_frames():
-        for time in (.5, 1.0, 1.5):
-            old = Fixed(Solid("#ff0000"), Transform(Solid("#00ff00", xysize=(160,90)), pos=(.35,.25), anchor=(.5,.5)), xysize=(800,450))
-            new = Solid("#0000ff", xysize=(800,450))
-            trans = ${mode==='fade'?'renpy.display.transition.Fade(1.0, 0.0, 1.0, old_widget=old, new_widget=new)':'renpy.display.transition.Dissolve(2.0, old_widget=old, new_widget=new)'}
-            renpy.render_to_file(QAFrozenTransition(trans,time), "tests/native-"+str(time)+".png", width=800, height=450, resize=True)
-testsuite global:
-    teardown:
-        exit
-testcase composite:
-    run Function(qa_frames)
-`);
-const result=await runRenpy(sdk,game,['test','--report-detailed'],{savedir:path.join(output,'saves'),timeoutMs:60000});await fs.writeFile(path.join(output,'runtime.log'),result.log);assert.equal(result.code,0,result.log);
-const native=[];for(const [index,time]of ['0.5','1.0','1.5'].entries()){const png=PNG.sync.read(await fs.readFile(path.join(game,'tests/native-'+time+'.png')));const values=[sample(png,.35,.25),sample(png,.75,.25)];native.push(values);values.forEach((point,j)=>point.forEach((value,k)=>assert.ok(Math.abs(value-pixels[index][j][k])<=3,JSON.stringify({time,native:values,browser:pixels[index]}))));}
-await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',mode,pixels,native,checks:['old visual retained at its own camera position','old/new layer premultiplied color mixing at three phases','browser pixels compared with actual RenPy transition renderer'],errors},null,2));console.log(output);
+for (const [index, points] of pixels.entries()) {
+  const progress = (index + 1) / 4;
+  const previous = mode === 'fade' ? Math.max(0, 1 - progress * 2) : 1 - progress;
+  const current = mode === 'fade' ? Math.max(0, progress * 2 - 1) : progress;
+  const expected = [[0, previous, current], [previous, 0, current]];
+  for (const [point, channels] of points.entries()) {
+    for (const [channel, value] of channels.entries()) {
+      assert.ok(Math.abs(value - expected[point][channel] * 255) <= 3, JSON.stringify({ mode, progress, point, channel, value, expected }));
+    }
+  }
+}
+await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', mode, pixels, checks: ['保留旧画面的相机位置', '核对三个过渡时刻的前景和背景颜色'], errors }, null, 2));
+console.log(output);

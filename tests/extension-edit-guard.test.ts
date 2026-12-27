@@ -11,7 +11,7 @@ import { currentScriptText } from '../src/core/script-text';
 import { createTimelinePreset } from '../src/core/timeline-component';
 import { createUiPageParameter } from '../src/core/ui-page-interface';
 import { createUiEventGraph, uiGraphOnPage } from '../src/core/ui-logic';
-import { adopt, control, expectCandidate, install, livelyPage, packageSource, pageProject, sayControls, sayPage } from './helpers/extension-packages';
+import { adopt, control, expectCandidate, install, livelyPage, objectControls, objectPageProject, packageSource, sayControls, sayPage } from './helpers/extension-packages';
 
 function graphWork(timeline = false): Project {
   const author = createProject('扩展作者');
@@ -85,11 +85,12 @@ test('页面的控件、设置、事件逻辑、页面变量、动画及输入�
   const page = held(before, 'page');
   assert.equal(page.kind, 'page');
   if (page.kind !== 'page') return;
+  const importedNote = before.extensions!.installed[0].idMap['say_page/control/note'];
   const importedGraph = page.baseline.logic!.graphs[0].id;
   const importedVariable = page.baseline.logic!.variables[0].id;
   const importedClip = page.baseline.logic!.animations[0].id;
   for (const change of [
-    (draft: Project) => { draft.ui.components[0].text = '本地文字'; },
+    (draft: Project) => { draft.ui.components.find(item => item.id === importedNote)!.text = '本地文字'; },
     (draft: Project) => { draft.ui.pages!.say!.background = '#123456'; },
     (draft: Project) => { projectGraphs(draft).find(graph => graph.id === importedGraph)!.name = '本地事件'; },
     (draft: Project) => { draft.ui.pageVariables!['ui:say'].find(variable => variable.id === importedVariable)!.initial = 8; },
@@ -198,33 +199,34 @@ test('一次操作集中确认多个资源，已有本地修改仍在本轮首�
 });
 
 test('剧本文字和无关页面的编辑在分支筛选时结束，不提取扩展页面基准', () => {
-  const source = packageSource('fixture.guard-branches', '1.0.0', pageProject(sayControls()), [sayPage()]);
+  const source = packageSource('fixture.guard-branches', '1.0.0', objectPageProject(sayControls()), [sayPage()]);
   const before = adopt(expectCandidate(install(createProject(), source)), source.manifest.id, 'say_page');
   const resource = held(before, 'page');
   Object.defineProperty(resource, 'baseline', { get: () => { throw new Error('不应提取无变化的页面'); } });
   const guard = createExtensionEditGuard(() => { throw new Error('不应确认无关编辑'); });
   const text: Project = { ...before, scriptText: currentScriptText('# 本地剧本文字') };
   assert.equal(guard.allow(before, text), true);
-  const unrelated: Project = { ...before, ui: { ...before.ui, components: [...before.ui.components, control('local_title', 'main', 'text', { text: '作品标题' })] } };
+  const unrelated: Project = { ...before, ui: { ...before.ui, components: [...before.ui.components, ...objectControls(control('local_title', 'main', 'text', { text: '作品标题' }))] } };
   assert.equal(guard.allow(before, unrelated), true);
 });
 
 test('资源基准已确认后直接跳过它，不为后续输入再次提取页面内容', () => {
-  const source = packageSource('fixture.guard-approved', '1.0.0', pageProject(sayControls()), [sayPage()]);
+  const source = packageSource('fixture.guard-approved', '1.0.0', objectPageProject(sayControls()), [sayPage()]);
   const before = adopt(expectCandidate(install(createProject(), source)), source.manifest.id, 'say_page');
-  const first: Project = { ...before, ui: { ...before.ui, components: before.ui.components.map((component, index) => index ? component : { ...component, text: '初稿' }) } };
+  const note = before.extensions!.installed[0].idMap['say_page/control/note'];
+  const first: Project = { ...before, ui: { ...before.ui, components: before.ui.components.map(component => component.id === note ? { ...component, text: '初稿' } : component) } };
   let confirmations = 0;
   const guard = createExtensionEditGuard(() => { confirmations++; return true; });
   assert.equal(guard.allow(before, first), true);
   assert.equal(confirmations, 1);
   Object.defineProperty(held(first, 'page'), 'baseline', { get: () => { throw new Error('不应再次提取已确认页面'); } });
-  const continued: Project = { ...first, ui: { ...first.ui, components: first.ui.components.map((component, index) => index ? component : { ...component, text: '继续输入' }) } };
+  const continued: Project = { ...first, ui: { ...first.ui, components: first.ui.components.map(component => component.id === note ? { ...component, text: '继续输入' } : component) } };
   assert.equal(guard.allow(first, continued), true);
   assert.equal(confirmations, 1);
 });
 
 test('便宜的分支筛选仍能识别采用页继承的上级设置变化', () => {
-  const source = packageSource('fixture.guard-inheritance', '1.0.0', pageProject(sayControls()), [sayPage()]);
+  const source = packageSource('fixture.guard-inheritance', '1.0.0', objectPageProject(sayControls()), [sayPage()]);
   const target = createProject();
   target.ui.instances = [{ id: 'parent', name: '上级', components: [] }, { id: 'adopter', name: '采用方案', baseUiId: 'parent', components: [] }];
   target.ui.activeInstanceId = 'adopter';

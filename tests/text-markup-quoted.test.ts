@@ -9,7 +9,7 @@ import { editTextDocument, refreshTextReferenceNames, sourceTextOffset, textDocu
 import { textReferenceSpans } from '../src/core/text-references';
 import { textLineColor } from '../src/core/text-colors';
 import { textAssistance } from '../src/core/text-completion';
-import { compiledDialogueText } from '../src/core/text-presentation';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
 const red = { color: '#ff0000' };
 const lines = (project: Project) => project.nodes.flatMap(node => node.kind === 'passage' ? node.lines : []);
@@ -36,8 +36,15 @@ test('literal delimiters keep whole-line and delimiter-only styles through scrip
   ]);
   const parsed = roundtrip(project);
   assert.equal(projectToText(project).split(quotedTextMarkupDeclaration).length - 1, 2);
-  assert.equal(compiledDialogueText(parsed.project, lines(parsed.project)[0]), '{color=#ff0000}甲〖乙〗丙{/color}');
-  assert.equal(compiledDialogueText(parsed.project, lines(parsed.project)[1]), '甲{color=#ff0000}〖{/color}乙{b}〗{/b}丙');
+  const { book, diagnostics } = compileGodotStory(parsed.project, {}, 'quoted');
+  assert.deepEqual(diagnostics, []);
+  const passage = parsed.project.nodes.find(node => node.kind === 'passage')!;
+  const [whole, delimiters] = book.nodes[passage.id]!.lines!;
+  assert.deepEqual([whole.text, delimiters.text], [text, text]);
+  assert.deepEqual(whole.textRuns?.map(run => [run.start, run.end, run.color]), [[0, 5, red.color]]);
+  assert.deepEqual(delimiters.textRuns?.map(run => [run.start, run.end, run.color, run.bold]), [
+    [1, 2, red.color, undefined], [3, 4, undefined, true],
+  ]);
 });
 
 test('quoted parts preserve adjacent styles, astral characters, newlines and pause boundaries', () => {

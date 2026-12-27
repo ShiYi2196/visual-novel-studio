@@ -71,6 +71,11 @@ export function uiVisualStateResolver(components: ReadonlyMap<string, UiComponen
   return resolve;
 }
 
+export function uiButtonForegroundMember(button: UiComponent, member?: UiComponent) {
+  return button.kind === 'button' && !!button.objectId && member?.parentId === button.id
+    && member.objectId === button.objectId && member.childLayer !== 'background';
+}
+
 export function projectUiObjectComponents(components: readonly UiComponent[], options: { independentInput?: (button: UiComponent) => boolean } = {}): UiComponent[] {
   if (options.independentInput) components = components.map(component => component.objectId && component.kind === 'button' && options.independentInput!(component) ? withUiIndependentInput(component) : component);
   const { roots, inputs } = uiObjectMembers(components);

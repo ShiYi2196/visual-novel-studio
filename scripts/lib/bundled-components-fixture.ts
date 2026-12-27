@@ -52,7 +52,7 @@ export async function newRun(kind: 'editor' | 'runtime') {
 }
 
 export async function isolate(scratch: string) {
-  const env = { APPDATA: inside(scratch, 'appdata'), LOCALAPPDATA: inside(scratch, 'localappdata'), TEMP: inside(scratch, 'temp'), TMP: inside(scratch, 'temp'), RENPY_PATH_TO_SAVES: inside(scratch, 'renpy-saves'), VNS_CONTENT_ROOT: inside(scratch, 'content'), VNS_USER_DATA: inside(scratch, 'profile') };
+  const env = { APPDATA: inside(scratch, 'appdata'), LOCALAPPDATA: inside(scratch, 'localappdata'), TEMP: inside(scratch, 'temp'), TMP: inside(scratch, 'temp'), VNS_CONTENT_ROOT: inside(scratch, 'content'), VNS_USER_DATA: inside(scratch, 'profile') };
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   for (const dir of new Set([...Object.values(env), inside(env.VNS_CONTENT_ROOT, 'templates'), inside(env.VNS_CONTENT_ROOT, 'extensions')])) await fs.mkdir(dir, { recursive: true });
   Object.assign(process.env, env);

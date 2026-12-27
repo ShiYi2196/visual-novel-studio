@@ -1,9 +1,9 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blueprintPerformanceSizes, createBlueprintPerformanceFixture, createBlueprintExecutionPerformanceFixture } from '../scripts/lib/blueprint-performance-fixture';
 import { projectSchema, targets } from '../src/core/model';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 
 for (const size of blueprintPerformanceSizes) {
   test(size + ' node performance fixtures have deterministic source, real story links and complete execution', () => {
@@ -13,7 +13,7 @@ for (const size of blueprintPerformanceSizes) {
     assert.equal(editor.graph.nodes.length, size); assert.equal(f.graph.nodes.length, size);
     for (const project of [editor.project, f.project]) {
       projectSchema.parse(project);
-      assert.deepEqual(compileProject(project).diagnostics.filter(issue => issue.severity === 'error'), []);
+      assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
       const start = project.nodes.find(node => node.id === project.entryId)!;
       assert.deepEqual(targets(start), [{ port: 'next', target: 'perf_passage' }]);
       assert.deepEqual(targets(project.nodes.find(node => node.id === 'perf_passage')!), [{ port: 'next', target: 'perf_end' }]);

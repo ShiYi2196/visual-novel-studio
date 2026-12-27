@@ -151,7 +151,7 @@ export async function reuseRun(suite: 'dual-skin-editor' | 'dual-skin-runtime') 
 
 export async function isolateReuse(scratch: string) {
   const env = { VNS_CONTENT_ROOT: path.join(scratch, 'content'), VNS_USER_DATA: path.join(scratch, 'profile'),
-    TEMP: path.join(scratch, 'temp'), TMP: path.join(scratch, 'temp'), RENPY_PATH_TO_SAVES: path.join(scratch, 'renpy-saves') };
+    TEMP: path.join(scratch, 'temp'), TMP: path.join(scratch, 'temp') };
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   for (const directory of new Set([...Object.values(env), path.join(env.VNS_CONTENT_ROOT, 'templates'), path.join(env.VNS_CONTENT_ROOT, 'extensions')])) await fs.mkdir(directory, { recursive: true });
   Object.assign(process.env, env);

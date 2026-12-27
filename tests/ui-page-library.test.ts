@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, type BlueprintGraph, type BlueprintNode, type Project, type UiComponent, type VisualObject } from '../src/core/model';
@@ -10,13 +11,10 @@ import { chapterEditorEntries, enableUiPage, uiPickerPages, uiSelectionContext, 
 import { uiMenuShortcut, uiMenuShortcutScreen } from '../src/core/ui-availability';
 import { nativePreferencePreview } from '../src/core/ui-native-preview';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
-import { createScreens } from '../src/runtime/screens';
 import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chapter-performances';
 import { addProjectGraphs } from '../src/core/project-resources';
 import { chapterTitleRect } from '../src/core/chapter';
 import { chapterComposition } from '../src/core/chapter-composition';
-import { createChapterRuntime } from '../src/runtime/chapter-runtime';
 
 const button = (id: string, page: UiComponent['page'], action?: UiComponent['action']): UiComponent => ({ id, page, action, kind: 'button', text: id, x: .1, y: .1, width: .2, height: .1 });
 function project() {
@@ -174,35 +172,16 @@ test('Esc falls back only to enabled menus, and missing authored targets are ine
   const c = button('removed', 'main', 'pause'); p.ui.components.push(c);
   const preview = previewUiLogic(p, [c], 'ui:main', {}, [{ kind: 'click', componentId: c.id }]);
   assert.equal(preview.pageId, 'ui:main'); assert.equal(preview.components[0].state, 'disabled'); assert.equal(preview.incomplete, false);
-  const compiled = compileProject(p); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(compiled.files['game/options.rpy'], /_game_menu_screen = None/);
-});
-
-test('all native menus and pause widgets omit disabled targets, preserving the underlying system hosts', () => {
-  const p = project(); p.ui.disabledPages = ['save', 'preferences', 'gallery', 'voiceSettings', 'say', 'choice', 'messageBox', 'chapterTitle', 'keyboard'];
-  p.ui.components.push({ ...button('pause_widget', 'pause'), kind: 'pauseMenu' }, { ...button('say_text', 'say'), kind: 'text', binding: 'dialogue' }, { ...button('choices', 'choice'), kind: 'choiceList' });
-  const source = createScreens(p);
-  for (const name of ['save', 'load', 'preferences', 'gallery', 'voice_settings']) assert.doesNotMatch(source, new RegExp('^screen ' + name + '\\(', 'm'));
-  const pause = source.split('elif kind == "pauseMenu":')[1].split('elif ')[0];
-  assert.doesNotMatch(pause, /保存进度|读取存档|设置/); assert.match(pause, /继续游戏/);
-  assert.match(source, /screen say\(who, what\):[\s\S]*?vn_dialogue_text what id "what"/);
-  const nativeChoice = source.split('screen choice(items):')[1].split('\nscreen ')[0];
-  assert.match(nativeChoice, /for index, item in enumerate\(items\):\s+button:\s+id \("vn_native_choice_%d" % index\)\s+action item\.action\b/);
-  assert.match(nativeChoice, /text item\.caption\b/);
-  assert.match(source, /screen confirm\([\s\S]*?textbutton "确认" action yes_action/);
-  assert.match(source, /screen input\(prompt\):/); assert.match(source, /screen vn_chapter_title\(/);
-  assert.doesNotMatch(source, /use vn_components_(?:say|choice|messageBox|chapterTitle|keyboard)\b/);
+ assert.deepEqual(validateProject(p).filter(issue => issue.severity === 'error'), []);
 });
 
 test('disabled authored system pages use native fallbacks without requiring unfinished controls', () => {
   const p = project(); p.ui.disabledPages = ['say', 'choice', 'messageBox'];
-  const disabled = compileProject(p);
-  assert.deepEqual(disabled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.match(disabled.files['game/screens.rpy'], /screen confirm\(/);
+  assert.deepEqual(validateProject(p).filter(issue => issue.severity === 'error'), []);
   const expected = { say: ['当前对白'], choice: ['选项列表'], messageBox: ['需要提示文字', '需要确认按钮'] } as const;
   for (const page of ['say', 'choice', 'messageBox'] as const) {
     const enabled = structuredClone(p); enableUiPage(enabled, page);
-    const errors = compileProject(enabled).diagnostics.filter(issue => issue.severity === 'error');
+    const errors = validateProject(enabled).filter(issue => issue.severity === 'error');
     assert.equal(errors.length, expected[page].length);
     for (const required of expected[page]) assert.ok(errors.some(issue => issue.message.includes(required)));
   }
@@ -227,5 +206,4 @@ test('derived chapter geometry, color and runtime glyph font follow the effectiv
   const root = result.actions.at(-1) as VisualObject;
   const texts = root.children![1].children!.filter(child => child.content === 'text'); assert.equal(texts.length, 4);
   assert.ok(texts.every(child => child.color === '#abcdef'));
-  assert.match(createChapterRuntime(p), /Text\(title, font="assets\/chapter.ttf", size=71\)/);
 });

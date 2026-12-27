@@ -94,14 +94,14 @@ export function createPlayerFlowCallsFixture(): PlayerFlowCallsFixture {
   ];
 
   const entries = storyMenuEntries(project, 'flowchart');
-  const script = map(ids.script, '跟随剧本 · 调用图', .025);
+  const script = map(ids.script, '剧情流程图 · 跟随剧本', .025);
   // Old roots already supported string-keyed coordinates. No flowContent is
   // present here so opening this control also checks omission compatibility.
   script.list!.flowPositions = {
     [playerFlowCallCardId(ids.first)]: { x: 295, y: 105 },
     [playerFlowCallCardId(ids.second)]: { x: 860, y: 105 },
   };
-  const custom = map(ids.custom, '自定义 · 调用图', .515);
+  const custom = map(ids.custom, '剧情流程图 · 自定义', .515);
   custom.list!.flowContent = { mode: 'custom', custom: {
     entries: entries.map(entry => ({ nodeId: entry.id, owner: entry.owner,
       name: entry.parts?.join('｜') ?? entry.name, styleId: entry.styleId, action: 'inspect' })),

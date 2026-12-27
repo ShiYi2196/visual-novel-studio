@@ -1,3 +1,4 @@
 import { createContext } from 'react';
+import type { PreviewSelection } from '../core/line-preview';
 
-export const LinePerformanceContext = createContext<(() => void) | undefined>(undefined);
+export const LinePerformanceContext = createContext<{ stop: () => void; selection?: PreviewSelection } | undefined>(undefined);

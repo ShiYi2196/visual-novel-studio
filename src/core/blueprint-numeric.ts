@@ -1,33 +1,19 @@
-/** Strict pure numeric operations. These never coerce text/switches or write state. */
-export const blueprintNumericCatalog = {
-  clamp: { name: '限制范围（Clamp）', category: '状态与计算', hint: '把数值限制在最小值和最大值之间；上下限相等时输出该值，最小值不能大于最大值。' },
-  abs: { name: '绝对值（Abs）', category: '状态与计算', hint: '去掉数值的负号，不修改来源值。' },
-  round: { name: '取整（Round）', category: '状态与计算', hint: '选择四舍五入、向下、向上或向零取整。四舍五入的半值远离零，例如 1.5 → 2、−1.5 → −2。' },
-  inRange: { name: '范围判断（In Range）', category: '状态与计算', hint: '判断数值是否在上下限之间，可分别选择是否包含两个边界。最小值不能大于最大值。' },
-  nearlyEqual: { name: '近似相等（Nearly Equal）', category: '状态与计算', hint: '两个数相差不超过允许误差时输出是；误差是非负绝对数值，不是百分比。' },
-  mapRange: { name: '数值映射（Map Range）', category: '状态与计算', hint: '把输入区间线性映射到输出区间；支持反向区间，输入两端不能相等。可限制在输入区间内，或允许区间外推。' },
-  lerp: { name: '数值插值（Lerp）', category: '状态与计算', hint: '按比例在起点与终点之间取值；0 为起点、1 为终点。可限制比例到 0～1，或允许外推。' },
-} as const;
-export type BlueprintNumericType = keyof typeof blueprintNumericCatalog;
-export const blueprintRoundModes = { nearest: '四舍五入（半值远离零）', floor: '向下取整', ceil: '向上取整', truncate: '向零取整' } as const;
-export interface BlueprintNumericInput { id: string; name: string; dataType: 'number' | 'boolean'; defaultValue: number | boolean }
-const number = (id: string, name: string, defaultValue = 0): BlueprintNumericInput => ({ id, name, dataType: 'number', defaultValue });
-const boolean = (id: string, name: string, defaultValue = true): BlueprintNumericInput => ({ id, name, dataType: 'boolean', defaultValue });
-export const blueprintNumericInputs: Record<BlueprintNumericType, readonly BlueprintNumericInput[]> = {
-  clamp: [number('value', '数值'), number('min', '最小值'), number('max', '最大值', 1)],
-  abs: [number('value', '数值')],
-  round: [number('value', '数值')],
-  inRange: [number('value', '数值'), number('min', '最小值'), number('max', '最大值', 1), boolean('includeMin', '包含最小值'), boolean('includeMax', '包含最大值')],
-  nearlyEqual: [number('a', '数值 A'), number('b', '数值 B'), number('tolerance', '允许误差', .0001)],
-  mapRange: [number('value', '数值'), number('inputMin', '输入起点'), number('inputMax', '输入终点', 1), number('outputMin', '输出起点'), number('outputMax', '输出终点', 1), boolean('clamp', '限制输入范围')],
-  lerp: [number('a', '起点'), number('b', '终点', 1), number('alpha', '比例', .5), boolean('clampAlpha', '限制比例到 0～1')],
-};
-export function isBlueprintNumericType(type: string): type is BlueprintNumericType { return Object.hasOwn(blueprintNumericCatalog, type); }
-export function blueprintNumericOutputType(type: BlueprintNumericType): 'boolean' | 'number' { return type === 'inRange' || type === 'nearlyEqual' ? 'boolean' : 'number'; }
+import { numericNodeDefinition, numericNodeDefinitions } from './blueprints/numeric-registry';
+import type { BlueprintNumericType } from './blueprints/contracts';
+export type { BlueprintNumericType } from './blueprints/contracts';
+
+/** Same-source projections retained for existing core consumers. */
+export const blueprintNumericCatalog = Object.freeze(Object.fromEntries(numericNodeDefinitions.map(item => [item.storedType, item.display])) as Record<BlueprintNumericType, { readonly name: string; readonly category: '状态与计算'; readonly hint: string }>);
+export const blueprintRoundModes = numericNodeDefinition('round')!.selectFields[0].options as Readonly<{ nearest: string; floor: string; ceil: string; truncate: string }>;
+export interface BlueprintNumericInput { readonly id: string; readonly name: string; readonly dataType: 'number' | 'boolean'; readonly defaultValue: number | boolean }
+export const blueprintNumericInputs = Object.freeze(Object.fromEntries(numericNodeDefinitions.map(item => [item.storedType, Object.freeze(item.pins.filter(pin => pin.direction === 'input').map(pin => Object.freeze({ id: pin.id, name: pin.name, dataType: pin.dataType, defaultValue: pin.defaultValue! })))])) as Record<BlueprintNumericType, readonly BlueprintNumericInput[]>);
+export function isBlueprintNumericType(type: string): type is BlueprintNumericType { return numericNodeDefinition(type) !== undefined; }
+export function blueprintNumericOutputType(type: BlueprintNumericType): 'boolean' | 'number' { return numericNodeDefinition(type)!.pins.find(pin => pin.direction === 'output')!.dataType; }
 export type BlueprintNumericResult = { ok: true; value: number | boolean } | { ok: false; message: string };
 
 /** Read each input exactly once, in pin order; inspection must not resample values. */
 export function evaluateBlueprintNumeric(type: BlueprintNumericType, input: (pin: string) => unknown, mode: unknown = 'nearest'): BlueprintNumericResult {
+  if (!isBlueprintNumericType(type)) return { ok: false, message: `未知数值操作：${String(type)}。` };
   const values: Record<string, number | boolean> = {};
   for (const pin of blueprintNumericInputs[type]) {
     const value = input(pin.id);

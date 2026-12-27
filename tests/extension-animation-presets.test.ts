@@ -10,7 +10,7 @@ import { projectGraphs } from '../src/core/project-resources';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import type { UiAnimationPreset } from '../src/core/ui-animation-presets';
 import { createUiPrefab, instantiateUiPrefab, uiPrefabProblems } from '../src/core/ui-prefab';
-import { adopt, control, expectCandidate, graphOf, install, pageGraphOf, pageProject, sayControls, sha256 } from './helpers/extension-packages';
+import { adopt, control, expectCandidate, graphOf, install, objectControls, objectPageProject, pageGraphOf, sayControls, sha256 } from './helpers/extension-packages';
 
 const metadata = { id: 'transfer.animation-presets', name: '动画预设扩展', author: '作者', license: 'CC0', version: '1.0.0' };
 const official = 'builtin_fade_out';
@@ -56,7 +56,7 @@ function componentDefinition(project: Project) {
 function animatedPrefabProject() {
   const button = control('card_button', 'main', 'button', { parentId: 'card_root', text: '播放曲线' });
   const root = control('card_root', 'main', 'panel', { objectRoot: true, name: '卡片对象' });
-  const project = pageProject([root, button]);
+  const project = objectPageProject([root, button]);
   project.ui.animationPresets = structuredClone([motion, archived, spare]);
   const graph = onClickAnimation(project, 'card_click', button.id, archived.id, 'ui:main', root.id);
   const component = componentDefinition(project);
@@ -146,7 +146,7 @@ test('同批升级或卸载仅检查留下的引用，保留蓝图和恢复前�
   const component = componentDefinition(project);
   const selection = { pages: [], blueprints: [], components: [component.id] };
   const initial = release(project, selection);
-  const target = pageProject(sayControls());
+  const target = objectPageProject(sayControls());
   const installed = expectCandidate(install(target, initial));
   const presetId = installed.extensions!.installed[0].idMap[motion.id];
   const command = { kind: 'remove' as const, packageId: metadata.id };
@@ -161,13 +161,13 @@ test('同批升级或卸载仅检查留下的引用，保留蓝图和恢复前�
   assert.deepEqual(presetCalls(projectGraphs(upgraded)[0]), [official]);
 
   const external = structuredClone(installed);
-  const button = control('local_trigger', 'say', 'button', { text: '本地按钮' });
-  external.ui.components.push(button);
+  const [owner, button] = objectControls(control('local_trigger', 'say', 'button', { text: '本地按钮' }));
+  external.ui.components.push(owner, button);
   onClickAnimation(external, 'local_story', button.id, presetId, 'ui:say');
   const onlyPrefab = structuredClone(external);
-  createUiPrefab(onlyPrefab, 'ui:say', [button.id], '自己保留的动画按钮');
+  createUiPrefab(onlyPrefab, 'ui:say', [owner.id], '自己保留的动画按钮');
   onlyPrefab.blueprints = onlyPrefab.blueprints.filter(graph => graph.id !== 'local_story');
-  const other = release(pageProject(sayControls('另一份页面')), { pages: ['say'], blueprints: [] }, metadata.version, 'transfer.backup-page');
+  const other = release(objectPageProject(sayControls('另一份页面')), { pages: ['say'], blueprints: [] }, metadata.version, 'transfer.backup-page');
   const setAside = adopt(expectCandidate(install(external, other)), other.manifest.id, 'page_say');
   assert.ok(!projectGraphs(setAside).some(graph => graph.id === 'local_story'));
   assert.ok(setAside.extensions!.adoptions[0].previous.logic?.graphs.some(graph => graph.id === 'local_story'));
@@ -181,8 +181,8 @@ test('同批升级或卸载仅检查留下的引用，保留蓝图和恢复前�
     assert.deepEqual(work, before);
   }
   const textOnly = structuredClone(installed);
-  textOnly.ui.components[0].text = presetId;
-  assert.equal(expectCandidate(planExtension(textOnly, command)).ui.components[0].text, presetId);
+  textOnly.ui.components.find(item => item.id === 'note')!.text = presetId;
+  assert.equal(expectCandidate(planExtension(textOnly, command)).ui.components.find(item => item.id === 'note')!.text, presetId);
 });
 
 test('制作预制体或包时缺少作者曲线会给出明确提示而不是退回官方曲线', () => {

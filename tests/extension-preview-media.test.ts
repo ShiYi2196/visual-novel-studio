@@ -3,11 +3,12 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createStorageFixture, storageHash, storageTreeHashes } from '../scripts/lib/extension-storage-fixture';
+import { storageHash, storageTreeHashes } from '../scripts/lib/extension-storage-fixture';
 import { extensionMediaPath } from '../src/core/extension-package';
 import type { ExtensionManifest } from '../src/core/extensions';
 import { assetBufferResponse, checkedAssetResponse } from '../src/desktop/asset-response';
 import { ExtensionLibrary } from '../src/desktop/extension-library';
+import { createStorageFixture } from './helpers/extension-storage';
 
 async function setup(testContext: TestContext) {
   const parent = path.resolve(process.env.VNS_TEST_TEMP_ROOT ?? 'artifacts/package-workflow-2026-11-27', 'extension-preview-media-unit');

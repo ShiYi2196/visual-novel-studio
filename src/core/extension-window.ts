@@ -3,7 +3,6 @@ import { projectDraftSchema } from './project-draft-schema';
 import { extensionCommandSchema, extensionManifestSchema } from './extensions';
 import { extensionMetadataSchema, extensionSelectionSchema } from './extension-authoring';
 import { extensionMountRequestSchema } from './extension-mount';
-import { runtimeExtensionManifestSchema } from './runtime-extension-schema';
 import { editorPluginInfoSchema, editorPluginManifestSchema, editorPluginPreviewSchema, editorPluginValuesSchema } from './editor-plugin-schema';
 
 export const extensionWindowContextSchema = z.object({
@@ -21,12 +20,6 @@ export const extensionWindowActionSchema = z.discriminatedUnion('kind', [
   z.object({ ...identity, kind: z.literal('export'), selection: extensionSelectionSchema, metadata: extensionMetadataSchema }),
   z.object({ ...identity, kind: z.literal('development-settings'), selection: extensionSelectionSchema, metadata: extensionMetadataSchema }),
   z.object({ ...identity, kind: z.literal('repair'), packageId: z.string().min(1) }),
-  z.object({ ...identity, kind: z.literal('runtime-install'), manifest: runtimeExtensionManifestSchema }),
-  z.object({ ...identity, kind: z.literal('runtime-remove'), packageId: z.string().min(1) }),
-  z.object({ ...identity, kind: z.literal('runtime-trust'), manifest: runtimeExtensionManifestSchema, trusted: z.boolean() }),
-  z.object({ ...identity, kind: z.literal('runtime-import') }),
-  z.object({ ...identity, kind: z.literal('runtime-create') }),
-  z.object({ ...identity, kind: z.literal('runtime-publish') }),
   z.object({ ...identity, kind: z.literal('editor-plugin-import') }),
   z.object({ ...identity, kind: z.literal('editor-plugin-create') }),
   z.object({ ...identity, kind: z.literal('editor-plugin-publish') }),
@@ -40,7 +33,6 @@ export const extensionWindowResultSchema = z.object({
   directory: z.string().nullable().optional(),
   developmentSettings: z.object({ file: z.string(), selection: extensionSelectionSchema, metadata: extensionMetadataSchema }).optional(),
   repair: z.object({ restored: z.number().int().nonnegative(), present: z.number().int().nonnegative(), versions: z.array(z.string()) }).optional(),
-  runtimeInfo: z.object({ manifest: runtimeExtensionManifestSchema, fingerprint: z.string(), trusted: z.boolean(), directory: z.string(), problem: z.string().optional() }).optional(),
   editorPluginInfo: editorPluginInfoSchema.optional(),
   editorPluginPreview: editorPluginPreviewSchema.optional(),
 });

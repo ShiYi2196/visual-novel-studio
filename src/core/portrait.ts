@@ -10,7 +10,6 @@ export function portraitGeometry(asset: Asset | undefined, width: number, height
   return { width: w, height: h, bounds: b && b.x >= 0 && b.y >= 0 && b.width > 0 && b.height > 0 && b.x + b.width <= w && b.y + b.height <= h ? b : { x: 0, y: 0, width: w, height: h } };
 }
 
-/** Positions remain normal Ren'Py image-bottom anchors after this conversion. */
 export function portraitPlacement(project: Project, characterId: string, expressionId: string, x = 0.5, y = 1, scale = 1) {
   const character = effectiveCharacter(project, characterId);
   const assetId = character?.expressions.find(e => e.id === expressionId)?.assetId;

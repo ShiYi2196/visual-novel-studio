@@ -36,6 +36,9 @@ export function uiPageInterface(project: Project, pageId: string): UiPageInterfa
   return pageId === defaultConfirmationPageId ? systemConfirmationInterface(authored) : authored;
 }
 export function uiPageInterfaceKnown(definition: UiPageInterface | undefined) { return !definition || definition.version === uiPageInterfaceVersion; }
+export function needsUiPageInput(parameter: UiPageParameter) {
+  return parameter.required && parameter.defaultValue === undefined;
+}
 export const sameUiPageParameterContract = (first: UiPageParameter, second: UiPageParameter) => first.direction === second.direction && first.dataType === second.dataType && first.required === second.required && equalBlueprintValues(first.defaultValue, second.defaultValue);
 type PageNode = Pick<BlueprintNode, 'properties'> & Partial<Pick<BlueprintNode, 'type'>>;
 export function uiPageNodeContractId(graph: BlueprintGraph, node: PageNode): string {
@@ -53,6 +56,16 @@ export function validUiPageParameterValue(type: UiPageParameter['dataType'], val
   return type === 'number' ? typeof value === 'number' && Number.isFinite(value) : typeof value === (type === 'boolean' ? 'boolean' : 'string');
 }
 export function uiPageOutputDefaults(project: Project, pageId: string) { return Object.fromEntries((uiPageInterface(project, pageId)?.outputs ?? []).map(parameter => [parameter.id, uiPageParameterDefault(parameter)])); }
+export function uiPageInputProblem(project: Project, pageId: string, parameter: UiPageParameter, value: unknown): string | undefined {
+  if (!validUiPageParameterValue(parameter.dataType, value)) return `页面输入「${parameter.name}」类型不匹配。`;
+  if (typeof value !== 'string' || !value) return;
+  const kind = parameter.dataType;
+  const exists = kind === 'asset' ? project.assets.some(item => item.id === value) : kind === 'scene' ? project.scenes.some(item => item.id === value)
+    : kind === 'character' ? project.characters.some(item => item.id === value) : kind === 'ui' ? !!uiPage(project, value)
+    : kind === 'story' ? project.nodes.some(item => item.id === value && item.kind === 'passage')
+    : kind === 'component' ? project.ui.customPages.find(page => page.id === pageId)?.components.some(item => item.id === value) : true;
+  if (!exists) return `页面输入「${parameter.name}」引用的内容不存在或不属于该页面。`;
+}
 export function uiPageInputValues(project: Project, pageId: string, supplied: Record<string, BlueprintValue> = {}, system = false, confirmation: boolean | 'data' = false): Record<string, BlueprintValue> {
   const definition = confirmation === 'data' ? dataDialogInterface(project, pageId) : confirmation ? confirmationPageInterface(project, pageId) : uiPageInterface(project, pageId);
   if (!uiPageInterfaceKnown(definition)) throw new Error('页面接口版本不受支持，请先明确恢复接口。');
@@ -60,7 +73,7 @@ export function uiPageInputValues(project: Project, pageId: string, supplied: Re
   if (!definition) return Object.fromEntries(Object.entries(supplied).map(([id, value]) => [id, typeof value === 'object' ? { ...value } : value]));
   const values: Record<string, BlueprintValue> = {};
   for (const parameter of definition?.inputs ?? []) {
-    if (parameter.required && parameter.defaultValue === undefined && !Object.hasOwn(supplied, parameter.id)) throw new Error('缺少页面输入「' + parameter.name + '」。' + (system ? '系统打开需要接口默认值。' : ''));
+    if (needsUiPageInput(parameter) && !Object.hasOwn(supplied, parameter.id)) throw new Error('缺少页面输入「' + parameter.name + '」。' + (system ? '系统打开需要接口默认值。' : ''));
     const value = Object.hasOwn(supplied, parameter.id) ? supplied[parameter.id] : uiPageParameterDefault(parameter);
     if (!validUiPageParameterValue(parameter.dataType, value)) throw new Error('页面输入「' + parameter.name + '」类型不匹配。');
     if (parameter.dataType === 'story' && value !== '' && !project.nodes.some(node => node.kind === 'passage' && node.id === value)) throw new Error('页面输入「' + parameter.name + '」引用的剧情段落不存在。');

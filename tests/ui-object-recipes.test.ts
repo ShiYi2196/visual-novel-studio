@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createProject, effectiveUiComponents, projectSchema, uiComponentLimit, type Project, type UiButtonState, type UiComponent } from '../src/core/model';
 import { extraPreferenceSlot, replacesPreferenceSlider } from '../src/core/preferences';
 import { mutateProject } from '../src/core/project-mutation';
-import { insertUiTemplate, readUiTemplate, templatePage, volumeSliderGeometry } from '../src/core/ui-component-templates';
+import { templatePage, volumeSliderGeometry } from '../src/core/ui-object-authoring';
 import { resolveUiHierarchy } from '../src/core/ui-hierarchy';
 import { uiImageAsset } from '../src/core/ui-image';
 import { insertUiAuthoringObject, insertUiObjectRecipe, uiObjectRecipeProblem } from '../src/core/ui-object-recipes';
@@ -19,12 +19,11 @@ function member(components: readonly UiComponent[], owner: UiComponent, kind: Ui
   return part;
 }
 const linked = (parameterId: string) => ({ mode: 'follow' as const, parameterId });
-const fill = (id: string): UiComponent => ({ id, kind: 'text', page: 'main', text: id, x: 0, y: 0, width: .1, height: .1 });
+const fill = (id: string): UiComponent => ({ id, kind: 'panel', objectRoot: true, page: 'main', text: '', x: 0, y: 0, width: .1, height: .1 });
 
-test('新建按钮把布局留在对象上，图像、文字和交互能独立移除且不会升级旧控件', () => {
-  const project = createProject(), legacy: UiComponent = { ...fill('old'), kind: 'button', text: '老按钮', action: 'start' };
+test('新建按钮把布局留在对象上，图像、文字和交互能独立移除', () => {
+  const project = createProject();
   const components = project.ui.components;
-  components.push(legacy);
   const owner = insertUiAuthoringObject(project, main, 'button', { name: '主页入口', text: '启程', x: .17, y: .21, width: .32, height: .12, layer: 8,
     layout: { version: 1, rotation: 8 }, style: { opacity: .72, fontSize: 28, textColor: '#ffffff', pressedBackground: '#104458' } });
   assert.equal(owner.objectRoot, true);
@@ -36,7 +35,7 @@ test('新建按钮把布局留在对象上，图像、文字和交互能独立�
   assert.equal(owner.layout?.rotation, 8);
   assert.deepEqual(rect(owner), [.17, .21, .32, .12]);
   assert.deepEqual(owner.style, { opacity: .72 });
-  assert.equal(components.length, 5);
+  assert.equal(components.length, 4);
   for (const part of members(components, owner)) {
     assert.deepEqual(rect(part), [0, 0, 1, 1]);
     assert.equal(part.layout, undefined);
@@ -50,7 +49,6 @@ test('新建按钮把布局留在对象上，图像、文字和交互能独立�
   const restored = reopen(project);
   assert.equal(restored.schemaVersion, 32);
   assert.equal(restored.ui.components.find(component => component.id === caption.id)?.style?.textBox, 'caption');
-  assert.deepEqual(restored.ui.components[0], legacy);
   const before = resolveUiHierarchy(components, { viewport: project }).find(row => row.component.id === caption.id)!.geometry;
   removeUiObjectComponent(project, main, click.id);
   const after = resolveUiHierarchy(project.ui.components, { viewport: project }).find(row => row.component.id === caption.id)!.geometry;
@@ -106,7 +104,7 @@ test('图文按钮各次新建有独立身份和可定位的空图标；交互�
   assert.equal(components.length, 12);
   assert.equal(new Set(components.map(part => part.id)).size, 12);
   assert.notDeepEqual(rect(first), rect(second));
-  assert.equal(components.some(part => part.template || part.templatePart), false);
+  assert.ok(components.every(part => part.objectRoot || part.objectId));
   const iconOwner = components.find(part => part.objectRoot && part.parentId === first.id)!;
   assert.deepEqual(rect(iconOwner), [.055, .16, .16, .68]);
   const image = member(components, iconOwner, 'image'), click = member(components, first, 'button');
@@ -128,9 +126,9 @@ test('图文按钮各次新建有独立身份和可定位的空图标；交互�
   assert.equal(saved.ui.components.find(part => part.id === iconOwner.id)?.parentId, first.id);
 });
 
-test('音量行生成真实标题和设置滑条，按当前方案选择下一声道，不覆盖系统行或旧模板', () => {
-  const project = createProject(), old = insertUiTemplate(project, main, 'imageButton');
-  const oldParts = structuredClone(project.ui.components);
+test('音量行按当前方案选择下一声道，保留系统行和基础方案中的图文按钮', () => {
+  const project = createProject(), button = insertUiObjectRecipe(project, main, 'imageButton');
+  const base = structuredClone(project.ui.components);
   project.ui.instances = [{ id: 'compact', name: '紧凑', components: [] }]; project.ui.activeInstanceId = 'compact';
   project.playerPreferenceSettings = { musicVolume: { name: '音乐响度' } };
   project.ui.componentTemplates = { volumeRow: { fontSize: 31 } };
@@ -147,11 +145,12 @@ test('音量行生成真实标题和设置滑条，按当前方案选择下一�
     assert.deepEqual([title.style?.fontSize, title.style?.align], [31, 'left']);
     assert.deepEqual([slider.preference, slider.nativeSlot, slider.slider?.showLabel, slider.slider?.showPercentage], [channel, extraPreferenceSlot, false, true]);
     assert.equal(replacesPreferenceSlider(slider, channel), false);
-    assert.deepEqual(rect(children[1]), Object.values(volumeSliderGeometry(true)));
+    assert.deepEqual(rect(children[1]), Object.values(volumeSliderGeometry));
   }
-  assert.deepEqual(project.ui.components, oldParts);
-  assert.equal(readUiTemplate(project, main, old.id)?.kind, 'imageButton');
-  assert.equal(effectiveUiComponents(reopen(project).ui).length, oldParts.length + 10);
+  assert.deepEqual(project.ui.components, base);
+  const restored = effectiveUiComponents(reopen(project).ui);
+  assert.equal(member(restored, button, 'button').id, member(base, button, 'button').id);
+  assert.equal(restored.length, base.length + 10);
   assert.equal(uiObjectRecipeProblem(project, main, 'volumeRow'), undefined);
   assert.equal(uiObjectRecipeProblem(project, 'ui:voiceSettings', 'volumeRow'), undefined);
   assert.ok(uiObjectRecipeProblem(project, settings, 'volumeRow', { preference: 'textSpeed' }));
@@ -159,18 +158,18 @@ test('音量行生成真实标题和设置滑条，按当前方案选择下一�
 
 test('容量按整个预设树预检，子对象及附着组件也计数；最后一个组件失败不留下半个对象', () => {
   const project = createProject();
-  project.ui.components.push(fill('sentinel'));
-  const local = project.ui.components, entry = local[0], before = structuredClone(project);
+  const local = project.ui.components, before = structuredClone(project);
   assert.throws(() => insertUiObjectRecipe(project, main, 'button', { action: 'minigameSuccess' }), /小游戏/);
   assert.deepEqual(project, before);
   assert.equal(local, project.ui.components);
-  assert.equal(entry, local[0]);
   assert.equal(project.schemaVersion, 1);
   assert.throws(() => insertUiObjectRecipe(project, main, 'button', { propertyControls: { hoverImage: linked('hover') } }), /不能无损/);
   assert.deepEqual(project, before);
+  const entry = insertUiAuthoringObject(project, main);
   local.push(...Array.from({ length: uiComponentLimit - 6 }, (_, index) => fill(`spacer_${index}`)));
   assert.match(uiObjectRecipeProblem(project, main, 'imageButton') ?? '', /需要 6 .*仅剩 5/);
   assert.throws(() => insertUiObjectRecipe(project, main, 'imageButton'), /仅剩 5/);
+  assert.equal(entry, local[0]);
   assert.equal(local.length, uiComponentLimit - 5);
   local.pop();
   assert.equal(uiObjectRecipeProblem(project, main, 'imageButton'), undefined);
@@ -179,7 +178,7 @@ test('容量按整个预设树预检，子对象及附着组件也计数；最�
 });
 
 test('新建可在同一撤销事务内连续嵌套；传入锁定状态不会阻止自身预设的初始化', () => {
-  const base = createProject(), original = fill('untouched'); base.ui.components.push(original);
+  const base = createProject(), original = insertUiAuthoringObject(base, main);
   const next = mutateProject(base, draft => {
     const owner = insertUiAuthoringObject(draft, main, undefined, { name: '容器' });
     const local = templatePage(draft, main)!.local;
@@ -193,6 +192,6 @@ test('新建可在同一撤销事务内连续嵌套；传入锁定状态不会�
   });
   assert.equal(next.ui.components[0], original);
   assert.equal(base.ui.components.length, 1);
-  assert.equal(base.schemaVersion, 1);
+  assert.equal(base.schemaVersion, 13);
   assert.equal(reopen(next).schemaVersion, 32);
 });

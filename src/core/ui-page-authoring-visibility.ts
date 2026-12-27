@@ -1,5 +1,5 @@
 import type { Project } from './model';
-import { builtinUiPages, type BuiltinUiPage } from './ui-page-catalog';
+import { builtinUiPages, uiPageHiddenByDefault, uiSystemPageRoles, type BuiltinUiPage } from './ui-page-catalog';
 import { uiPages } from './ui-pages';
 import { projectReferences } from './project-references';
 
@@ -29,11 +29,11 @@ export function storedUiPagesInUse(project: Project, candidates: readonly Builti
 }
 
 export function retiredUiPagesInUse(project: Project) {
-  return storedUiPagesInUse(project, (Object.keys(builtinUiPages) as BuiltinUiPage[]).filter(page => builtinUiPages[page].authoringRetired));
+  return storedUiPagesInUse(project, uiSystemPageRoles.filter(page => builtinUiPages[page].authoringRetired));
 }
 
 export function uiAuthoringPages(project: Project) {
-  const optional = (Object.keys(builtinUiPages) as BuiltinUiPage[]).filter(page => builtinUiPages[page].authoringRetired || project.ui.disabledPages?.includes(page));
+  const optional = uiSystemPageRoles.filter(page => uiPageHiddenByDefault(page) || project.ui.disabledPages?.includes(page));
   const retained = storedUiPagesInUse(project, optional);
   return uiPages(project).filter(page => !page.template || !optional.includes(page.kind as BuiltinUiPage) || retained.has(page.kind as BuiltinUiPage));
 }

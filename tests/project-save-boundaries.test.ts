@@ -5,6 +5,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { ensureAssetAssignments } from '../src/core/asset-library';
 import { createProject } from '../src/core/model';
+import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
 import { assertProjectSize, inspectProjectDisk, MAX_PROJECT_BYTES, ProjectSaveConflictError, readProjectDiskRevision, sameProjectDiskRevision } from '../src/desktop/project-disk-revision';
 import { continueProjectAtLocation, discardOwnedFallbackRecovery, discardProjectRecovery, loadRelocatedProject, projectRecoveryFile, recoverProjectAtLocation, recoverySnapshotFromSession, sameRecoverySnapshot, writeProjectRecoveryAtLocation } from '../src/desktop/project-location';
 import { autosaveProject, loadProject, parseProject, prepareProjectRecovery, RecoveryLocationChangedError, saveProject, serializeProjectForSave, serializeProjectRecovery } from '../src/desktop/project-store';
@@ -286,7 +287,10 @@ test('重新定位比较统一工程和脏状态；接续后的未完成界面�
   const profile = path.join(directory, 'profile');
   const { project } = await saveProject(original, createProject('移动的作品'));
   const draft = structuredClone(project);
-  draft.ui.components.push({ id: 'unfinished', kind: 'button', page: 'main', text: '仍在编辑', action: 'blueprint', x: .1, y: .1, width: .2, height: .1 });
+  draft.ui.components.push(
+    { id: 'button_owner', kind: 'panel', objectRoot: true, page: 'main', text: '', x: .1, y: .1, width: .2, height: .1 },
+    { id: 'unfinished', kind: 'button', objectId: 'button_owner', page: 'main', text: '仍在编辑', action: 'blueprint', x: 0, y: 0, width: 1, height: 1 });
+  requireProjectFormat(draft, pageAndBindingFormat(draft));
   await fs.rename(path.dirname(original), path.dirname(moved));
   const prepared = prepareProjectRecovery(draft, { projectDirty: true });
   await writeProjectRecoveryAtLocation(original, prepared, profile);

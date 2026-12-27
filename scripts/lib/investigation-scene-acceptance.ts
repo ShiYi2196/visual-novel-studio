@@ -7,6 +7,7 @@ import { readInvestigationScene } from '../../src/core/investigation-scene';
 import { readExtensionFolder } from '../../src/desktop/extension-library';
 import { expectCandidate, install } from '../../tests/helpers/extension-packages';
 import { tideSceneBackground } from './tide-scene-background';
+import { openGamePresetLibrary } from './story-workspace';
 import type { DesktopAcceptanceModule } from './modular-desktop-context';
 
 const copiedName = '北港仓库调查';
@@ -34,7 +35,7 @@ export const investigationSceneAcceptance: DesktopAcceptanceModule = {
     const library = () => page.getByRole('dialog', { name: '玩法预设', exact: true });
     const action = (name: string) => library().getByRole('button', { name, exact: true });
     const open = async (name?: string) => {
-      await page.getByRole('button', { name: '玩法预设', exact: true }).click();
+      await openGamePresetLibrary(page);
       await expect(library()).toBeVisible();
       if (name) await library().getByRole('navigation', { name: '玩法预设列表' }).getByRole('button', { name, exact: true }).click();
     };
@@ -44,8 +45,10 @@ export const investigationSceneAcceptance: DesktopAcceptanceModule = {
     const originalGraph = initial.blueprints.find(item => item.id === original.scene!.bindings.graphId);
     await context.check('扩展示例直达场景副本，取消不生成页面或预设', async () => {
       await open('信号室的夜潮');
+      await expect(action('新建作品场景')).toBeEnabled();
+      await expect(library()).toContainText(`扩展 · ${initial.extensions!.installed[0].name}`);
       await action('复制为作品场景').click();
-      await expect(library().getByLabel('调查场景名称')).toHaveValue('信号室的夜潮 · 副本');
+      await expect(library().getByLabel('场景名称')).toHaveValue('信号室的夜潮 · 副本');
       await expect(library().locator('.investigation-scene-background')).toBeVisible();
       await expect.poll(() => library().locator('.investigation-scene-background').evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(1280);
       assert.equal(await library().locator('[data-investigation-point]').count(), 3);
@@ -57,12 +60,12 @@ export const investigationSceneAcceptance: DesktopAcceptanceModule = {
     });
     await context.check('拖放、取消手势、添加复制删除和紧凑字段编辑', async () => {
       await open('信号室的夜潮'); await action('复制为作品场景').click();
-      await library().getByLabel('调查场景名称').fill(copiedName);
-      await library().getByLabel('调查画面标题').fill('仓库里的最后一盏灯');
+      await library().getByLabel('场景名称').fill(copiedName);
+      await library().getByLabel('场景画面标题').fill('仓库里的最后一盏灯');
       await action('添加互动点').click();
       await library().getByLabel('互动点名称', { exact: true }).fill('仓库门牌');
       await library().getByLabel('互动点点击后内容').fill('门牌上刻着一个被擦去的名字。');
-      await library().getByLabel('互动点返回线索').fill('旧门牌');
+      await library().getByLabel('互动点返回内容').fill('旧门牌');
       await library().getByLabel('互动点横向', { exact: true }).fill('45');
       await library().getByLabel('互动点纵向', { exact: true }).fill('36');
       const point = library().getByRole('button', { name: '选择互动点：仓库门牌', exact: true });
@@ -83,17 +86,18 @@ export const investigationSceneAcceptance: DesktopAcceptanceModule = {
       await action('互动：翻开的航海日志').click();
       await expect(library().locator('.investigation-scene-detail')).toContainText('东侧旧码头');
       await action('互动：桌上的铜钥匙').click();
-      await expect(library().getByLabel('调查测试结果')).toContainText('仓库编号 07');
-      await action('留在现场').click();
+      await expect(library().getByLabel('互动测试结果')).toContainText('仓库编号 07');
+      await action('留在场景').click();
       await expect(library().locator('.investigation-scene-detail')).toContainText('东侧旧码头');
-      await action('互动：桌上的铜钥匙').click(); await action('读完并结束调查').click();
-      await expect(library().getByLabel('调查测试结果')).toContainText('七号仓库的钥匙');
-      await action('重新测试调查').click(); await action('取消调查').click();
-      await expect(library().getByLabel('调查测试结果')).toContainText('剧本接收参数保持不变');
+      await action('互动：桌上的铜钥匙').click(); await action('读完并结束互动').click();
+      await expect(library().getByLabel('互动测试结果')).toContainText('七号仓库的钥匙');
+      await action('重新测试互动').click(); await action('取消互动').click();
+      await expect(library().getByLabel('互动测试结果')).toContainText('剧本接收参数保持不变');
       await context.capture('investigation-test-cancel'); await action('返回布置').click();
     });
     await context.check('一次保存与撤销保留扩展原页，副本有独立事件图', async () => {
       await action('保存场景').click(); await expect(action('编辑场景')).toBeVisible(); await close();
+      await expect(page.getByRole('region', { name: '全部玩法', exact: true }).getByLabel('场景名称', { exact: true })).toHaveValue(copiedName);
       const saved = await context.save(), copied = presetNamed(saved, copiedName);
       assert.notEqual(copied.pageId, original.pageId);
       assert.notEqual(copied.scene!.bindings.graphId, original.scene!.bindings.graphId);
@@ -114,6 +118,7 @@ export const investigationSceneAcceptance: DesktopAcceptanceModule = {
     await context.check('场景可直接放入剧本并选择返回线索参数', async () => {
       await open(copiedName); await action('在剧本使用').click(); await expect(library()).not.toBeVisible();
       await expect(page.getByLabel('调用玩法预设')).toBeVisible();
+      await page.locator('.game-preset-call-results > summary').click();
       await page.getByLabel('接收结果 取得的线索').selectOption('received_clue');
       const saved = await context.save(), preset = presetNamed(saved, copiedName);
       const node = saved.nodes.find(item => item.kind === 'minigame' && item.presetId === preset.id);

@@ -5,6 +5,7 @@ import { projectGraphs } from './project-resources';
 import { sameProjectValue } from './project-history';
 import { actionText, expandStageAction, linePerformanceText, textCommandAction, type TextSourceLocation } from './text-script';
 import { dialogueMarkupDeclarationRows } from './text-spans';
+import { insertTextDirectives } from './text-directive-insertion';
 
 export type QuickPerformanceScope = { kind: 'all' } | { kind: 'lines' | 'passages'; ids: ReadonlySet<string> };
 export type QuickPerformanceOperation = { kind: 'speakerPortrait' } | { kind: 'custom'; action: StageAction; includeNarration: boolean };
@@ -124,33 +125,19 @@ export function applyQuickPerformancePlan(project: Project, plan: QuickPerforman
   const first = plan.targets[0];
   const node = project.nodes.find(item => item.id === first.nodeId);
   if (node?.kind !== 'passage') throw new Error('要添加演出的段落已不存在。');
-  let directive = linePerformanceText(project, node, { ...first.line, actions: [plan.action] })[0];
+  let directives = linePerformanceText(project, node, { ...first.line, actions: [plan.action] });
   let effect: Project['effects'][number] | undefined;
-  if (!directive || directive.startsWith('@演出实例：')) {
+  if (!directives.length || directives[0].startsWith('@演出实例：')) {
     const title = '快捷演出';
     const effectId = makeId('txt_performance');
     effect = { id: effectId, name: title, commands: [], actions: [plan.action] };
-    directive = `@演出实例：${title} 使用【${effectId}】`;
+    directives = [`@演出实例：${title} 使用【${effectId}】`];
   }
-  const rows = plan.source.split(/(\r\n?|\n)/);
   const targetRows = new Set(plan.targets.map(target => target.insertionRow));
-  const newLine = plan.source.match(/\r\n?|\n/)?.[0] ?? '\n';
-  const inserts = new Map<number, string>();
-  let offset = 0;
-  for (let index = 0; index < rows.length; index++) {
-    if (index % 2 === 0 && targetRows.has(index / 2)) {
-      const bom = index === 0 && rows[0].startsWith('\uFEFF') ? 1 : 0;
-      inserts.set(offset + bom, directive + (rows[index + 1] ?? rows[index - 1] ?? newLine));
-    }
-    offset += rows[index].length;
-  }
-  if (inserts.size !== plan.targets.length) throw new Error('无法准确定位要添加演出的台词。请重开快捷演出。');
+  if (targetRows.size !== plan.targets.length) throw new Error('无法准确定位要添加演出的台词。请重开快捷演出。');
+  const result = insertTextDirectives(plan.source, targetRows, directives);
   if (effect) project.effects.push(effect);
-  const pieces: string[] = [];
-  let previous = 0;
-  for (const [insertAt, text] of inserts) { pieces.push(plan.source.slice(previous, insertAt), text); previous = insertAt; }
-  pieces.push(plan.source.slice(previous));
-  return { source: pieces.join(''), mapOffset: (position: number) => position + [...inserts].reduce((extra, [at, text]) => extra + (at <= position ? text.length : 0), 0) };
+  return result;
 }
 
 export function quickPerformanceCommand(project: Project, plan: QuickPerformancePlan) {

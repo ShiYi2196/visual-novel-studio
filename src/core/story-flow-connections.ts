@@ -38,7 +38,11 @@ export function storyFlowConnections(project: Project, entries: readonly StoryMe
   const visible = entries.flatMap(entry => all.has(entryNodeId(entry)) ? [{ node: all.get(entryNodeId(entry))!, id: entry.id }] : []);
   const locations = new Map(visible.map(({ node, id }) => [node.id, { id, distance: 0 }]));
   const edges: FlowConnection[] = [], edgeIndex = new Map<string, FlowConnection>();
-  const labelFor = (node: StoryNode, port: string) => node.kind === 'choice' ? node.choices.find(choice => choice.id === port)?.text ?? '' : node.kind === 'condition' ? port === 'yes' ? '条件满足' : '条件未满足' : '';
+  const labelFor = (node: StoryNode, port: string) => {
+    if (node.kind === 'choice') return node.choices.find(choice => choice.id === port)?.text ?? '';
+    if (node.kind === 'exploration') return node.exits.find(exit => exit.id === port)?.name ?? '';
+    return node.kind === 'condition' ? port === 'yes' ? '条件满足' : '条件未满足' : '';
+  };
   interface Route { nodeId: string; branch: string; previous?: Route }
   for (const { node: source, id: sourceId } of visible) {
     const pending: { target: string; label: string; distance: number; route: Route }[] = [];

@@ -1,4 +1,12 @@
 .ui-inspector [data-ui-inspector-group][hidden] { display: none !important; }
+.ui-inspector-inline-fields:not([hidden]) { display: contents; }
+.ui-inspector-inline-fields[hidden] { display: none !important; }
+.ui-member-section .ui-collection-entry { padding: 0; border: 0; }
+.ui-member-section .ui-collection-fields + .ui-inspector-interaction { margin-top: 8px; }
+@container ui-inspector (max-width: 248px) {
+  .ui-inspector .ui-member-section > summary > .ui-group-value { white-space: normal; overflow-wrap: anywhere; text-align: right; line-height: 1.4; }
+  .ui-inspector .ui-member-section .ui-collection-field-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .ui-inspector [data-ui-inspector-group][data-search-match="true"] > summary > .ui-group-title { color: var(--editor-accent); }
 .ui-layout-fields { min-width: 0; container: ui-layout-fields / inline-size; }
 .ui-layout-fields .ui-layout-context { margin: 8px 0; color: var(--editor-muted); font-size: 11px; line-height: 1.6; }

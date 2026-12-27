@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { createProject, projectSchema, type Project, type StoryNode } from '../src/core/model';
+import { createProject, newNode, projectSchema, type Project, type StoryNode } from '../src/core/model';
 import type { StudioBridge, RuntimeEvent } from '../src/core/bridge';
 
 interface EditorHarness {
@@ -21,10 +21,11 @@ interface EditorHarness {
 declare global { interface Window { __editorHarness: EditorHarness } }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const longTextOnly = process.argv.includes('--long-text-only');
+const entriesOnly = process.argv.includes('--entries-only');
+const longTextOnly = !entriesOnly && process.argv.includes('--long-text-only');
 const output = path.join(root, 'artifacts', 'editor-verification', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
-const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/runtime/**', '**/release/**'] } } });
+const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**'] } } });
 await server.listen();
 const address = server.httpServer!.address();
 if (!address || typeof address === 'string') throw new Error('Vite did not assign a port.');
@@ -33,7 +34,6 @@ const browser = await chromium.launch(process.env.VNS_BROWSER_PATH ? { executabl
 const checks: string[] = [];
 const errors: string[] = [];
 const measurements: Record<string, unknown> = {};
-const sample = projectSchema.parse(JSON.parse(await fs.readFile(path.join(root, 'resources', 'example', 'project.vns.json'), 'utf8')));
 
 async function editor(project: Project, viewport = { width: 1280, height: 720 }): Promise<Page> {
   const page = await browser.newPage({ viewport });
@@ -43,7 +43,6 @@ async function editor(project: Project, viewport = { width: 1280, height: 720 })
     Object.defineProperty(window, '__name', { value: new Function('target', 'return target'), configurable: true });
     const harness: EditorHarness = { delaySave: false, closeSubscriptions: 0 };
     window.__editorHarness = harness;
-    // This isolates editor behavior. Native IPC and Ren'Py are verified separately.
     const bridge: StudioBridge = {
       create: async name => ({ project: { ...structuredClone(initial), id: `project_${crypto.randomUUID().replaceAll('-', '')}`, name }, path: null, recovered: false }),
       getInitial: async () => ({ project: structuredClone(initial), path: 'test/project.vns.json', recovered: false }),
@@ -61,7 +60,7 @@ async function editor(project: Project, viewport = { width: 1280, height: 720 })
       exportGame: async () => null,
       checkExport: async project => ({ platform: project.exportSettings?.platform ?? 'windows', ready: true, checks: [], diagnostics: [] }),
       assetUrl: assetPath => `/resources/example/${assetPath}`,
-      environment: async () => ({ sdkPath: null, appVersion: 'editor-test' }),
+      environment: async () => ({ appVersion: 'editor-test' }),
       onRuntimeEvent: callback => { harness.runtime = callback; return () => { harness.runtime = undefined; }; },
       onCloseRequested: snapshot => {
         harness.snapshot = snapshot;
@@ -72,7 +71,7 @@ async function editor(project: Project, viewport = { width: 1280, height: 720 })
     window.studio = bridge;
   }, project);
   await page.goto(url);
-  await expect(page.locator('.project-title strong')).toHaveText(project.name);
+  await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 30000 });
   await page.waitForFunction(() => !!window.__editorHarness.snapshot);
   return page;
 }
@@ -85,8 +84,83 @@ async function clickTab(page: Page, name: string) {
 }
 async function assertNoOverflow(page: Page) { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
 
-try {
+async function verifyStoryEntries() {
+  const project = createProject('剧情热区与玩法入口');
+  const first = project.nodes.find(node => node.kind === 'passage')!;
+  const second = newNode('passage', first.sceneId);
+  if (second.kind !== 'passage') throw new Error('创建段落失败');
+  first.lines[0].text = '灯亮了。';
+  second.lines[0].text = '推门进去。';
+  second.textHeading = false;
+  second.next = first.next;
+  first.next = second.id;
+  project.nodes.splice(project.nodes.indexOf(first) + 1, 0, second);
+  const page = await editor(project);
+  const passage = page.locator(`#node-${second.id}`);
+  const actions = passage.getByRole('button', { name: '模块操作', exact: true });
+  const menu = page.getByRole('menu', { name: '模块菜单', exact: true });
+  const add = menu.getByRole('menuitem', { name: '添加剧情热区', exact: true });
+  const interaction = page.locator('.passage-section[data-node-kind="interaction"]');
+  await passage.locator('.dialogue-input').click();
+  await expect(passage.getByRole('button', { name: '添加玩家选择' })).toBeEnabled();
+  await expect(passage.locator('.module-passage-actions')).not.toContainText(/点击互动|剧情热区/);
+  await expect(page.getByLabel('添加剧情节点', { exact: true }).locator('option[value="interaction"]')).toContainText('剧情热区');
+  await expect(page.getByLabel('添加剧情节点', { exact: true }).locator('option[value="minigame"], optgroup[label="调用玩法预设"], optgroup[label="调用已有小游戏"]')).toHaveCount(0);
+  await actions.press('Enter');
+  await expect(add).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeFocused();
+  await actions.click();
+  await add.click();
+  await expect(menu).toHaveCount(0);
+  await expect(interaction.locator('[data-module-inline-inspector]')).toBeVisible();
+  const added = (await snapshot(page)).project;
+  const node = added.nodes.find(item => item.kind === 'interaction')!;
+  expect(node.hotspots).toHaveLength(2);
+  expect(node.cancel).toBe(second.next);
+  expect(added.gamePresets).toBeUndefined();
+  expect(added.editorPages).toBeUndefined();
+  await clickTab(page, '撤销');
+  await expect(interaction).toHaveCount(0);
+  await clickTab(page, '重做');
+  await expect(interaction).toHaveCount(1);
+  await page.locator(`#node-${first.id} .passage-header`).click();
+  await passage.locator('.module-passage-actions').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: '编辑剧情热区', exact: true }).click();
+  await expect(interaction).toHaveClass(/active/);
+  await expect(interaction.locator('[data-module-inline-inspector]')).toHaveAttribute('data-module-inline-inspector', node.id);
+  expect((await snapshot(page)).project.nodes).toEqual(added.nodes);
+  checks.push('无标题段落可用键盘打开模块菜单，剧情热区可撤销重做，右键按实际段落重开已有热区。');
+
+  await clickTab(page, '添加页面');
+  const picker = page.getByRole('dialog', { name: '添加页面', exact: true });
+  await expect(picker.getByRole('button', { name: /^(全部玩法|场景交互)$/ })).toHaveCount(0);
+  await picker.getByRole('button', { name: '新建编辑页…' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建编辑页', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toContainText('场景交互');
+  await expect(dialog.getByLabel('编辑页起步内容')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '管理扩展…' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: '前往界面' })).toBeFocused();
+  await assertNoOverflow(page);
+  await page.screenshot({ path: path.join(output, 'editor-page-author.png') });
+  await dialog.getByRole('button', { name: '前往界面' }).click();
+  await expect(page.locator('[data-workspace-tab="ui"]')).toHaveAttribute('aria-pressed', 'true');
+  expect((await snapshot(page)).project).toEqual(added);
+  await page.close();
+  checks.push('基础热区不会启用场景交互。空白作品可前往界面或管理扩展，导航不写入工程。');
+}
+
+async function verifyEditor() {
+  if (!longTextOnly) await verifyStoryEntries();
+  if (entriesOnly) {
+    expect(errors).toHaveLength(0);
+    await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ passed: true, entriesOnly, checks, errors, screenshots: ['editor-page-author.png'] }, null, 2));
+    console.log(output);
+    return;
+  }
   if (!longTextOnly) {
+  const sample = projectSchema.parse(JSON.parse(await fs.readFile(path.join(root, 'resources', 'example', 'project.vns.json'), 'utf8')));
   const page = await editor(sample);
   await expect(page.locator('.status-bar')).toContainText('检查通过');
   expect(await page.evaluate(() => window.__editorHarness.closeSubscriptions)).toBe(1);
@@ -334,9 +408,13 @@ try {
   checks.push('100-scene / 1000-passage project (1001 total nodes) loads, switches scenes, edits, searches, lays out, saves through bridge, and round-trips JSON on disk. Only the active scene is rendered.');
   checks.push('The 1000-passage text view opens, previews edited dialogue at the cursor, passes the current draft to the preview bridge, applies the draft, and preserves all 100 scenes and 1001 node identities.');
   expect(errors).toHaveLength(0);
-  const report = { passed: true, longTextOnly, scope: 'Browser renderer with an instrumented StudioBridge. This script does not claim native IPC or RenPy runtime verification.', checks, errors, measurements, fixture: { scenes: 100, passages: 1000, nodes: 1001 }, machine: { platform: os.platform(), release: os.release(), cpu: os.cpus()[0]?.model, logicalCpus: os.cpus().length, memoryGiB: Math.round(os.totalmem() / 1024 ** 3), node: process.version }, screenshots: [...(longTextOnly ? [] : ['editor-1280.png', 'editor-1920.png', 'stage-1280.png', 'ui-1280.png', 'blueprint-1280.png']), 'benchmark-100-scenes-1000-passages.png', 'benchmark-text-1000-passages.png'] };
+  const report = { passed: true, longTextOnly, scope: '浏览器渲染层与隔离的编辑器接口验收。', checks, errors, measurements, fixture: { scenes: 100, passages: 1000, nodes: 1001 }, machine: { platform: os.platform(), release: os.release(), cpu: os.cpus()[0]?.model, logicalCpus: os.cpus().length, memoryGiB: Math.round(os.totalmem() / 1024 ** 3), node: process.version }, screenshots: [...(longTextOnly ? [] : ['editor-page-author.png', 'editor-1280.png', 'editor-1920.png', 'stage-1280.png', 'ui-1280.png', 'blueprint-1280.png']), 'benchmark-100-scenes-1000-passages.png', 'benchmark-text-1000-passages.png'] };
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ output, ...report }, null, 2));
+}
+
+try {
+  await verifyEditor();
 } catch (error) {
   const lastPage = browser.contexts().flatMap(context => context.pages()).at(-1);
   if (lastPage && !lastPage.isClosed()) await lastPage.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});

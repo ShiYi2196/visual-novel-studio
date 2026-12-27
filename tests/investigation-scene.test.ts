@@ -16,9 +16,10 @@ function fixture() {
   const project = createProject('调查作品');
   project.assets.push({ id: 'quay_image', name: '现场', kind: 'image', path: 'assets/quay.png' });
   const draft = makeInvestigationSceneDraft('码头调查');
+  assert.deepEqual(draft.points.map(point => [point.name, point.content, point.result]), [['互动点 1', '', ''], ['互动点 2', '', '']]);
   draft.backgroundAssetId = 'quay_image';
-  Object.assign(draft.points[0], { display: 'image', assetId: 'quay_image' });
-  Object.assign(draft.points[1], { display: 'hidden', interaction: 'complete' });
+  Object.assign(draft.points[0], { display: 'image', assetId: 'quay_image', content: '船已靠岸', result: '靠岸' });
+  Object.assign(draft.points[1], { display: 'hidden', interaction: 'complete', content: '登船离开', result: '登船' });
   const preset = applyInvestigationScene(project, draft);
   const bindings = preset.scene!.bindings;
   const page = project.ui.customPages.find(item => item.id === preset.pageId)!;

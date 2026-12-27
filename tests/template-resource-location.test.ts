@@ -33,7 +33,7 @@ test('从真实模板入口打开便携工程：所有资源展开到对应目�
   await fs.writeFile(file + '.previous', '旧备份不可改');
   await fs.writeFile(file + '.autosave', '恢复稿不可改');
   const live = structuredClone(opened.project);
-  live.ui.customPages[0].components[0].text = '尚未保存的确认文字';
+  live.ui.customPages[0].components.find(item => item.id === 'confirm_label')!.text = '尚未保存的确认文字';
   live.characters[0].name = '未保存角色名';
   live.variables[0].initial = 99;
   const reports = [];
@@ -47,7 +47,7 @@ test('从真实模板入口打开便携工程：所有资源展开到对应目�
     if (!result.directory) reports.push(JSON.parse(await fs.readFile(result.file, 'utf8')));
   }
   assert.deepEqual(new Set(reports.map(document => document.type ?? 'uiPage')), new Set(['uiPage', 'parameterSet', 'character', 'blueprint', 'component', 'timeline', 'prefab', 'animationPreset', 'editorPage', 'gameRuntime']));
-  assert.equal(reports.find(document => document.pageId === 'confirmation_fixture').custom.components[0].text, '磁盘中的确认文字');
+  assert.equal(reports.find(document => document.pageId === 'confirmation_fixture').custom.components.find((item: { id: string }) => item.id === 'confirm_label').text, '磁盘中的确认文字');
   assert.equal(reports.find(document => document.type === 'character').data.name, '主角');
   assert.equal(reports.find(document => document.type === 'parameterSet').data.variables[0].initial, 7);
   assert.deepEqual(await fs.readFile(file), main);
@@ -64,7 +64,7 @@ test('展开目录可重复定位，正式保存直接接续同一路径并保�
   assert.deepEqual(await locateResourceAsset(opened.project, 'ui-page:confirmation_fixture', { projectFile: file, snapshotRoot }), original);
   assert.equal((await fs.stat(original.file)).mtimeMs, stat.mtimeMs);
   opened.project.ui.customPages[0].name = '确认内容';
-  opened.project.ui.customPages[0].components[0].text = '正式保存正文';
+  opened.project.ui.customPages[0].components.find(item => item.id === 'confirm_label')!.text = '正式保存正文';
   const edited = await locateResourceAsset(opened.project, 'ui-page:confirmation_fixture', { projectFile: file, snapshotRoot });
   assert.equal(edited.file, original.file);
   assert.equal(edited.modified, true);
@@ -76,7 +76,7 @@ test('展开目录可重复定位，正式保存直接接续同一路径并保�
   assert.equal(after.file, edited.pendingFile);
   assert.equal(after.derived, undefined);
   assert.equal(after.modified, undefined);
-  assert.equal(JSON.parse(await fs.readFile(after.file, 'utf8')).custom.components[0].text, '正式保存正文');
+  assert.equal(JSON.parse(await fs.readFile(after.file, 'utf8')).custom.components.find((item: { id: string }) => item.id === 'confirm_label').text, '正式保存正文');
   await assert.rejects(fs.stat(original.file), { code: 'ENOENT' });
   assert.deepEqual((await readPublishedProjectSource(file + '.previous')).value, JSON.parse(main.toString('utf8')));
   assert.deepEqual((await library.open('aihong')).project, saved.project);

@@ -5,9 +5,10 @@ import type { BlueprintTraceEntry, BlueprintTraceSnapshot } from '../core/bluepr
 import { blueprintTraceFilters, blueprintTraceHasValue, blueprintTraceInvocations, blueprintTraceKindNames, blueprintTraceValue, blueprintTraceView, filterBlueprintTrace, type BlueprintTraceFilter } from '../core/blueprint-trace-view';
 import type { UiPreviewAction, UiPreviewActionHandler, UiPreviewActionResult, UiPreviewTraceTarget } from '../core/ui-preview-actions';
 import './blueprint-trace.css';
+import { ObjectEventOrigin, type LocateObjectEvent } from './ObjectEventOrigin';
 
 const pageSize = 60;
-export function BlueprintTracePanel({ project, trace, resetId, onAction, onClose, mode = 'preview', onBreakpoint }: { project: Project; trace?: BlueprintTraceSnapshot; resetId: string; onAction?: UiPreviewActionHandler; onClose: () => void; mode?: 'preview' | 'native'; onBreakpoint?: (point: BlueprintBreakpoint) => void }) {
+export function BlueprintTracePanel({ project, trace, resetId, onAction, onClose, mode = 'preview', onBreakpoint, onLocateObjectEvent }: { project: Project; trace?: BlueprintTraceSnapshot; resetId: string; onAction?: UiPreviewActionHandler; onClose: () => void; mode?: 'preview' | 'native'; onBreakpoint?: (point: BlueprintBreakpoint) => void; onLocateObjectEvent?: LocateObjectEvent }) {
   const [kind, setKind] = useState<BlueprintTraceFilter>('all'), [query, setQuery] = useState(''), [invocation, setInvocation] = useState('');
   const [selectionNotice, setSelectionNotice] = useState('');
   const [follow, setFollow] = useState(true), [page, setPage] = useState(0), [selected, setSelected] = useState<BlueprintTraceEntry>();
@@ -54,11 +55,12 @@ export function BlueprintTracePanel({ project, trace, resetId, onAction, onClose
         <span className="blueprint-trace-entry-meta"><b>{blueprintTraceKindNames[entry.kind]}</b><span>#{entry.sequence} · {entry.time.toFixed(3)} 秒</span></span>
         <strong title={view.graphName(entry.graphId) + ' / ' + view.nodeName(entry.graphId, entry.nodeId)}>{view.nodeName(entry.graphId, entry.nodeId) || view.graphName(entry.graphId)}{entry.pinId ? ' · ' + view.pinName(entry.graphId, entry.nodeId, entry.pinId) : ''}</strong>
         <span title={view.summary(entry)}>{view.summary(entry) || view.origin(entry)}</span>
-        <small>{view.origin(entry)}</small>
+        <small>{view.origin(entry)}{entry.stack[0]?.objectEvent && ` · ${view.eventLabel(entry.stack[0])}`}</small>
       </button></div>) : <p className="muted">{trace?.entries.length ? '没有匹配的记录。可修改筛选条件。' : '还没有执行记录。请在画面中触发按钮、按键或时间事件。'}</p>}
     </div>
     {selected && <section className="blueprint-trace-details" aria-label="轨迹详情">
       <div className="blueprint-trace-detail-title">{onBreakpoint && selected.graphId && selected.nodeId && <button className="small-button" onClick={() => onBreakpoint({ graphId: selected.graphId!, nodeId: selected.nodeId! })}>切换该节点断点</button>}<strong>#{selected.sequence} · {blueprintTraceKindNames[selected.kind]}</strong><button className="small-button" onClick={() => setSelected(undefined)}>收起详情</button></div>
+      <ObjectEventOrigin project={project} frame={selected.stack[0]} onLocate={onLocateObjectEvent} />
       <dl><dt>来源</dt><dd>{view.origin(selected)}</dd><dt>蓝图 / 节点</dt><dd>{view.graphName(selected.graphId)}{selected.nodeId ? ' / ' + view.nodeName(selected.graphId, selected.nodeId) : ''}</dd>
         {selected.pinId && <><dt>引脚</dt><dd>{view.pinName(selected.graphId, selected.nodeId, selected.pinId)} <code>{selected.pinId}</code></dd></>}
         {blueprintTraceHasValue(selected) && <><dt>观察值</dt><dd data-trace-value><pre>{blueprintTraceValue(selected)}</pre>{selected.available !== false && selected.value !== undefined && <small>{typeof selected.value === 'boolean' ? '布尔' : typeof selected.value === 'number' ? '数字' : '文本'}</small>}</dd></>}

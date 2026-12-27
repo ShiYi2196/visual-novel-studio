@@ -1,22 +1,20 @@
 import { useEffect, useState } from 'react';
 import type { Project, UiButtonState, UiComponent, UiSkin } from '../core/model';
-import { collectionLayoutValues, collectionPartDefaultRect, collectionSupports, isCollectionRect, type CollectionPart, type CollectionRect } from '../core/ui-collection-layout';
+import { collectionLayoutValues, collectionPartDefaultRect, isCollectionRect, type CollectionPart, type CollectionRect } from '../core/ui-collection-layout';
+import { uiInspectorListFields, uiInspectorPartMatch, type UiInspectorCollection, type UiInspectorListField } from '../core/ui-inspector-collection';
 import { collectionInspectorParts, collectionInspectorPartName } from '../core/ui-collection-inspector';
 import { collectionTextStyle, editCollectionTextStyle, type CollectionTextPart } from '../core/ui-collection-text';
 import { setCollectionOption } from '../core/ui-collection-edit';
-import { galleryEntries } from '../core/gallery';
-import { musicRoomEntries } from '../core/music-preview';
-import { storyVoiceEntries } from '../core/story-menu';
 import { defaultVoiceRemoveMessage } from '../core/voice-preview';
 import { uiFitNames, uiSkinAsset } from '../core/ui';
 import { uiComponentTheme } from '../core/ui-page-settings';
-import { managedCollectionMount } from '../core/ui-managed-collection-data';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 import { UiAssetSelect } from './AssetPicker';
 import { UiDesignColorField } from './UiDesignColorField';
 import { UiCollectionContentDialog } from './UiCollectionContentDialog';
 import { useCollectionEditing } from './UiCollectionEditing';
+import { useUiInspectorContext } from './UiInspectorContext';
 import type { AssetUrl } from './StageEditor';
 import './UiCollectionInspector.css';
 
@@ -41,49 +39,43 @@ function collectionFields(component: UiComponent, edit: Edit) {
   return { change, numeric, toggle };
 }
 
-export function UiCollectionInspector({ project, component, edit, assetUrl, section }: Props) {
+export function UiCollectionInspector({ project, component, edit, assetUrl, section, description }: Props & { description: UiInspectorCollection }) {
   const editing = useCollectionEditing(), [localPart, setLocalPart] = useState<CollectionPart>('item'), [dialog, setDialog] = useState(false);
   useEffect(() => { setLocalPart('item'); setDialog(false); }, [component.id]);
-  if (!collectionSupports(component)) return null;
-  const list = component.list, layout = collectionLayoutValues(project, component), available = collectionInspectorParts(component);
-  const part = available.includes(localPart) ? localPart : 'item';
+  const { layout, parts: available, manager } = description;
+  const list = component.list;
+  const query = useUiInspectorContext()?.query ?? '';
+  const match = section === 'appearance' ? uiInspectorPartMatch(component, description, query) : undefined;
+  const part = match?.part ?? (available.includes(localPart) ? localPart : 'item');
   const choose = (value: CollectionPart, reveal?: 'layout' | 'appearance') => { setLocalPart(value); editing?.select(component.id, value, undefined, reveal); };
   const { change, numeric, toggle } = collectionFields(component, edit);
+  const optionField = (key: UiInspectorListField) => {
+    const field = uiInspectorListFields[key];
+    if (!('options' in field)) return toggle(key, field.label, field.initial);
+    return <Field key={key} label={field.label}><select value={String(list?.[key] ?? field.initial)} onChange={event => {
+      const value = event.currentTarget.value;
+      if (Object.hasOwn(field.options, value)) change(key, value as List[typeof key], true);
+    }}>{Object.entries(field.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>;
+  };
 
   if (section === 'content') {
-    const managed = managedCollectionMount(project, component);
-    const summary = component.kind === 'musicTrackList' ? list?.assetIds ? `手动选择 ${list.assetIds.length} 首曲目` : `自动收集剧情配乐 · ${musicRoomEntries(project).length} 首`
-      : component.kind === 'galleryGrid' ? `${galleryEntries(project, component).length} ${list?.galleryGroups ? '组图鉴' : '张图片'}`
-      : component.kind === 'voiceCollection' ? list?.assetIds ? `限定 ${list.assetIds.length} 个语音素材` : `全部剧情语音 · ${storyVoiceEntries(project).length} 条`
-      : component.kind === 'saveSlots' ? '由玩家保存的进度自动生成。' : component.kind === 'historyList' ? '记录玩家当前周目已经显示的对白和语音。'
-      : component.kind === 'choiceList' ? '选项文字来自当前剧情的选择分支。' : '按工程中的章节生成可重玩的章节目录。';
     return <div className="ui-collection-fields" data-collection-section="content">
-      <p className="ui-collection-source">{managed ? `${managed.builtin!.list!.items.length} 项 · 名单组件${managed.enabled === false ? '（已停用）' : ''}` : summary}</p>
-      {!managed && ['musicTrackList', 'galleryGrid', 'voiceCollection'].includes(component.kind) && <><button type="button" className="ui-collection-manage" onClick={() => setDialog(true)}>{component.kind === 'galleryGrid' ? '管理图鉴内容' : component.kind === 'musicTrackList' ? '管理音乐曲目' : '管理语音范围'}</button><p className="ui-field-help">{component.kind === 'galleryGrid' ? '在内容管理中选择图片、分组、分镜和解锁条件；缩略图与未解锁图片的外观在条目部件中设置。' : component.kind === 'musicTrackList' ? '在内容管理中选择自动收集或手动曲目，并调整播放列表顺序。' : '在内容管理中选择允许出现在收藏列表中的剧情语音。'}</p></>}
-      {['saveSlots', 'galleryGrid'].includes(component.kind) && toggle('showLabels', '显示条目文字', true)}
+      <p className="ui-collection-source">{description.sourceDetail()}</p>
+      {manager && <><button type="button" className="ui-collection-manage" onClick={() => setDialog(true)}>{manager.label}</button><p className="ui-field-help">{manager.help}</p></>}
+      {description.content.map(optionField)}
       {component.kind === 'saveSlots' && <>
-        <Field label="存档文字内容"><select value={list?.captionMode ?? 'time'} onChange={event => change('captionMode', event.target.value as List['captionMode'], true)}><option value="time">保存时间</option><option value="story">章节和对白摘要</option></select></Field>
         {list?.captionMode === 'story' && !list.caption && <div className="ui-collection-guidance"><p className="ui-field-help">进入“对白摘要”部件，在“位置与大小”开启自定义位置后显示剧情摘要；未开启时{list.date ? '只显示存档日期' : '底栏显示保存时间'}。</p><button type="button" className="text-button" onClick={() => choose('caption', 'layout')}>编辑对白摘要</button></div>}
-        {toggle('fixedAutoSlot', '固定显示自动存档')}
         {list?.fixedAutoSlot && (layout.columns ?? 1) * (layout.rows ?? 1) < 2 && <p className="ui-field-help">至少需要两个存档格，才能把第一个固定为自动存档。</p>}
       </>}
-      {component.kind === 'voiceCollection' && <>
-        <Field label="收藏文字内容"><select value={list?.voiceCaptionMode ?? 'speaker'} onChange={event => change('voiceCaptionMode', event.target.value as List['voiceCaptionMode'], true)}><option value="speaker">姓名和对白摘要</option><option value="text">仅对白</option></select></Field>
-        {toggle('voiceSingleLine', '单行显示并省略长文本')}
-        <Field label="收藏排列顺序"><select value={list?.voiceOrder ?? 'source'} onChange={event => change('voiceOrder', event.target.value as List['voiceOrder'], true)}><option value="source">资源顺序</option><option value="favorites">收藏先后顺序</option></select></Field>
-      </>}
-      {component.kind === 'chapterList' && toggle('showProgress', '显示已读和当前位置')}
-      {!managed && dialog && <UiCollectionContentDialog key={component.id} project={project} component={component} edit={edit} assetUrl={assetUrl} onClose={() => setDialog(false)} />}
+      {manager && dialog && <UiCollectionContentDialog key={component.id} project={project} component={component} edit={edit} assetUrl={assetUrl} onClose={() => setDialog(false)} />}
     </div>;
   }
 
   if (section === 'layout') return <div className="ui-collection-fields" data-collection-section="layout">
-    <div className="inspector-section-title">条目排列</div>
-    {layout.pagination === 'fixed' && <p className="ui-field-help">按页显示；每页 {layout.columns} 列 × {layout.rows} 行。</p>}
-    {layout.pagination === 'optional' && <Field label="浏览方式"><select aria-label={`${component.kind === 'musicTrackList' ? '音乐列表' : component.kind === 'voiceCollection' ? '语音列表' : '章节列表'}浏览方式`} value={list?.rows ? 'pages' : 'scroll'} onChange={event => change('rows', event.target.value === 'pages' ? 6 : undefined, true)}><option value="scroll">滚动列表</option><option value="pages">按页切换</option></select></Field>}
+    {layout.pagination === 'optional' && <Field label="浏览方式"><select aria-label={description.browsing} value={list?.rows ? 'pages' : 'scroll'} onChange={event => change('rows', event.target.value === 'pages' ? 6 : undefined, true)}><option value="scroll">滚动列表</option><option value="pages">按页切换</option></select></Field>}
     {component.kind === 'historyList' && <Field label="历史条目排列"><select value={list?.historyLayout ?? 'stacked'} onChange={event => change('historyLayout', event.target.value as List['historyLayout'], true)}><option value="stacked">姓名在对白上方</option><option value="columns">姓名、语音按钮与对白分列</option></select></Field>}
     <div className="ui-collection-field-grid">
-      {layout.fields.filter(key => (key !== 'rows' || layout.pagination === 'fixed' || list?.rows) && !['itemWidth', 'itemHeight'].includes(key)).map(key => numeric(key, { columns: '每行数量', rows: '每页行数', gapX: component.kind === 'historyList' ? '姓名／按钮间距' : '横向间距', gapY: '纵向间距', itemWidth: '条目宽度', itemHeight: '条目高度' }[key], layout[key] ?? 0, key === 'columns' || key === 'rows' ? 1 : 0, key === 'columns' || key === 'rows'))}
+      {description.layoutFields.map(key => numeric(key, description.layoutNames[key], layout[key] ?? 0, key === 'columns' || key === 'rows' ? 1 : 0, key === 'columns' || key === 'rows'))}
     </div>
     <button type="button" className="text-button ui-collection-link" onClick={() => choose('item', 'layout')}>编辑条目尺寸与留白</button>
     {component.kind === 'historyList' && list?.historyLayout === 'columns' && <button type="button" className="text-button ui-collection-link" onClick={() => choose('historyName', 'layout')}>编辑姓名列宽度</button>}
@@ -98,22 +90,14 @@ export function UiCollectionInspector({ project, component, edit, assetUrl, sect
   </div>;
 
   if (section === 'interaction') return <div className="ui-collection-fields" data-collection-section="interaction">
-    {component.kind === 'saveSlots' && toggle('showDelete', '显示删除存档', true)}
-    {component.kind === 'chapterList' && <>{toggle('lockUnread', '锁定未到达的剧情')}{toggle('confirmJump', '游戏中跳转前确认', true)}<p className="ui-field-help">选择章节会从对应剧情入口重新开始。</p></>}
-    {component.kind === 'voiceCollection' && <>
-      {toggle('favoritesOnly', '默认只看收藏')}{toggle('showVoiceControls', '显示筛选和停止按钮', true)}{toggle('voiceRemoveConfirm', '删除收藏前确认')}
-      {list?.voiceRemoveConfirm && <Field label="删除收藏提示" layout="stacked"><input value={list.voiceRemoveMessage ?? ''} placeholder={defaultVoiceRemoveMessage} maxLength={2000} onChange={event => change('voiceRemoveMessage', event.target.value || undefined)} /></Field>}
-    </>}
-    {component.kind === 'galleryGrid' && <>
-      <Field label="详情图片缩放"><select value={list?.galleryFit ?? 'contain'} onChange={event => change('galleryFit', event.target.value as List['galleryFit'], true)}><option value="contain">完整显示</option><option value="cover">裁切铺满</option><option value="stretch">拉伸铺满</option></select></Field>
-      <Field label="最后一张再点击"><select value={list?.galleryEndAction ?? 'close'} onChange={event => change('galleryEndAction', event.target.value as List['galleryEndAction'], true)}><option value="close">返回图鉴</option><option value="loop">从第一张循环</option></select></Field>
-      {toggle('galleryShowControls', '详情显示翻页和关闭按钮', true)}
-    </>}
+    {description.interaction.map(optionField)}
+    {description.interaction.includes('confirmJump') && <p className="ui-field-help">选择章节会从对应剧情入口重新开始。</p>}
+    {description.interaction.includes('voiceRemoveConfirm') && list?.voiceRemoveConfirm && <Field label="删除收藏提示" layout="stacked"><input value={list.voiceRemoveMessage ?? ''} placeholder={defaultVoiceRemoveMessage} maxLength={2000} onChange={event => change('voiceRemoveMessage', event.target.value || undefined)} /></Field>}
   </div>;
 
   return <div className="ui-collection-fields ui-collection-entry" data-collection-section="appearance">
     <Field label="编辑列表部件"><select aria-label="编辑列表部件" value={part} onChange={event => choose(event.target.value as CollectionPart)}>{available.map(value => <option value={value} key={value}>{collectionInspectorPartName(component, value)}</option>)}</select></Field>
-    <button type="button" className="ui-collection-manage" onClick={() => choose(part)}>编辑条目部件</button>
+    <button type="button" className="ui-collection-manage" onClick={() => choose(part, match?.reveal)}>编辑条目部件</button>
     <p className="ui-field-help">选择部件进入它的“位置与大小”和“外观”，也可以在画布中双击部件。内部部件的设置会应用到此列表的各个条目。</p>
   </div>;
 }

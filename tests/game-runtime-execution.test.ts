@@ -7,7 +7,7 @@ import { gameRuntimePreviewSettings } from '../src/core/game-runtime-preview';
 import { createLinePreviewReader } from '../src/core/line-preview-cache';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 
 function run(events: UiPreviewEvent[], values: Record<string, number | string | boolean> = {}) {
   const project = gameRuntimeComponentsFixture(), page = project.ui.customPages[0];
@@ -17,9 +17,7 @@ function run(events: UiPreviewEvent[], values: Record<string, number | string | 
 test('常驻脚本、消息蓝图与定时器跨页面存活，退出时单次清理', () => {
   const project = gameRuntimeComponentsFixture();
   assert.deepEqual(gameRuntimeBehaviorDispatch(project).problems, []);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(diagnostic => diagnostic.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy'].includes('if not task.get("stageObject") and not task.get("gameRuntime"): task = vn_ui_component_event_task('));
+  assert.deepEqual(validateProject(project).filter(diagnostic => diagnostic.severity === 'error'), []);
   const result = run([{ kind: 'click', componentId: 'leave' }, { kind: 'advance', seconds: 1.1 }]);
   assert.equal(result.closed, true);
   assert.equal(result.incomplete, false);
@@ -51,12 +49,29 @@ test('普通参数、角色音量与旧版调用共享值，恢复遵循普通�
   assert.equal(invalid.preferences.soundVolume, .45);
 });
 
-test('常驻宿主在生成游戏前拒绝挂载图中的界面依赖', () => {
+test('Godot 常驻宿主允许受限脚本和消息蓝图共存，拒绝依赖页面的组件', () => {
   const project = gameRuntimeComponentsFixture();
+  const session = project.gameRuntime!.objects.find(object => object.id === 'system_session')!;
+  const withScript = compileGodotStory(project, {}, 'runtime-script');
+  assert.deepEqual(withScript.diagnostics, []);
+  assert.deepEqual(withScript.book.componentHost?.instances.map(instance => instance.id), ['counter', 'listener']);
+  assert.deepEqual(withScript.book.componentHost?.scripts?.game_counter.entries, { start: 'start', tick: 'tick', finish: 'finish' });
+  assert.equal(withScript.book.componentHost?.instances[0].emits.ready, 'void');
+  session.components.find(mount => mount.id === 'counter')!.enabled = false;
+  const valid = compileGodotStory(project, {}, 'runtime-listener');
+  assert.deepEqual(valid.diagnostics, []);
+  const instances = valid.book.componentHost?.instances;
+  assert.ok(instances);
+  assert.deepEqual(instances.map(instance => instance.id), ['listener']);
+  assert.equal(valid.book.componentHost?.scripts, undefined);
+  assert.deepEqual(instances[0].events.map(({ id, event, message }) => [id, event, message]), [['receive', 'message', 'ready']]);
+
   project.blueprints.find(graph => graph.id === 'game_listener')!.nodes.push(blueprintNodeDefaults('showUiPage'));
   assert.ok(gameRuntimeBehaviorDispatch(project).problems.some(problem => problem.message.includes('依赖页面')));
-  assert.ok(validateProject(project).some(diagnostic => diagnostic.code === 'gameRuntime.component'));
-  assert.ok(compileProject(project).diagnostics.some(diagnostic => diagnostic.code === 'gameRuntime.component'));
+  assert.ok(validateProject(project).some(issue => issue.code === 'gameRuntime.component' && issue.message.includes('依赖页面')));
+  const invalid = compileGodotStory(project, {}, 'runtime-page-dependency');
+  assert.ok(invalid.diagnostics.some(issue => issue.severity === 'error' && /常驻消息接收.*依赖页面/.test(issue.message)));
+  assert.deepEqual(invalid.book.componentHost?.instances ?? [], []);
 });
 
 test('剧情预览按当前行执行偏好蓝图、读取普通变量，保留各角色的独立音量', () => {

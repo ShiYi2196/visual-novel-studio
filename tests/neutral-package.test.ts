@@ -151,7 +151,12 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
   };
   const resources = configuration.build.extraResources.find(resource => resource.from === 'resources' && resource.to === 'resources');
   assert.ok(resources?.filter);
-  const allowedRoots = new Set(['templates', 'extensions', 'runtime', 'single-exe', 'spine', 'tools', 'licenses', 'export-tools.json', 'CONTENT-NOTICES.md', 'THIRD-PARTY-NOTICES.txt']);
+  const allowedRoots = new Set(['templates', 'extensions', 'runtime', 'single-exe', 'spine', 'tools', 'licenses', 'export-tools.json', 'CONTENT-NOTICES.md', 'godot', 'godot-bin']);
+  assert.deepEqual(resources.filter.filter(pattern => pattern.startsWith('godot/')).sort(), ['godot/*.gd', 'godot/main.tscn', 'godot/project.godot', 'godot/tools/pack.gd']);
+  assert.deepEqual(resources.filter.filter(pattern => pattern.startsWith('godot-bin/')).sort(), [
+    'godot-bin/Godot_v4.8-stable_win64.exe', 'godot-bin/android_release.apk',
+    'godot-bin/web_dlink_nothreads_release.zip', 'godot-bin/windows_release_x86_64.exe',
+  ]);
   assert.ok(resources.filter.filter(pattern => !pattern.startsWith('!')).every(pattern => allowedRoots.has(pattern.split(/[\\/]/)[0])), '发行资源不能回退为全目录选择或带入旧示例与素材说明');
   assert.ok(!configuration.build.extraResources.some(resource => /(?:^|[\\/])(?:example|aihong)(?:[\\/]|$)/.test(resource.from)), '旧示例和研究模板不能作为独立发行目录');
   const require = createRequire(import.meta.url);
@@ -164,6 +169,7 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
   const lambStructure = 'extensions/studio.hungry-lamb-interface-layout';
   for (const resourcePath of [
     'CONTENT-NOTICES.md',
+    'godot/project.godot', 'godot/main.tscn', 'godot/player.gd', 'godot/story.gd', 'godot/tools/pack.gd',
     'extensions/studio.base-1.1.0/extension.vns.json',
     'extensions/studio.tide-archive-1.2.0/extension.vns.json',
   ]) {
@@ -175,6 +181,9 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
   }
   for (const resourcePath of [
     'example/project.vns.json',
+    'godot-bin/Godot_v4.6.1-stable_win64.exe', 'licenses/godot-4.6.1/LICENSE.txt',
+    'godot-bin/windows_debug_x86_64.exe', 'godot-bin/android_debug.apk', 'godot-bin/web_dlink_nothreads_debug.zip',
+    'godot-bin/editor_data/settings.tres', 'godot/preview.tscn', 'godot/.godot/imported/cache.ctex', 'godot/sample/fixture.gd',
     'SAMPLE-CREDITS.md',
     'templates/aihong/project.vns.json',
     'templates/aihong/assets/original.png',

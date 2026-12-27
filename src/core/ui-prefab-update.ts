@@ -8,18 +8,21 @@ import { captureUiSelection } from './ui-component-clipboard';
 import { materializeUiPrefab, prefabBindingsFor, uiControllerPrefabPageProblem, uiControllerPrefabSlots, uiPrefabContext, uiPrefabInteractionPlacementProblem, uiPrefabPage, uiPrefabPartReference, uiPrefabProblems, unwiredUiPrefabController, validatePrefabBindings } from './ui-prefab';
 import { availableBlueprintName } from './blueprint-names';
 import { validateProject } from './validate';
-import { pageAndBindingFormat, requireProjectFormat } from './project-format';
+import { pageAndBindingFormat, requireProjectFormat, uiConfirmationProjectFormat } from './project-format';
 import { uiSubtreeIds } from './ui-hierarchy';
 import { uiPageComponents } from './ui-logic';
+import { builtinUiPages } from './ui-page-catalog';
 import { uiLayoutObservationProperties, uiLayoutPropertyFields } from './ui-layout';
 import { uiObjectComponentHasInput } from './ui-object-projection';
 import { uiControllerRouteKey } from './ui-controller-routes';
 import type { UiController, UiControllerSlotSource } from './ui-controller-schema';
 import { uiPageMediaChangeProblems, uiPageMediaPlacementProblems } from './ui-page-media-transfer';
 import { uiBehaviorReferencesComponents } from './component-v2-references';
-import { uiBuiltinDescription, uiBuiltinFieldProblem, uiBuiltinPrefabPublicField, uiBuiltinPrefabPublicFields } from './ui-builtin-components';
-import { assertUnlocked, templatePage, type TemplatePage } from './ui-component-templates';
+import { uiBuiltinDescription, uiBuiltinFieldProblem, uiBuiltinPrefabPublicField, uiBuiltinPrefabPublicFields, uiBuiltinUniqueness } from './ui-builtin-components';
+import { assertUnlocked, templatePage, type TemplatePage } from './ui-object-authoring';
 import { reservedUiPrefabFieldKey, validUiPrefabFieldKey, validUiPrefabFieldPath } from './ui-prefab-field-path';
+import { uiPrefabProperty } from './ui-prefab-fields';
+import { uiPropertyValueProblem } from './ui-properties';
 
 type JsonObject = Record<string, unknown>;
 const object = (value: unknown): value is JsonObject => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -106,10 +109,14 @@ function mergePrefabMounts(baseline: Mount[], current: Mount[], incoming: Mount[
     } else result = cloneData(local);
     if (result) merged.set(id, result);
   }
-  const types = new Set<string>();
+  const keys = new Set<string>();
   for (const { builtin } of merged.values()) if (builtin) {
-    if (types.has(builtin.type)) throw new Error(`合并后同一对象会有两个“${uiBuiltinDescription(builtin.type)?.name ?? builtin.type}”，请先移除重复挂载或解除实例关联。`);
-    types.add(builtin.type);
+    const { key, role } = uiBuiltinUniqueness(builtin);
+    if (keys.has(key)) {
+      const purpose = role ? `，用途均为“${builtinUiPages[role].name}”` : '';
+      throw new Error(`合并后同一对象会有两个“${uiBuiltinDescription(builtin.type)?.name ?? builtin.type}”${purpose}，请先移除重复挂载或解除实例关联。`);
+    }
+    keys.add(key);
   }
   const sharedOrder = (mounts: Mount[]) => mounts.map(mount => mount.id).filter(id => baseById.has(id) && merged.has(id));
   const reordered = !sameProjectValue(sharedOrder(baseline), sharedOrder(current));
@@ -263,6 +270,9 @@ export function setUiPrefabInstanceField(project: Project, instanceId: string, f
   if (targetProblem || !component || !page) throw new Error(targetProblem ?? '目标控件已不存在。');
   const problem = uiPrefabExposedFieldProblem(component, field.path);
   if (problem) throw new Error(problem);
+  const property = uiPrefabProperty(component, field.path);
+  const valueProblem = property && uiPropertyValueProblem(project, property, value);
+  if (valueProblem) throw new Error('「' + field.name + '」的值无效。' + valueProblem);
   const changed = cloneData(component);
   setField(changed, field.path, field.path === 'assetId' && value === '' ? undefined : value);
   const parsed = uiComponentSchema.safeParse(changed);
@@ -275,6 +285,7 @@ export function setUiPrefabInstanceField(project: Project, instanceId: string, f
   }
   Object.assign(component, parsed.data);
   for (const key of Object.keys(component) as (keyof UiComponent)[]) if (!Object.hasOwn(parsed.data, key)) delete component[key];
+  if (field.path === 'visible') requireProjectFormat(project, uiConfirmationProjectFormat);
 }
 
 export function setUiPrefabExposedField(project: Project, prefabId: string, componentId: string, path: string, name: string): void {
@@ -286,6 +297,8 @@ export function setUiPrefabExposedField(project: Project, prefabId: string, comp
   const problem = uiPrefabExposedFieldProblem(component, path);
   if (problem) throw new Error(problem);
   const next = cloneData(prefab), existing = next.exposed.find(field => field.componentId === componentId && field.path === path);
+  if (next.exposed.some(field => field !== existing && field.name === name.trim())) throw new Error('已有同名公开字段，请区分用途。');
+  if (existing?.name === name.trim()) return;
   if (existing) existing.name = name.trim();
   else next.exposed.push({ id: makeId('prefab_field'), componentId, path, name: name.trim() });
   next.revision++;

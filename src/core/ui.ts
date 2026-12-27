@@ -4,6 +4,11 @@ import { uiButtonShortcut, uiButtonTooltipDefault } from './ui-button-behavior-s
 export const uiStateNames: Record<UiButtonState, string> = { idle: '普通', hover: '悬停', pressed: '按住', selected: '选中', disabled: '禁用' };
 export const uiFitNames = { stretch: '拉伸铺满', contain: '完整显示', cover: '裁切铺满', nineSlice: '九宫格缩放' } as const;
 
+const captionInset = Object.freeze({ x: 8, y: 4 });
+export function uiCaptionInset(component: UiComponent) {
+  return component.kind === 'text' && !component.binding && component.style?.textBox === 'caption' ? captionInset : undefined;
+}
+
 export function uiTooltip(component: UiComponent): string {
   const caption = uiButtonTooltipDefault(component);
   const key = uiButtonShortcut(component)?.replace(/^K_/, '').toUpperCase();
@@ -64,6 +69,11 @@ export function uiComponentBounds(component: UiComponent, width: number, height:
 export function uiComponentFontSize(component: UiComponent, theme: UiTheme, width: number, height: number) {
   const bounds = uiComponentBounds(component, width, height);
   return Math.max(12, Math.min(component.style?.fontSize ?? theme.fontSize, Math.floor(bounds.height * 0.7)));
+}
+
+/** Alpha of a six-digit authored theme color, kept separate from text and input opacity. */
+export function hexOpacity(hex: string, opacity: number) {
+  return `${hex}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`;
 }
 
 /** Shared virtual-pixel metrics for the native dialogue screen and its design preview. */

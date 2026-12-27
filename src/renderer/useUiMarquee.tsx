@@ -172,7 +172,8 @@ export function useUiMarquee(options: Options) {
       if (!current.enabled || !canvas || gesture.current || event.button !== 0 || !event.isPrimary || event.altKey || event.defaultPrevented) return;
       if (!(event.target instanceof Element)) return;
       if (component ? !canvas.contains(component) : event.target.closest('.ui-component,' + interactive)) return;
-      if (component && current.selectedIds.includes(component.dataset.componentId!) && event.target.closest(internalInteractive)) {
+      const componentId = component?.dataset.componentId;
+      if (componentId && current.selectedIds.includes(current.partOwners?.get(componentId) ?? componentId) && event.target.closest(internalInteractive)) {
         history.current = undefined; pendingClick.current = undefined; return;
       }
       const surface = event.currentTarget, view = measure(surface, canvas, current.width, current.height);

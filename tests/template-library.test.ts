@@ -5,14 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createProject } from '../src/core/model';
+import { requireProjectFormat } from '../src/core/project-format';
 import { createUiEventGraph } from '../src/core/ui-logic';
 import { publishedProjectComparison } from '../src/desktop/project-comparison';
 import { retiredBundledTemplateIds, TemplateLibrary } from '../src/desktop/template-library';
 import { autosaveProject, loadProject, saveProject } from '../src/desktop/project-store';
 import { resourceAssetStorageVersion } from '../src/desktop/resource-asset-store';
+import { control, objectControls } from './helpers/extension-packages';
 
 async function fixture(t: TestContext) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-templates-'));
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'vns-templates-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const bundled = path.join(root, 'bundled'), library = new TemplateLibrary(path.join(root, 'templates'), bundled);
   await saveProject(path.join(bundled, 'neutral', 'project.vns.json'), createProject('中性示例'));
@@ -54,7 +56,8 @@ test('editing built-in template creates a local version and future projects use 
 test('template copies and independent works retain saved pages in their own readable resource files', async context => {
   const { root, library } = await fixture(context), source = await library.create('来源模板');
   const file = source.path!, id = source.template!.id, project = source.project;
-  project.ui.components.push({ id: 'caption', kind: 'text', page: 'say', text: '已保存正文', x: 0, y: 0, width: 1, height: .1 });
+  project.ui.components.push(...objectControls(control('caption', 'say', 'text', { text: '已保存正文', x: 0, y: 0, width: 1, height: .1 })));
+  requireProjectFormat(project, 13);
   const graph = createUiEventGraph(project, 'ui:say', '更新正文');
   const stored = await saveProject(file, project), index = JSON.parse(await fs.readFile(file, 'utf8'));
   assert.equal(index.pageBlueprintStorageVersion, resourceAssetStorageVersion);

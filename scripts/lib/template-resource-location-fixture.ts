@@ -15,13 +15,14 @@ export function templateResourceLocationFixture(name = '旧单文件模板') {
   const folder = createContentFolder(project, '界面与逻辑')!;
   project.resourceSettings!.syncFolders = false;
   project.ui.customPages.push({ id: 'confirmation_fixture', name: '确认对话框', modal: true, components: [
-    { id: 'confirm_label', kind: 'text', page: 'custom', text: '磁盘中的确认文字', x: .1, y: .2, width: .8, height: .1 },
+    { id: 'confirm_owner', objectRoot: true, kind: 'panel', page: 'custom', name: '确认文字', text: '', x: .1, y: .2, width: .8, height: .1 },
+    { id: 'confirm_label', objectId: 'confirm_owner', kind: 'text', page: 'custom', text: '磁盘中的确认文字', x: 0, y: 0, width: 1, height: 1 },
   ] });
   const event = createUiEventGraph(project, 'confirmation_fixture', '确认页事件');
   const clip = createUiAnimationClip(project, 'confirmation_fixture');
-  addUiAnimationTrack(clip, project.ui.customPages[0].components[0], 'opacity');
+  addUiAnimationTrack(clip, project.ui.customPages[0].components.find(item => item.id === 'confirm_label')!, 'opacity');
   const animation = saveUiAnimationPresetDraft(project, newUiAnimationPresetDraft(project));
-  const prefab = createUiPrefab(project, 'confirmation_fixture', ['confirm_label'], '确认文字预制体');
+  const prefab = createUiPrefab(project, 'confirmation_fixture', ['confirm_owner'], '确认文字预制体');
   const blueprint = createBlueprintGraph('function', '作者蓝图');
   const component = createBlueprintGraph('function', '作者组件');
   component.componentDefinition = { version: 2 };

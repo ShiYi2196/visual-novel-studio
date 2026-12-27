@@ -8,7 +8,7 @@ import type { UiLayoutGeometry } from '../core/ui-layout';
 import type { UiValueSourceContext } from '../core/ui-value-source';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import { uiLayoutStyle } from './ui-layout-style';
-import { UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
+import { renderUiComponentRows, UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
 import { uiFontFamily } from './UiAppearance';
 import type { AssetUrl } from './StageEditor';
 
@@ -82,13 +82,13 @@ function UiRepeatRecord({ project, parts, assetUrl, scale, saveSample, onActivat
   const [states, setStates] = useState<Record<string, UiButtonState>>({});
   const { buttonLabels, appearance } = useMemo(() => indexUiRepeatPreviewRecord(parts), [parts]);
   const stateFor = appearance(states);
-  return <>{parts.filter(part => part.visible).map(part => <UiRepeatPart key={part.component.id} project={project} component={part.component} buttonLabel={buttonLabels.get(part.component.id)} geometry={part.geometry} state={stateFor(part.component)} assetUrl={assetUrl} scale={scale} saveSample={saveSample} onState={state => setStates(previous => {
+  return <>{renderUiComponentRows(parts.filter(part => part.visible), { project, assetUrl, scale }, (part, deferBadge) => <UiRepeatPart key={part.component.id} project={project} component={part.component} buttonLabel={buttonLabels.get(part.component.id)} geometry={part.geometry} state={stateFor(part.component)} assetUrl={assetUrl} scale={scale} deferBadge={deferBadge} saveSample={saveSample} onState={state => setStates(previous => {
     if (state === 'idle' || state === 'disabled') { if (!Object.hasOwn(previous, part.component.id)) return previous; const next = { ...previous }; delete next[part.component.id]; return next; }
     return previous[part.component.id] === state ? previous : { ...previous, [part.component.id]: state };
   })} onActivate={() => onActivate(part.component.id)} />)}</>;
 }
 
-function UiRepeatPart({ project, component, buttonLabel, geometry, state, assetUrl, scale, saveSample, onState, onActivate }: { project: Project; component: UiComponent; buttonLabel?: string; geometry?: UiLayoutGeometry; state: UiButtonState; assetUrl: AssetUrl; scale: number; saveSample?: boolean; onState: (state: UiButtonState) => void; onActivate: () => void }) {
+function UiRepeatPart({ project, component, buttonLabel, geometry, state, assetUrl, scale, deferBadge, saveSample, onState, onActivate }: { project: Project; component: UiComponent; buttonLabel?: string; geometry?: UiLayoutGeometry; state: UiButtonState; assetUrl: AssetUrl; scale: number; deferBadge: boolean; saveSample?: boolean; onState: (state: UiButtonState) => void; onActivate: () => void }) {
   const pointer = useRef({ hovered: false, held: false, focused: false });
   const button = component.kind === 'button', disabled = state === 'disabled' || !!geometry?.clippedOut;
   const update = () => { if (button) onState(disabled ? 'disabled' : pointer.current.held && pointer.current.hovered ? 'pressed' : pointer.current.hovered || pointer.current.focused ? 'hover' : 'idle'); };
@@ -102,6 +102,6 @@ function UiRepeatPart({ project, component, buttonLabel, geometry, state, assetU
     onClick={event => { event.stopPropagation(); if (button && !disabled && event.detail === 0) onActivate(); }}
     onKeyDown={event => { if (button && !disabled && ['Enter', ' '].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (!event.repeat) onActivate(); } }}
     style={{ ...uiComponentPreviewStyle(project, component, scale, state, component, geometry), pointerEvents: button && !geometry?.clippedOut ? 'auto' : 'none' }}>
-    {component.recordImage && saveSample && uiImagePaintsPicture(component) ? <div aria-label="存档截图示例" style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: '#344453', fontSize: 13 * scale }}>存档截图示例</div> : <UiComponentContent project={project} component={component} state={state} assetUrl={assetUrl} scale={scale} />}
+    {component.recordImage && saveSample && uiImagePaintsPicture(component) ? <div aria-label="存档截图示例" style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: '#344453', fontSize: 13 * scale }}>存档截图示例</div> : <UiComponentContent project={project} component={component} state={state} assetUrl={assetUrl} scale={scale} deferBadge={deferBadge} />}
   </div>;
 }

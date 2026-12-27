@@ -11,7 +11,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 const root = path.resolve('.'), output = path.join(root, 'artifacts/chapter-text-binding', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
 const project = createProject('章节文字联动验收');
-await fs.copyFile(path.join(root, 'resources/runtime/sdk-fonts/SourceHanSansLite.ttf'), path.join(output, 'test-font.ttf'));
+await fs.copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts', 'consola.ttf'), path.join(output, 'test-font.ttf'));
 project.assets.push({ id: 'qa_font', name: '验收字体', kind: 'font', path: 'test-font.ttf' });
 const graph = blueprintFromPerformance(project, [{ kind: 'chapter', title: '同名文字', subtitle: '同名文字', duration: 7, effect: 'ink' }], '章节来源');
 graph.timelineComponent = true;

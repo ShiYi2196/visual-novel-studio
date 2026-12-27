@@ -4,7 +4,7 @@ import { actorAnimationDuration } from './actor-animation';
 import { cameraAnimationDuration } from './camera-animation';
 import { previewVisualAction, advancePreviewVisual, type PreviewVisual } from './preview-visuals';
 import { visualTransitionSeconds } from './visual-transitions';
-import { combinedActorMotionDuration, previewActorMotions } from './actor-motion';
+import { combinedActorMotionDuration, previewActorMotions, previewFocusDuration } from './actor-motion';
 
 /** Seconds, shared by tracks, preview and native blueprint scheduling. */
 export function actionTiming(action: StageAction): { duration: number; wait: boolean } {
@@ -44,8 +44,9 @@ export function performanceTiming(actions: StageAction[]) {
       continue;
     }
     const { duration, wait } = actionTiming(action);
-    until = Math.max(until, at + duration + (action.kind === 'show' ? afterOffsetDuration(action.afterOffsets) : 0));
-    if (wait) at += duration;
+    const focus = previewFocusDuration(action);
+    until = Math.max(until, at + (focus ?? 0), at + duration + (action.kind === 'show' ? afterOffsetDuration(action.afterOffsets) : 0));
+    if (wait) at += focus ?? duration;
   }
   return { at, until };
 }

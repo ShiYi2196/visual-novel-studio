@@ -5,14 +5,16 @@ export type BlueprintTraceKind = 'event' | 'enter' | 'node' | 'input' | 'output'
 export interface BlueprintTraceLocation {
   pageId?: string; pageInstance?: number; componentId?: string; trigger?: string;
 }
+export interface ObjectEventLocation { nodeId: string; lineId: string; actionIndex: number }
 export interface BlueprintTraceFrame extends BlueprintTraceLocation {
   id: number; graphId: string; parentId?: number; callNodeId?: string;
+  objectEvent?: ObjectEventLocation;
 }
 export interface BlueprintTraceData extends BlueprintTraceLocation {
   kind: BlueprintTraceKind; graphId?: string; nodeId?: string; pinId?: string; taskHandle?: string;
   value?: VariableValue; available?: boolean; valueTruncated?: boolean; reason?: string;
   sourceGraphId?: string; sourceNodeId?: string; sourcePinId?: string;
-  scope?: BlueprintStateScope; variableId?: string; targetPageId?: string; targetPageInstance?: number;
+  scope?: BlueprintStateScope | 'preference'; variableId?: string; targetPageId?: string; targetPageInstance?: number;
 }
 export interface BlueprintTraceEntry extends BlueprintTraceData {
   sequence: number; time: number; invocationId?: number; stack: BlueprintTraceFrame[];

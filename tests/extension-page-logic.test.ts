@@ -433,11 +433,19 @@ test('a page that lists the game\'s records is added, adopted and given back lik
   const author = listing();
   assert.deepEqual(errors(author), []);
   const source = packaged(author, '1.0.0', about.id, { pages: ['history'], blueprints: [] });
-  assert.deepEqual(source.project.variables.map(variable => variable.source), ['historySpeaker', 'historyDialogue']);
-  // A work without such a list is given the record's values with the page, and they leave with it.
+  const rowFields = (project: Project) => project.ui.components.flatMap(component => {
+    const base = component.propertyControls?.text?.stack?.base;
+    return base?.kind === 'row' ? [base.field] : [];
+  }).sort();
+  const expectedFields = ['historyDialogue', 'historySpeaker'];
+  assert.deepEqual(source.project.variables, []);
+  assert.deepEqual(rowFields(source.project), expectedFields);
+  // Installing registers the page; adopting activates its direct row bindings.
   const blank = createProject('别人的作品'), installed = expectCandidate(install(blank, source));
-  assert.deepEqual(installed.variables.map(variable => variable.source), ['historySpeaker', 'historyDialogue']);
+  assert.deepEqual(installed.variables, []);
+  assert.deepEqual(installed.ui, blank.ui);
   const adopted = adopt(installed, about.id, 'page_history');
+  assert.deepEqual(rowFields(adopted), expectedFields);
   assert.deepEqual(errors(adopted), []);
   assert.deepEqual({ ...expectCandidate(planExtension(restore(adopted, about.id, 'page_history'), remove())), schemaVersion: blank.schemaVersion }, blank);
   // A work that lists records itself has its own rows put aside, reads the same values, and gets its rows back.

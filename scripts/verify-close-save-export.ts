@@ -152,13 +152,15 @@ try {
   await settings.getByLabel('导出文件位置', { exact: true }).press('Tab');
   await expect(settings.getByRole('button', { name: '导出', exact: true })).toBeEnabled({ timeout: 30000 });
   await settings.getByRole('button', { name: '导出', exact: true }).click();
-  await expect.poll(() => app!.evaluate(() => (globalThis as any).qaOpened), { timeout: 180000, intervals: [1000, 2000] }).toEqual([exportDirectory]);
-  const archives = (await fs.readdir(exportDirectory)).filter(name => name.endsWith('.zip'));
-  assert.equal(archives.length, 1); assert.ok((await fs.stat(path.join(exportDirectory, archives[0]))).size > 1_000_000);
+  const gameDirectory = path.join(exportDirectory, '关闭导出验收');
+  await expect.poll(() => app!.evaluate(() => (globalThis as any).qaOpened), { timeout: 180000, intervals: [1000, 2000] }).toEqual([gameDirectory]);
+  const files = (await fs.readdir(gameDirectory)).sort();
+  assert.deepEqual(files, ['关闭导出验收.exe', '关闭导出验收.pck']);
+  for (const name of files) assert.ok((await fs.stat(path.join(gameDirectory, name))).size > 0);
   await page!.screenshot({ path: path.join(screenshots, 'export-complete.png') });
-  checks.push('通过作品设置实际导出 Windows ZIP，成功后恰好打开一次包含导出文件的目录；取消或失败不打开。');
+  checks.push('通过作品设置实际导出 Windows 游戏，成功后恰好打开一次包含导出文件的目录；取消或失败不打开。');
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, archives, dialogs: await dialogs(), errors }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'passed', checks, files, dialogs: await dialogs(), errors }, null, 2));
 } catch (error) {
   await page?.screenshot({ path: path.join(screenshots, 'failure.png') }).catch(() => {});
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, checks, error: String(error), errors, dialogs: await dialogs() }, null, 2)); throw error;

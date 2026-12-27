@@ -1,5 +1,5 @@
 import type { Project, UiComponent } from './model';
-import { assertUnlocked, templatePage } from './ui-component-templates';
+import { assertUnlocked, templatePage } from './ui-object-authoring';
 import { resolveUiControllerPage } from './ui-controller-routes';
 import { collectUiBehaviorRoutes } from './ui-behavior-routes';
 import { uiBehaviorIsRouteOnly } from './ui-behavior-definition';

@@ -6,7 +6,6 @@ import { addGameRuntimeVolumeRows, availableGameRuntimeVolumeCharacters, editGam
 import { parameterPreferenceSource } from '../src/core/preferences';
 import { pageAndBindingFormat } from '../src/core/project-format';
 import { planResourceShare, mergeResourceShare } from '../src/core/resource-share';
-import { createGameRuntimeComponents } from '../src/runtime/game-runtime-components';
 import { ensureGameRuntimeUiObject, setGameRuntimeUiActive } from '../src/core/game-runtime-ui';
 import { ProjectEditHistory } from '../src/renderer/project-edit-history';
 import { buildUiObjectInventory } from '../src/core/ui-object-inventory';
@@ -86,7 +85,6 @@ test('列表与旧组件使用相同音量执行入口，逐行停用和重复�
   editGameRuntimeVolumeRow(object, rows[0], entry => { entry.binding = { source: 'parameter', parameterId: 'volume_a' }; });
   editGameRuntimeVolumeRow(object, rows[1], entry => { entry.enabled = false; });
   assert.deepEqual(gameRuntimeSlots(project).map(slot => slot.characterId), ['actor_0']);
-  assert.match(createGameRuntimeComponents(project), /volume_a/);
   const second = addGameRuntimeObject(project, '重复');
   const component = addGameRuntimeBuiltin(project, second.id, 'characterVolume');
   component.builtin!.characterId = 'actor_0';

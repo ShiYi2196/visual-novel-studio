@@ -23,7 +23,7 @@ let app: ElectronApplication | undefined, page: Page | undefined, phase = 'launc
 const errors: string[] = [], checks: string[] = [], processes: { pid?: number; exited: boolean }[] = [], report: Record<string, unknown> = { status: 'running', checks, errors, processes };
 const debug = () => page!.getByRole('region', { name: '原生蓝图调试', exact: true });
 async function launch() {
-  app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl, sdkRoot: process.env.VNS_RENPY_SDK ?? 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, projectFile, profile: path.join(output, 'profile'), devUrl });
   page = await app.firstWindow(); page.setDefaultTimeout(25000); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(f.project.name, { timeout: 45000 });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 900));
@@ -39,6 +39,7 @@ async function paused(name: string) { await expect(debug()).toHaveAttribute('dat
 try {
   await launch(); phase = 'enable and configure'; await page!.keyboard.press('F5');
   await expect(page!.getByRole('region', { name: '实时试玩工作区' })).toHaveAttribute('data-preview-state', 'running', { timeout: 120000 });
+  await expect.poll(() => page!.evaluate(() => window.__debugEvents.find(event => event.kind === 'preview' && event.phase === 'running'))).toMatchObject({ engine: 'godot', mode: 'embedded' });
   await page!.getByRole('button', { name: '蓝图调试', exact: true }).click(); await expect(debug()).toBeVisible();
   await debug().getByText('断点设置（0）', { exact: true }).click(); await debug().getByLabel('断点蓝图').selectOption(f.rootGraph.id); await debug().getByLabel('断点执行节点').selectOption(f.rootFirst.id); await debug().getByRole('button', { name: '切换断点', exact: true }).click();
   await expect(debug().getByText('断点设置（1）', { exact: true })).toBeVisible(); await expect(debug().getByText('等待游戏确认调试命令…', { exact: true })).toHaveCount(0);

@@ -1,5 +1,7 @@
 import { cloneData } from "./project-mutation";
 import { formatNumber } from './preferences';
+import { blueprintBindingProtection } from './blueprint-result-uses';
+import { sceneTriggerProtection } from './scene-world';
 import { makeId, parameterDefaultsSchema, variableAssetKind, type ParameterAssetKind, type ParameterDefaults, type ParameterSet, type Project, type Variable, type VariableValue } from './model';
 
 export const storyParametersId = 'parameters_story';
@@ -109,6 +111,12 @@ function availableName(names: string[], requested: string) {
   while (names.includes(name)) name = `${base} ${suffix++}`;
   return name;
 }
+export function addStoryParameter(project: Project, requested: string, type: 'string' | 'number' | 'boolean') {
+  const name = availableName(project.variables.map(variable => variable.name.trim()), requested.replace(/[\r\n\u0000]/g, ' '));
+  const id = addParameter(project, storyParametersId, type, { persistent: false, resetWithSettings: false });
+  project.variables.find(variable => variable.id === id)!.name = name;
+  return id;
+}
 export function addParameterSet(project: Project, name = '新参数集', kind: ParameterSet['kind'] = 'story', defaults?: ParameterDefaults) {
   if ((project.parameterSets?.length ?? 0) >= 128) throw new Error('参数集数量已达上限。');
   const next = parameterDefaultsSchema.parse(defaults ?? { persistent: kind === 'settings', resetWithSettings: kind === 'settings' });
@@ -136,8 +144,11 @@ export function copyParameter(project: Project, variableId: string, cut = false)
 }
 export function moveParameter(project: Project, variableId: string, setId: string) {
   const variable = project.variables.find(variable => variable.id === variableId);
-  if (!variable || !parameterSets(project).some(set => set.id === setId)) throw new Error('参数或目标参数集不存在。');
+  const target = parameterSets(project).find(set => set.id === setId);
+  if (!variable || !target) throw new Error('参数或目标参数集不存在。');
   if (parameterSetFor(project, variable).id === setId) return variable.id;
+  const protection = target.kind !== 'story' && (sceneTriggerProtection(project, variableId) ?? blueprintBindingProtection(project, variableId));
+  if (protection) throw new Error(protection + '再移出故事参数集。');
   materializeParameterReset(project, variable);
   variable.parameterSetId = setId;
   return variable.id;

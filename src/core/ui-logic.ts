@@ -63,14 +63,28 @@ export function uiPageShowGraphIds(project: Project, pageId: string): string[] {
 }
 export interface UiClickHandler { graphId:string; nodeId?:string; source:'beforeClick'|'event'|'callback'|'action' }
 /** A connected page runs before the existing click roots, callback and primary action. */
-export function uiClickHandlers(project:Project,pageId:string,componentId:string,components:readonly UiComponent[]=uiPageControllerProjection(project,pageId).components):UiClickHandler[] {
- const component=components.find(c=>c.id===componentId&&c.kind==='button');
- if(!component)return [];
- const handlers:UiClickHandler[]=component.clickMode==='replace'?[]:projectGraphs(project).flatMap(graph=>uiGraphOnPage(project,graph,pageId)?graph.nodes.filter(n=>n.type==='eventClick'&&n.properties.componentId===componentId&&uiEventInActiveInstance(project,n)).map(node=>({graphId:graph.id,nodeId:node.id,source:'event' as const})):[]);
- if(component.events?.beforeClick)handlers.unshift({graphId:component.events.beforeClick,source:'beforeClick'});
- if(component.clickMode!=='replace'&&component.events?.onClick)handlers.push({graphId:component.events.onClick,source:'callback'});
- if(component.action==='blueprint'&&component.blueprintId)handlers.push({graphId:component.blueprintId,source:'action'});
- return handlers;
+export function uiClickHandlers(project: Project, pageId: string, componentId: string,
+  components: readonly UiComponent[] = uiPageControllerProjection(project, pageId).components): UiClickHandler[] {
+  const component = components.find(item => item.id === componentId && item.kind === 'button');
+  if (!component) return [];
+  const handlers: UiClickHandler[] = [];
+  let primary = component.action === 'blueprint' ? component.blueprintId : undefined;
+  if (component.events?.beforeClick) handlers.push({ graphId: component.events.beforeClick, source: 'beforeClick' });
+  if (component.clickMode !== 'replace') {
+    for (const graph of projectGraphs(project)) {
+      if (!uiGraphOnPage(project, graph, pageId)) continue;
+      for (const node of graph.nodes) {
+        if (node.type !== 'eventClick' || node.properties.componentId !== componentId || !uiEventInActiveInstance(project, node)) continue;
+        handlers.push({ graphId: graph.id, nodeId: node.id, source: 'event' });
+        // 旧按钮也可能把自己的点击事件图存为主操作。仅在图中没有独立入口时合并这两处绑定。
+        if (graph.id === primary && graph.uiPageId === pageId && !graph.nodes.some(item => item.type === 'event')
+          && graph.links.some(link => link.fromNodeId === node.id && link.fromPinId === 'exec')) primary = undefined;
+      }
+    }
+    if (component.events?.onClick) handlers.push({ graphId: component.events.onClick, source: 'callback' });
+  }
+  if (primary) handlers.push({ graphId: primary, source: 'action' });
+  return handlers;
 }
 export function uiPageGraphs(project:Project,pageId:string,graphs:readonly BlueprintGraph[]=projectGraphs(project)) {
  const components=uiPageControllerProjection(project,pageId).components, ids=new Set(components.map(c=>c.id));

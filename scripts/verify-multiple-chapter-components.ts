@@ -11,7 +11,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 const root = path.resolve('.'), output = path.join(root, 'artifacts/multiple-chapter-components', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
 const project = createProject('章节文字联动验收');
-await fs.copyFile(path.join(root, 'resources/runtime/sdk-fonts/SourceHanSansLite.ttf'), path.join(output, 'test-font.ttf'));
+await fs.copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts', 'consola.ttf'), path.join(output, 'test-font.ttf'));
 project.assets.push({ id: 'qa_font', name: '验收字体', kind: 'font', path: 'test-font.ttf' });
 project.ui.pages = { chapterTitle: { layout: 'custom' } };
 project.ui.components = Array.from({length:3},(_,i)=>uiComponentSchema.parse({id:'custom_title_'+i,kind:'chapterTitle',page:'chapterTitle',x:.05+i*.3,y:.1,width:.25,height:.7,style:{fontSize:72,outlineWidth:2,outlineColor:'#ff0000'}}));

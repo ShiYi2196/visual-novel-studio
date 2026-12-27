@@ -2,7 +2,7 @@ import { effectiveUiComponents, effectiveUiTheme, inheritanceReaches, makeId, ui
 import { playerPreferenceKeys, replacesPreferenceSlider, replacesStandardPreferences, replacesVoiceSlider } from './preferences';
 import { requireProjectFormat } from './project-format';
 import { stageViewport } from './stage-viewport';
-import { assertUnlocked, templatePage, type TemplatePage } from './ui-component-templates';
+import { assertUnlocked, templatePage, type TemplatePage } from './ui-object-authoring';
 import { uiControlDefinition } from './ui-control-properties';
 import { resolveUiControllerPage, uiControllerRouteKey } from './ui-controller-routes';
 import { uiControllerOwnerProblem, uiControllerRouteLimit, uiControllerRouteSchema, uiControllerViews, type UiControllerRoute } from './ui-controller-schema';
@@ -72,7 +72,6 @@ function takeoverEditProblem(project: Project, page: TemplatePage) {
     if (!localIds.has(target.id)) return '继承控件保留在来源方案；请回到来源方案接管。';
     if (foreignIds.has(target.id)) return '其他界面方案有此控件的版本；为保留各方案的行为，继续使用原配置。';
     if (prefabIds.has(target.id)) return '此控件仍与预制体关联；继续使用原配置。';
-    if (target.template || target.templatePart) return '此控件属于旧模板组件；继续使用原模板配置。';
     if (target.editor?.hidden) return '此控件已在编辑器中隐藏；继续使用原配置。';
     try { assertUnlocked(page, target); }
     catch (error) { return error instanceof Error ? error.message : String(error); }
@@ -116,12 +115,9 @@ function collectCandidates(project: Project, page: TemplatePage, preserved: UiPa
     }
     if (nativeViews.has(target.kind)) add('kind', { kind: 'view', targetId, view: target.kind as Extract<UiControllerRoute, { kind: 'view' }>['view'] });
     if (inputKinds.has(target.kind)) {
-      if (target.controlRange && !target.objectId) preserve(target, '旧输入控件自定义了数值范围；转换为对象组件后再接管可保留原范围。');
-      else if (target.parameterId && target.preference) preserve(target, '旧输入有备用设置来源；继续保留完整原配置。');
-      else if (target.parameterId) {
-        if (!target.objectId && !['preferences', 'voiceSettings'].includes(target.page)) preserve(target, '旧变量输入需保留直接绑定；请先把它转换为对象组件。');
-        else add('parameterId', { kind: 'input', targetId, parameterId: target.parameterId });
-      } else if (target.preference) add('preference', { kind: 'preference', targetId, preference: target.preference, ...(target.preferenceCharacterId ? { characterId: target.preferenceCharacterId } : {}) });
+      if (target.parameterId && target.preference) preserve(target, '此输入有备用设置来源，继续保留完整原配置。');
+      else if (target.parameterId) add('parameterId', { kind: 'input', targetId, parameterId: target.parameterId });
+      else if (target.preference) add('preference', { kind: 'preference', targetId, preference: target.preference, ...(target.preferenceCharacterId ? { characterId: target.preferenceCharacterId } : {}) });
     }
     const mediaControl = target.kind === 'image' ? target.propertyControls?.image : target.kind === 'video' ? target.propertyControls?.video : undefined;
     if (target.assetParameterId && !mediaControl) add('assetParameterId', { kind: 'display', property: 'asset', targetId, parameterId: target.assetParameterId });

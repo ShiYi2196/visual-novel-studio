@@ -10,25 +10,23 @@ import { uiImageSources, type UiImageFrame } from './ui-image-presentation';
 export { UiAssetSelect } from './AssetPicker';
 
 export function uiFontFamily(assetId?: string): string | undefined {
-  return assetId ? `"vns_${assetId}", "Microsoft YaHei", sans-serif` : '"vns_runtime_default", "Microsoft YaHei", sans-serif';
+  return assetId ? `"vns_${assetId}", "Microsoft YaHei", sans-serif` : '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif';
 }
 
 export { uiTextShadow } from '../core/ui-text-effects';
 
 export function UiFontFaces({ project, assetUrl, warmDialogue = false }: { project: Project; assetUrl: AssetUrl; warmDialogue?: boolean }) {
-  const defaultSource = window.studio?.defaultFontUrl?.();
-  const css = (defaultSource ? `@font-face { font-family: vns_runtime_default; src: url(${JSON.stringify(defaultSource)}); }` : '') + project.assets.filter(asset => asset.kind === 'font').map(asset => `@font-face { font-family: "vns_${asset.id}"; src: url(${JSON.stringify(assetUrl(asset.id))}); font-display: swap; }`).join('\n');
+  const css = project.assets.filter(asset => asset.kind === 'font').map(asset => `@font-face { font-family: "vns_${asset.id}"; src: url(${JSON.stringify(assetUrl(asset.id))}); font-display: swap; }`).join('\n');
   useEffect(() => {
     if (!warmDialogue) return;
     // Large CJK fonts take noticeable time to decode on first use. Prepare the
     // dialogue UI's fonts when the project opens, before a line is selected or
     // expanded. Unrelated fonts stay lazy, and loaded faces are browser-cached.
     const theme = uiPageTheme(project, 'ui:say');
-    const ids = new Set([undefined, theme.fontAssetId, ...effectiveUiComponents(project.ui).filter(component => component.page === 'say').map(component => component.style?.fontAssetId ?? theme.fontAssetId)]);
+    const ids = new Set([theme.fontAssetId, ...effectiveUiComponents(project.ui).filter(component => component.page === 'say').map(component => component.style?.fontAssetId ?? theme.fontAssetId)]);
     for (const id of ids) {
-      if (id && !project.assets.some(asset => asset.id === id && asset.kind === 'font')) continue;
-      if (!id && !defaultSource) continue;
-      void document.fonts.load(`16px ${id ? `"vns_${id}"` : 'vns_runtime_default'}`, '台词预览 Aa').catch(() => undefined);
+      if (!id || !project.assets.some(asset => asset.id === id && asset.kind === 'font')) continue;
+      void document.fonts.load('16px "vns_' + id + '"', '台词预览 Aa').catch(() => undefined);
     }
   }, [warmDialogue, css, project.ui]);
   return <style>{css}</style>;

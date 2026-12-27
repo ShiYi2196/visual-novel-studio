@@ -1,6 +1,5 @@
+import { uiValueStackDependencies } from '../src/core/ui-repeat-spec';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
 import { uiDesignPageSnapshot } from '../src/core/ui-design-page-preview';
@@ -12,9 +11,6 @@ import { evaluateUiValueStack, uiValueStackProblem } from '../src/core/ui-value-
 import { uiValueStackSchema, type UiValueStack } from '../src/core/ui-value-stack-schema';
 import { localComponentSourcesProjectFormat, pageAndBindingFormat, projectContentVersionProblem, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { collectReferences, rewriteReferences, uiValueStackShape, undescribedIdentities } from '../src/core/project-references';
-import { createUiValueStackRuntime, uiValueStackDependencies } from '../src/runtime/ui-value-stack-runtime';
-import { createUiControllerPagePortRuntime } from '../src/runtime/ui-controller-page-port-runtime';
-import { createUiRuntime } from '../src/runtime/ui-runtime';
 import { uiInteractionConfirmationSchema } from '../src/core/ui-interaction-stack-schema';
 
 const content = (binding: 'title' | 'tooltip' | 'confirmation') => ({ version: 1 as const, type: 'string' as const, base: { kind: 'content' as const, binding } });
@@ -141,59 +137,4 @@ test('仅实际新来源提升格式42，固定绑定字面量不会被分享重
   assert.deepEqual(collectReferences(stack, uiValueStackShape), []);
   assert.deepEqual(undescribedIdentities(stack, uiValueStackShape, new Set(['title', 'tooltip', 'confirmation'])), []);
   assert.deepEqual(rewriteReferences(stack, uiValueStackShape, reference => reference.id + '_changed'), stack);
-});
-
-test('生成Python与TS的动态标题、悬停和双确认实例一致，失效实例不能读取其他弹窗', () => {
-  const project = fixture();
-  project.ui.customPages[0].components.push(text('message', content('confirmation')));
-  const stacks = { title: content('title'), tooltip: content('tooltip'), confirmation: content('confirmation') };
-  const expected = ['即时提示', '', '第一实例', '', '兼容提示'].map((value, index) => index < 2
-    ? evaluateUiValueStack(project, stacks.tooltip, { content: { tooltip: value } })
-    : evaluateUiValueStack(project, stacks.confirmation, { page: { id: 'popup', dialog: true, instance: index, inputs: index === 4 ? {} : { message: value }, variables: {} }, content: { confirmation: value } }));
-  const source = `import json
-if True:
-${createUiControllerPagePortRuntime([])}${createUiValueStackRuntime(project)}
-stacks = json.loads(${JSON.stringify(JSON.stringify(stacks))})
-hover = '即时提示'
-GetTooltip = lambda: hover
-vn_ui_interface_recovery = {}
-vn_ui_interface_key = lambda task: ('page', task['page'], task['pageToken'])
-vn_bp_task_alive = lambda task: task['pageToken'] != 99
-vn_ui_interface_records = {}
-results = [vn_ui_value_stack(stacks['tooltip'])]
-hover = None
-results.append(vn_ui_value_stack(stacks['tooltip']))
-for token, message in [(2, '第一实例'), (3, ''), (4, '兼容提示')]:
-    owner = ('page', 'popup', token)
-    task = dict(page='popup', pageToken=token, native=dict(message=message, confirmation=True))
-    vn_ui_interface_records[owner] = dict(version=1, task=task, confirmation=True, inputs={} if token == 4 else dict(message=message))
-    results.append(vn_ui_value_stack(stacks['confirmation'], dict(owner=owner)))
-assert vn_ui_value_stack(stacks['title']) == ${JSON.stringify(project.name)}
-for invalid in [False, 1, [], {}]:
-    hover = invalid
-    try:
-        vn_ui_value_stack(stacks['tooltip'])
-        raise AssertionError('invalid tooltip accepted')
-    except VnUiValueStackError: pass
-owner = ('page', 'popup', 99)
-vn_ui_interface_records[owner] = dict(version=1, task=dict(page='popup', pageToken=99), inputs=dict(message='不能读取'))
-assert vn_ui_value_stack(stacks['confirmation'], dict(owner=owner)) == ''
-print(json.dumps(results))
-`;
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { input: source, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
-  assert.deepEqual(JSON.parse(result.stdout), expected);
-});
-
-test('自定义页面的悬停提示按实际页面宿主去重，不依赖use子屏幕被误当顶层窗口', () => {
-  const project = fixture();
-  assert.doesNotMatch(createUiRuntime(project), /def vn_ui_authored_tooltip_visible/);
-  project.ui.customPages[1].components.push(text('hint', content('tooltip')));
-  const runtime = createUiRuntime(project);
-  assert.match(runtime, /vn_ui_tooltip_custom_pages = \["normal"\]/);
-  assert.match(runtime, /visible_pages = vn_ui_visible_page_order\(\)/);
-  assert.match(runtime, /vn_ui_confirmation_current\(page_id\)/);
-  assert.match(runtime, /and not vn_ui_authored_tooltip_visible\(\)/);
-  assert.doesNotMatch(runtime, /vn_ui_tooltip_screens = \["vn_custom_page_normal"\]/);
 });

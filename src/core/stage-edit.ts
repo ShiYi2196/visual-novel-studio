@@ -2,6 +2,7 @@ import { cloneData } from "./project-mutation";
 import { projectGraphs, addProjectGraphs } from './project-resources';
 import { setAfterOffsets, setMoveOffsets, nodeMoveOffsets, supportsEntranceOffsets } from './move-offsets';
 import { availableBlueprintName } from './blueprint-names';
+import { isObjectEventAction } from './object-event-actions';
 import { blueprintFromPerformance, rawSavedBlueprintAction } from './blueprint-authoring';
 import type { PreviewActionOrigin } from './preview-actions';
 import { actionSchema, type Project, type StageAction } from './model';
@@ -22,6 +23,8 @@ import { applyTextScript, linePerformanceText, playbackText, standaloneText, pro
 import { dialogueMarkupRows, dialogueMarkupDeclarationRows } from './text-spans';
 import { firstMusicTrack } from './music-tracks';
 import { rewriteCommentedRows, scanTextComments } from './text-comments';
+import { insertTextDirectives } from './text-directive-insertion';
+import { sameProjectValue } from './project-history';
 
 export type StageCommit = (label: string, edit: (project: Project) => void) => { source: string; sourceMap: TextSourceLocation[] } | undefined;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -45,7 +48,7 @@ function editDynamicEntrance(project: Project, origin: PreviewActionOrigin | und
   if (origin?.direct) {
     const actions = origin.sceneId ? project.scenes.find(scene => scene.id === origin.sceneId)?.entryActions : lineFor(project, origin)?.actions;
     const source = actions?.[origin.actionIndex];
-    if (source?.kind === 'show' && (source.moveOffsets || !source.characterId)) { setMoveOffsets(source, phase, current, patch); return true; }
+    if (source?.kind === 'show' && (source.moveOffsets || !source.characterId || source.afterBlueprintId)) { setMoveOffsets(source, phase, current, patch); return true; }
   }
   const graph = projectGraphs(project).find(graph => graph.id === origin?.blueprintId);
   const node = graph?.nodes.find(node => node.id === origin?.blueprintNodeId);
@@ -209,11 +212,20 @@ export function setStageAction(project: Project, selection: PreviewSelection, ac
   const line = lineFor(project, selection);
   if (!line) return;
   const musicTrack = (value: StageAction) => value.kind === 'music' || value.kind === 'stopMusic' ? value.track ?? firstMusicTrack : undefined;
-  const track = musicTrack(action);
-  const index = lastIndex(line.actions, item => item.kind === action.kind && musicTrack(item) === track && (!actorAction(action) || actorKeyOf(item) === actorKeyOf(action)));
-  const overwritten = index < 0 || line.actions.slice(index + 1).some(item => opaque(item) || track !== undefined && musicTrack(item) === track || actorAction(action) && affectsActor(item, actorKeyOf(action)!));
+  const visualId = (value: StageAction) => value.kind === 'visual' || value.kind === 'hideVisual' ? value.instanceId : undefined;
+  const actorId = (value: StageAction) => value.kind === 'playActorMotion' ? actorKey(value) : actorKeyOf(value);
+  const track = musicTrack(action), visual = visualId(action), actor = actorId(action);
+  const index = lastIndex(line.actions, item => item.kind === action.kind && musicTrack(item) === track && visualId(item) === visual && actorId(item) === actor);
+  const overwritten = index < 0 || line.actions.slice(index + 1).some(item => opaque(item)
+    || track !== undefined && musicTrack(item) === track
+    || actor !== undefined && affectsActor(item, actor)
+    || visual !== undefined && (item.kind === 'background' || visualId(item) === visual));
   if (overwritten) line.actions.push(action);
-  else line.actions[index] = action;
+  else {
+    const previous = line.actions[index];
+    line.actions[index] = isObjectEventAction(previous) && previous.afterBlueprintId && isObjectEventAction(action) && !action.afterBlueprintId
+      ? { ...action, afterBlueprintId: previous.afterBlueprintId, ...(previous.afterBlueprintInputs && { afterBlueprintInputs: previous.afterBlueprintInputs }) } : action;
+  }
 }
 
 /** A drag edits an animation's destination when it owns the final pose. */
@@ -412,6 +424,48 @@ export function patchStageSource(before: Project, after: Project, source: string
     }
   }
   return rewriteCommentedRows(source, (row, index) => [...(insert.get(index) ?? []), ...(remove.has(index) ? [] : [row])]) + (insert.has(rows.length) ? '\n' + insert.get(rows.length)!.join('\n') : '');
+}
+
+export function synchronizedStageSource(before: Project, after: Project, read: typeof applyTextScript = applyTextScript): string {
+  const source = before.scriptText?.content;
+  if (source === undefined) throw new Error('当前工程没有文本剧本。');
+  const parsed = read(before, source);
+  if (parsed.issues.some(issue => issue.severity === 'error') || projectToText(parsed.project) !== projectToText(before)) {
+    throw new Error('剧本文本有尚未同步的修改，请先同步剧本。');
+  }
+  const expected = projectToText(after);
+  const matches = (candidate: string) => {
+    const verified = read(after, candidate);
+    return !verified.issues.some(issue => issue.severity === 'error') && projectToText(verified.project) === expected;
+  };
+  const appended = appendedStageSource(before, after, source, parsed.sourceMap);
+  if (appended !== undefined && matches(appended)) return appended;
+  const patched = patchStageSource(before, after, source, parsed.sourceMap, parsed.nodeLocations);
+  if (matches(patched)) return patched;
+  throw new Error('无法在原剧本中准确定位这次演出。请检查目标台词和演出指令，本次修改未保存。');
+}
+
+function appendedStageSource(before: Project, after: Project, source: string, sourceMap: TextSourceLocation[]): string | undefined {
+  const changed = after.nodes.filter((node, index) => node.kind === 'passage' && !sameProjectValue(before.nodes[index], node));
+  if (changed.length !== 1 || changed[0].kind !== 'passage') return;
+  const node = changed[0];
+  const prior = before.nodes.find(item => item.id === node.id);
+  if (prior?.kind !== 'passage') return;
+  const lines = node.lines.filter((line, index) => !same(line.actions, prior.lines[index]?.actions));
+  if (lines.length !== 1) return;
+  const line = lines[0], previous = prior.lines.find(item => item.id === line.id);
+  if (!previous || line.silent || line.actions.length <= previous.actions.length || !same(previous.actions, line.actions.slice(0, previous.actions.length))) return;
+  const locations = sourceMap.filter(location => !location.reference && location.nodeId === node.id && location.lineId === line.id);
+  const dialogue = locations.find(location => location.actionCount === undefined);
+  if (!dialogue) return;
+  const rows = source.split(/\r\n?|\n/);
+  const position = dialogue.sourceLine - 1;
+  const lastAction = locations.filter(location => !location.playback && location.actionCount === previous.actions.length).at(-1);
+  const insertion = lastAction?.sourceLine ?? dialogueMarkupDeclarationRows(rows, position).at(-1) ?? position;
+  const commands = linePerformanceText(after, node, { ...line, actions: line.actions.slice(previous.actions.length) });
+  if (commands.some(command => command.startsWith('@演出实例：'))) return;
+  if (insertion < 0 || insertion >= rows.length) return;
+  return insertTextDirectives(source, new Set([insertion]), commands).source;
 }
 
 /** Apply text and a visual edit in one history entry, so undo restores both together. */

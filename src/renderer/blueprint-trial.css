@@ -1,0 +1,58 @@
+.blueprint-trial { min-width: 0; margin: 12px 0 0; border-top: 1px solid var(--editor-border); padding-top: 8px; }
+.blueprint-trial-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; padding: 6px 0 4px; }
+.blueprint-trial .text-button, .blueprint-trial-actions .small-button { display: inline-flex; align-items: center; justify-self: start; gap: 5px; }
+.blueprint-trial :is(.text-button, .icon-button, .small-button):focus-visible { outline: 2px solid var(--editor-accent); outline-offset: 1px; }
+.blueprint-trial-body > .blueprint-note, .blueprint-trial-body > p { margin: 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.blueprint-trial-input, .blueprint-trial-output { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; font-size: 12px; }
+.blueprint-trial-input > :last-child, .blueprint-trial-output output { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.blueprint-trial-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.blueprint-trial-actions .icon-button { flex: 0 0 28px; width: 28px; height: 28px; }
+.blueprint-trial-start { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.blueprint-trial-start summary { cursor: pointer; line-height: 24px; }
+.blueprint-trial-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 232px; overflow: auto; padding: 4px 3px; }
+.blueprint-trial-result, .blueprint-trial-values { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.blueprint-trial-result { border-top: 1px solid var(--editor-border); padding-top: 8px; }
+.blueprint-trial :is(.blueprint-trial-result, .blueprint-trial-steps) { scroll-margin-block: 12px; }
+.blueprint-trial-output { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; }
+.blueprint-trial-output output { font-size: 14px; font-weight: 600; }
+.blueprint-trial-result output { color: var(--editor-text); white-space: pre-wrap; }
+.blueprint-trial-writes { display: grid; gap: 4px; color: var(--editor-muted); font-size: 12px; }
+.blueprint-trial-problem, .blueprint-trial-readings { display: grid; min-width: 0; gap: 4px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.blueprint-trial-problem .text-button { min-width: 0; max-width: 100%; height: auto; white-space: normal; text-align: left; }
+.blueprint-trial-problem svg { flex: none; }
+.blueprint-trial-readings { max-height: 112px; overflow: auto; padding: 5px 8px; border-left: 2px solid var(--editor-border); white-space: pre-wrap; }
+.blueprint-trial-readings > :first-child { color: var(--editor-muted); }
+.blueprint-trial-error { color: var(--danger, #d56a65); overflow-wrap: anywhere; }
+.blueprint-trial-error button { color: inherit; }
+.blueprint-trial-steps { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.blueprint-trial-controls { justify-content: space-between; gap: 2px; color: var(--editor-muted); font-variant-numeric: tabular-nums; }
+.blueprint-trial-controls .text-button { min-height: 26px; padding: 0 2px; gap: 1px; font-size: inherit; }
+.blueprint-trial-controls .text-button:disabled { cursor: default; }
+.blueprint-trial-route { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 216px; min-width: 0; overflow: auto; margin: 0; padding-left: 36px; font-variant-numeric: tabular-nums; }
+.blueprint-trial-route li::marker { color: var(--editor-muted); }
+.blueprint-trial-route button { width: 100%; min-height: 24px; padding: 3px 6px; border-radius: 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; font: inherit; }
+.blueprint-trial-route button:is(:focus-visible, [aria-current="step"]) { outline: 2px solid var(--editor-accent); outline-offset: -2px; }
+.blueprint-trial-steps:has(.blueprint-trial-inspect) .blueprint-trial-route { max-height: 144px; }
+.blueprint-trial-inspect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; margin: 2px 0 6px; padding-top: 5px; border-top: 1px solid var(--editor-border); font-size: 12px; color: var(--editor-muted); overflow-wrap: anywhere; }
+.blueprint-trial-inspect > .text-button { display: flex; align-items: center; padding: 3px 2px; gap: 5px; min-width: 0; max-width: 100%; height: auto; white-space: normal; text-align: left; font-size: inherit; }
+.blueprint-trial-inspect svg { flex: none; }
+.blueprint-trial-call { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; max-height: 180px; overflow: auto; padding: 6px 7px; border-left: 2px solid var(--blueprint-debug-call-stack); line-height: 1.5; }
+.blueprint-trial-call > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.blueprint-trial-call :is(strong, output) { color: var(--editor-text); }
+.blueprint-trial-call output { max-width: 55%; white-space: pre-wrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.blueprint-trial-wires { min-width: 0; max-height: 208px; overflow: auto; overscroll-behavior: contain; }
+.blueprint-trial-wires button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: baseline; gap: 2px 6px; padding: 5px 7px; height: auto; color: var(--editor-text); text-align: left; font: inherit; line-height: 1.4; border-radius: 4px; }
+.blueprint-trial-wires button > :is(small, span) { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.blueprint-trial-wires button > span:nth-child(2) { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; max-width: 10em; white-space: pre; }
+.blueprint-trial-wires small { grid-column: 1 / -1; font-size: 11px; color: var(--editor-muted); }
+.blueprint-trial-wires button:hover { background: color-mix(in srgb, var(--editor-accent) 10%, transparent); }
+.blueprint-trial-wires button:is(:focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--blueprint-debug-call-stack); outline-offset: -2px; }
+.generic-blueprint-workspace .react-flow__edge.blueprint-trial-edge:not(.selected) .react-flow__edge-path {
+  stroke: var(--blueprint-debug-call-stack) !important;
+  stroke-width: 3.5px !important;
+  stroke-linecap: round;
+  stroke-dasharray: 8 5;
+}
+@media (forced-colors: active) {
+  .generic-blueprint-workspace .react-flow__edge.blueprint-trial-edge:not(.selected) .react-flow__edge-path { stroke: Highlight !important; }
+}

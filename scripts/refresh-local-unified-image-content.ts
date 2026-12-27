@@ -6,7 +6,7 @@ import { assetFiles } from '../src/core/model';
 import { assetSourcePath, atomicWrite, parseProject } from '../src/desktop/project-store';
 import { readExtensionFolder } from '../src/desktop/extension-library';
 import { ExtensionLibraryLocation } from '../src/desktop/extension-library-location';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { exportHungryLambLocal } from './create-hungry-lamb-extension';
 import { hungryLambLocal } from './lib/hungry-lamb-interface';
 import { refreshUnifiedImageContent } from './lib/unified-image-content';
@@ -31,7 +31,7 @@ const beforeProject = parseProject(source).project, afterProject = parseProject(
 for (const key of Object.keys(beforeProject).filter(key => key !== 'ui')) {
   assert.deepEqual(afterProject[key as keyof typeof afterProject], beforeProject[key as keyof typeof beforeProject], key);
 }
-const errors = (project: typeof afterProject) => compileProject(project).diagnostics.filter(issue => issue.severity === 'error');
+const errors = (project: typeof afterProject) => validateProject(project).filter(issue => issue.severity === 'error');
 assert.deepEqual(errors(afterProject), errors(beforeProject));
 const media = await Promise.all(beforeProject.assets.flatMap(asset => assetFiles(asset).map(async relative => {
   const file = assetSourcePath(path.dirname(templateFile), asset, relative);
@@ -67,9 +67,9 @@ if (apply) {
   const manifest = await library.withLibraryWrite(() => library.library.add(path.join(packageFolder, 'extension.vns.json')));
   packageReport = { source: sourceFolder, sourceVersion: packageSource.manifest.version, sourceHashes, sourceUnchanged: true,
     target: packageFolder, version: manifest.version, registered: true, library: library.library.root,
-    pages: manifest.provides.filter(item => item.kind === 'page').length, mediaFiles: manifest.files.length, compilerErrors: [] };
+    pages: manifest.provides.filter(item => item.kind === 'page').length, mediaFiles: manifest.files.length, validationErrors: [] };
 }
 const report = { status: 'passed', applied: apply, template: { file: templateFile, changed, before, after, backup: changed.length && apply ? backup : undefined,
-  mediaReferences: media.length, mediaUnchanged: true, storyAndIdentityUnchanged: true, compilerErrors: errors(afterProject) }, package: packageReport };
+  mediaReferences: media.length, mediaUnchanged: true, storyAndIdentityUnchanged: true, validationErrors: errors(afterProject) }, package: packageReport };
 await fs.writeFile(path.join(output, apply ? 'applied.json' : 'preview.json'), JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report, null, 2));

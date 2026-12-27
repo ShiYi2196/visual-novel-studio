@@ -5,7 +5,6 @@ import { searchStory, storySearchIndex } from '../src/core/story-search';
 import { validateProject } from '../src/core/validate';
 import { targets } from '../src/core/model';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 test('starter template has two reachable endings, independent IDs and an editable text round trip', () => {
   const project = createBranchingProject('新故事'), another = createBranchingProject('另一个故事');
@@ -21,7 +20,7 @@ test('starter template has two reachable endings, independent IDs and an editabl
   assert.deepEqual(parsed.issues, []);
   assert.equal(parsed.project.nodes.filter(node => node.kind === 'end').length, 2);
   assert.equal(parsed.project.nodes.filter(node => node.kind === 'choice').length, 1);
-  assert.deepEqual(compileProject(parsed.project).diagnostics, []);
+  assert.deepEqual(validateProject(parsed.project), []);
 });
 
 test('story search identifies exact repeated dialogue lines and combines speaker and chapter keywords', () => {

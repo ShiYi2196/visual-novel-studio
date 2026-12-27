@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createProject, editableUiComponent, effectiveUiComponents, projectSchema, type Diagnostic, type Project, type UiComponent } from '../src/core/model';
 import { projectDraftSchema } from '../src/core/project-draft-schema';
+import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
 import { duplicateUiSubtree } from '../src/core/ui-hierarchy';
 import { createContentFolder, moveContent, removeContentSelection } from '../src/core/content-browser';
 import { projectForExport } from '../src/core/export-assets';
@@ -21,20 +22,22 @@ function install(project: Project, owner: Owner, textStyles?: TextStyles) {
   // safety must still see them instead of silently clearing authored data.
   const component: UiComponent = {
     id: `list_${owner}`, kind: owner === 'custom' ? 'panel' : 'saveSlots', page: owner === 'custom' ? 'custom' : 'save',
-    text: '', x: .1, y: .1, width: .8, height: .7,
+    objectId: `owner_${owner}`, text: '', x: 0, y: 0, width: 1, height: 1,
     list: textStyles ? { textStyles } : {},
   };
   const location: NonNullable<Diagnostic['ui']> = { page: component.page, componentId: component.id };
-  if (owner === 'base') project.ui.components = [component];
+  const components: UiComponent[] = [component, { id: component.objectId!, objectRoot: true, kind: 'panel', page: component.page, text: '', x: .1, y: .1, width: .8, height: .7 }];
+  if (owner === 'base') project.ui.components = components;
   else if (owner === 'derived') {
     project.ui.instances = [{ id: 'parent_scheme', name: '父方案', components: [] }, {
-      id: 'derived_scheme', name: '派生方案', baseUiId: 'parent_scheme', components: [component],
+      id: 'derived_scheme', name: '派生方案', baseUiId: 'parent_scheme', components,
     }];
     location.instanceId = 'derived_scheme';
   } else {
-    project.ui.customPages = [{ id: 'custom_page', name: '自定义页面', modal: true, components: [component] }];
+    project.ui.customPages = [{ id: 'custom_page', name: '自定义页面', modal: true, components }];
     location.customPageId = 'custom_page';
   }
+  requireProjectFormat(project, pageAndBindingFormat(project));
   return { component, location };
 }
 
@@ -116,7 +119,8 @@ test('release selection keeps all list-part fonts, including dormant schemes, an
 
 test('subtree copies and first inherited edits detach nested list styles while preserving font identities', () => {
   const project = fixture(), original = project.ui.components[0], before = structuredClone(original.list);
-  const [copy] = duplicateUiSubtree(project.ui.components, original.id, () => 'copied_list');
+  let serial = 0;
+  const copy = duplicateUiSubtree(project.ui.components, original.objectId!, () => `copied_list_${++serial}`).find(item => item.kind === 'saveSlots')!;
   assert.deepEqual(copy.list, original.list);
   copy.list!.textStyles!.caption!.fontSize = 43;
   assert.deepEqual(original.list, before);

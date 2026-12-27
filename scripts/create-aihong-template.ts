@@ -126,7 +126,7 @@ image('ai_dialogue_background', 'say', `${dialogue}/MessageWindowCanvas/Image`);
 text('ai_dialogue_speaker', 'say', `${dialogue}/MessageTexts/NameText`, 'speaker');
 text('ai_dialogue_text', 'say', `${dialogue}/MessageTexts/MessageText (1)`, 'dialogue');
 // The original controller moves this icon to the end of the text at runtime.
-// Use Ren'Py's native click-to-continue placement instead of its offscreen prefab position.
+
 project.ui.continueIndicatorId = asset(ui.localizedSprite(ui.node(`${dialogue}/MessageTexts/MessageText (1)/IconRoot/IconBrPage`)));
 project.ui.continueIndicatorWidth = 42;
 // UtageUguiMainGame.Update routes Escape to OnTapConfig in the original game.

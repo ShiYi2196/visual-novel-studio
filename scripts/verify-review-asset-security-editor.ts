@@ -12,8 +12,6 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 assert.equal(path.relative(root, await fs.realpath('.')), '', '从编辑器目录启动。');
 assert.equal(process.platform, 'win32');
 assert.ok(!process.env.VNS_INSTALLED_EXE, '仅支持隔离的开发版 Electron。');
-const sdk = path.resolve(process.env.VNS_RENPY_SDK ?? 'E:\\Tools\\renpy-8.5.3-sdk');
-assert.match(sdk, /^[a-z]:\\/i, '验收使用本机 SDK。');
 const display: AuthorUiWindow = { theme: 'codexLight', width: 1440, height: 900, scale: 1 };
 let parent = root;
 for (const segment of ['artifacts', 'code-review-fixes-2026-11-29', 'asset-security']) {
@@ -24,12 +22,12 @@ for (const segment of ['artifacts', 'code-review-fixes-2026-11-29', 'asset-secur
 const output = await fs.mkdtemp(path.join(parent, 'run-'));
 assert.equal(path.relative(output, await fs.realpath(output)), '');
 const profile = path.join(output, 'profile');
-const isolated = { VNS_RENPY_SDK: sdk, APPDATA: path.join(profile, 'appdata'), LOCALAPPDATA: path.join(profile, 'localappdata') };
+const isolated = { APPDATA: path.join(profile, 'appdata'), LOCALAPPDATA: path.join(profile, 'localappdata') };
 const previous = Object.fromEntries(Object.keys(isolated).map(key => [key, process.env[key]]));
 const checks: { name: string; milliseconds: number }[] = [], screenshots: string[] = [], errors: string[] = [];
 const record: AuthorUiProcess = { normalCloseRequested: false, closeObserved: false, fallback: false };
 const evidence: Record<string, unknown> = {};
-const report: Record<string, unknown> = { status: 'running', sdk, process: record, checks, screenshots, errors, evidence };
+const report: Record<string, unknown> = { status: 'running', process: record, checks, screenshots, errors, evidence };
 let phase = '准备隔离工程', fixture: AuthorUiFixture | undefined, app: ElectronApplication | undefined, page: Page | undefined;
 let probe: ReviewAssetProbe | undefined;
 
@@ -64,8 +62,6 @@ try {
   application.context().on('weberror', event => errors.push(event.error().message));
   const main = page = await application.firstWindow();
   report.desktop = await readyAuthorUiWindow(application, main, root, prepared, display, record);
-  const actualSdk = await main.evaluate(async () => (await window.studio!.environment()).sdkPath);
-  assert.ok(actualSdk); assert.equal(path.relative(actualSdk, sdk), '');
   await checkReviewAssetSecurity({ root, output, fixtureDirectory: prepared.fixtureDirectory, profile, projectFile: prepared.projectFile, project: prepared.project, app: application, page: main, capture, evidence,
     async check(name, run) { phase = name; const start = Date.now(); await run(); checks.push({ name, milliseconds: Date.now() - start }); console.log(name); },
   }, source, read => { probe = read; });
@@ -81,7 +77,7 @@ try {
     try {
       if (page && !page.isClosed()) await page.evaluate(() => window.studio?.controlPreview?.('stop'));
       if (probe) {
-        await expect.poll(async () => (await probe!()).renpy.every(run => run.closed)).toBe(true);
+        await expect.poll(async () => (await probe!()).games.every(run => run.closed)).toBe(true);
         evidence.io = await probe(); childrenStopped = true;
       }
     } catch (error) { Object.assign(report, { status: 'failed', childCloseError: errorDetail(error) }); }

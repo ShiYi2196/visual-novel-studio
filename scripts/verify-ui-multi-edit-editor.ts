@@ -233,7 +233,9 @@ try {
   await fs.mkdir(path.join(path.dirname(projectFile), 'assets'), { recursive: true });
   authorHash = hash(await fs.readFile(authorFile)); report.authorSha256Before = authorHash;
   report.buildBefore = await builtFiles();
-  for (const [suffix, file] of [['a', 'sdk-fonts/SourceHanSansLite.ttf'], ['b', 'renpy/common/DejaVuSans.ttf'], ['c', 'renpy/common/DejaVuSans-Bold.ttf']]) await fs.copyFile(path.join(root, 'resources/runtime', file), path.join(path.dirname(projectFile), 'assets/font-' + suffix + '.ttf'));
+  for (const [suffix, file] of [['a', 'segoeui.ttf'], ['b', 'arial.ttf'], ['c', 'consola.ttf']]) {
+    await fs.copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'Fonts', file), path.join(path.dirname(projectFile), 'assets/font-' + suffix + '.ttf'));
+  }
   await saveProject(projectFile, projectSchema.parse(project)); baseline = await read(); saved = baseline; report.fixtureSha256Before = hash(await fs.readFile(projectFile)); await launch();
 
   await check('真实框选打开共同面板：混合值、同值不同来源、上通用下功能', async () => {

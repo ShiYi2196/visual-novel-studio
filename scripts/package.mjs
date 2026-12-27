@@ -1,33 +1,37 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { promises as fs } from 'node:fs';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { prepareBuilderTools } from './prepare-builder-tools.mjs';
-import { prepareNotices } from './prepare-notices.mjs';
+import { godotBinaries, godotLicenseDirectory, prepareGodot } from './prepare-godot.mjs';
+import { checkBundledExtensions } from './lib/bundled-extension-check.mjs';
 
 const require = createRequire(import.meta.url);
 async function run(script, args = [], env = process.env) {
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [script, ...args], { stdio: 'inherit', windowsHide: true, env });
     child.on('error', reject);
-    child.on('close', code => code === 0 ? resolve() : reject(new Error(`Build failed: ${script} (${code})`)));
+    child.on('close', code => code === 0 ? resolve() : reject(new Error(`构建失败，${script} 退出码为 ${code}。`)));
   });
 }
-await fs.access('resources/runtime/renpy.py');
-for (const folder of ['studio.base-1.1.0', 'studio.tide-archive-1.3.0']) {
-  for (const file of ['project.vns.json', 'extension.vns.json']) await fs.access(`resources/extensions/${folder}/${file}`);
+const resources = require('../package.json').build.extraResources.find(entry => entry.from === 'resources' && entry.to === 'resources');
+const resourceRoot = path.resolve('resources');
+if (!resources?.filter?.length) throw new Error('请在 package.json 中指定发行资源清单。');
+await checkBundledExtensions(resourceRoot, resources.filter);
+const builder = createRequire(require.resolve('electron-builder/package.json'));
+const { FileMatcher } = builder('app-builder-lib/out/fileMatcher.js');
+const included = new FileMatcher(resourceRoot, resourceRoot, value => value, resources.filter).createFilter();
+await prepareGodot();
+for (const relative of [
+  'CONTENT-NOTICES.md', godotLicenseDirectory + '/LICENSE.txt',
+  ...godotBinaries.map(name => 'godot-bin/' + name), 'godot/project.godot', 'godot/main.tscn',
+  'godot/player.gd', 'godot/story.gd', 'godot/blueprint_vm.gd', 'godot/tools/pack.gd',
+]) {
+  const file = path.join(resourceRoot, relative);
+  if (!included(file, { isDirectory: () => false })) throw new Error('发行资源清单未包含 ' + relative);
+  const info = await fs.lstat(file);
+  if (!info.isFile() || !info.size) throw new Error('发行资源缺失或为空，' + relative);
 }
-await fs.access('resources/CONTENT-NOTICES.md');
-await fs.access('resources/spine/vns_spine.py');
-const spineBuild = JSON.parse(await fs.readFile('resources/spine/build.json', 'utf8'));
-if (createHash('sha256').update(await fs.readFile('resources/spine/vns_spine.dll')).digest('hex') !== spineBuild.sha256) throw new Error('Spine runtime checksum differs from its build record. Run pnpm spine:build.');
-const androidSpine = JSON.parse(await fs.readFile('resources/spine/android/build.json', 'utf8'));
-for (const abi of ['armeabi-v7a', 'arm64-v8a', 'x86_64']) {
-  if (createHash('sha256').update(await fs.readFile(`resources/spine/android/${abi}/libvns_spine.so`)).digest('hex') !== androidSpine.files[abi]) throw new Error(`Android Spine runtime checksum differs for ${abi}. Run pnpm spine:build:android.`);
-}
-await prepareNotices();
-await run('scripts/build-single-exe.mjs');
 await run(require.resolve('typescript/bin/tsc'), ['--noEmit']);
 await run(path.join(path.dirname(require.resolve('vite/package.json')), 'bin', 'vite.js'), ['build']);
 await import('./build-desktop.mjs');

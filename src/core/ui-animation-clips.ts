@@ -1,5 +1,5 @@
 import { uiPageNames } from './ui-names';
-import { effectiveUiComponents, makeId, uiAnimationClipSchema, type Project, type UiAnimationClip, type UiAnimationTrack, type UiComponent } from './model';
+import { effectiveUiComponents, makeId, uiAnimationClipSchema, type BlueprintGraph, type Project, type UiAnimationClip, type UiAnimationTrack, type UiComponent } from './model';
 import { uiAnimationValue, validUiAnimation, type UiAnimationProperty } from './ui-animation';
 import { applyUiPropertySnapshot, uiProperties, uiPropertyApplies } from './ui-properties';
 
@@ -30,8 +30,13 @@ export function uiClipComponents(project: Project, clip: Pick<UiAnimationClip, '
   if (!clip.pageId.startsWith('ui:')) return project.ui.customPages.find(p => p.id === clip.pageId)?.components ?? [];
   return effectiveUiComponents({...project.ui, activeInstanceId: clip.uiInstanceId === 'base' ? undefined : clip.uiInstanceId}).filter(c => 'ui:' + c.page === clip.pageId);
 }
+export function uiAnimationMatchesGraph(clip: UiAnimationClip, graph: Pick<BlueprintGraph, 'uiPageId' | 'uiInstanceId'>) {
+  return (!graph.uiPageId || clip.pageId === graph.uiPageId)
+    && (!clip.pageId.startsWith('ui:') || !graph.uiInstanceId || (clip.uiInstanceId ?? 'base') === graph.uiInstanceId);
+}
 export function uiPageAnimations(project: Project, pageId: string): UiAnimationClip[] {
-  return (project.ui.animations ?? []).filter(a => a.pageId === pageId && (!pageId.startsWith('ui:') || (a.uiInstanceId ?? 'base') === (project.ui.activeInstanceId ?? 'base')));
+  const scope = { uiPageId: pageId, uiInstanceId: project.ui.activeInstanceId ?? 'base' };
+  return (project.ui.animations ?? []).filter(clip => uiAnimationMatchesGraph(clip, scope));
 }
 export function uiAnimationInitial(component: UiComponent, property: UiAnimationProperty): number {
   const definition = uiProperties[property];

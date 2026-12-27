@@ -5,7 +5,9 @@ import { createBlueprintGraph } from '../../src/core/blueprint';
 import type { Project } from '../../src/core/model';
 import { stageObjectId } from '../../src/core/stage-object-schema';
 import { createVisualObject } from '../../src/core/visual-object';
+import { componentEngineIds } from './component-engine-fixture';
 import { openUiPreviewWindow } from './ui-preview-window';
+import { openUiPageSettings } from './ui-design-controls';
 
 export function addEngineComponentStageFixture(project: Project) {
   const pageId = 'qa_stage_author_page', stageDefinitionId = 'qa_stage_author_component', title = '舞台组件 · 同一实例';
@@ -18,9 +20,11 @@ export function addEngineComponentStageFixture(project: Project) {
   const stageActor = project.nodes.flatMap(node => node.kind === 'passage' ? node.lines.flatMap(line => line.actions) : []).find(action => action.kind === 'show' && action.characterId === stageCharacter.id);
   assert.ok(stageActor?.kind === 'show');
   const actorId = stageObjectId({ kind: 'actor', characterId: stageCharacter.id, instanceId: stageActor.instanceId });
-  const passage = project.nodes.find(node => node.kind === 'passage');
+  const passage = project.nodes.find(node => node.id === componentEngineIds.stageResult);
   assert.ok(passage?.kind === 'passage' && passage.lines.length);
-  const visual = { ...createVisualObject('solid'), instanceId: 'qa_stage_author_visual', name: '舞台大纲 · 灯塔', width: .2, height: .3, duration: 0, persistent: true };
+  const visual = { ...createVisualObject('solid'), instanceId: 'qa_stage_author_visual', name: '舞台大纲 · 灯塔', width: .36, height: .3, color: '#397c91', duration: 0, persistent: true };
+  visual.keyframes[0].x = .25;
+  visual.keyframes[0].y = .17;
   passage.lines[0].actions.push(visual);
   const visualId = stageObjectId({ kind: 'visual', instanceId: visual.instanceId });
   const source = 'function shown(strength: number): void { setState("strength", strength); }\nfunction clicked(): void { setState("strength", getStateNumber("strength") + 1); }';
@@ -33,7 +37,7 @@ export function addEngineComponentStageFixture(project: Project) {
     state: [{ id: 'strength', name: '当前强度', type: 'number', initial: 0 }],
   };
   project.blueprints.push(graph);
-  return { pageId, stageDefinitionId, stageDefinitionName: title, variableId, actorId, visualId, visualName: visual.name };
+  return { pageId, stageDefinitionId, stageDefinitionName: title, variableId, actorId, visualId, visualName: visual.name, passageId: passage.id, lineId: passage.lines[0].id };
 }
 
 type StageEditorCheck = ReturnType<typeof addEngineComponentStageFixture> & {
@@ -45,22 +49,20 @@ type StageEditorCheck = ReturnType<typeof addEngineComponentStageFixture> & {
 
 export async function checkEngineComponentStage(page: Page, config: StageEditorCheck) {
   await config.design(config.pageId);
-  const trigger = page.getByRole('button', { name: '页面选项', exact: true });
-  const options = page.getByRole('dialog', { name: '页面选项', exact: true });
-  await trigger.click();
-  const details = options.locator('.ui-stage-interaction-options');
-  await details.locator('summary').click();
-  await expect(options.getByRole('tree', { name: '只读舞台对象大纲' })).toHaveCount(0);
+  const settings = await openUiPageSettings(page);
+  const details = settings.locator('details[data-ui-inspector-group="page-stage-interaction"]');
+  await expect(details).toHaveCount(0);
+  await settings.getByRole('button', { name: '页面更多设置', exact: true }).click();
+  await page.getByRole('dialog', { name: '页面更多设置', exact: true }).getByRole('button', { name: '舞台玩法开发', exact: true }).click();
+  await expect(details.getByRole('tree', { name: '只读舞台对象大纲' })).toHaveCount(0);
   await details.getByRole('button', { name: '创建独立舞台玩法', exact: true }).click();
-  const choice = details.getByLabel('选择舞台交互试点', { exact: true });
-  const reopenOptions = async () => {
-    if (!(await options.isVisible())) await trigger.click();
-    if (!(await choice.isVisible())) await details.locator('summary').click();
-  };
+  const choice = details.getByLabel('选择玩法定义', { exact: true });
+  const reopenOptions = () => openUiPageSettings(page, '舞台交互玩法');
+  await reopenOptions();
   await expect(choice).toBeVisible();
   const gameId = await choice.inputValue();
   assert.ok(gameId);
-  await expect(details.getByText('此页的全屏背景会遮住舞台。', { exact: false })).toBeVisible();
+  await expect(details.getByText('独立页面会遮住原舞台。', { exact: false })).toBeVisible();
   await details.getByRole('button', { name: '改为叠加弹窗', exact: true }).click();
   const outline = details.getByRole('tree', { name: '只读舞台对象大纲' });
   await expect(outline.locator(`[data-stage-outline-id="${config.actorId}"]`)).toHaveCount(1);
@@ -70,8 +72,11 @@ export async function checkEngineComponentStage(page: Page, config: StageEditorC
   await details.getByRole('button', { name: '添加到本小游戏', exact: true }).click();
   const mount = details.locator(`[data-stage-object-id="${config.visualId}"]`);
   await mount.getByLabel('启用舞台点击热区', { exact: true }).check();
-  const width = mount.getByLabel(`${config.visualName}热区宽度`, { exact: true });
-  await width.fill('0.36'); await width.press('Tab');
+  for (const [label, value] of [['热区宽度', '0.36'], ['横向偏移', '-0.18'], ['纵向偏移', '-0.15']]) {
+    const input = mount.getByLabel(`${config.visualName}${label}`, { exact: true });
+    await input.fill(value);
+    await input.press('Tab');
+  }
   await mount.getByLabel(`为${config.visualName}添加组件`, { exact: true }).selectOption(config.stageDefinitionId);
   await mount.getByRole('button', { name: '挂载第二版组件', exact: true }).click();
   const instance = mount.locator('[data-stage-component-id]');
@@ -113,16 +118,25 @@ export async function checkEngineComponentStage(page: Page, config: StageEditorC
   assert.equal(game.uiPageId, config.pageId);
   assert.equal(stageObjectId(game.stageObjects[0].target), config.visualId);
   assert.equal(game.stageObjects[0].hotspot?.width, .36);
+  assert.equal(game.stageObjects[0].hotspot?.x, -.18);
+  assert.equal(game.stageObjects[0].hotspot?.y, -.15);
   assert.deepEqual(game.stageObjects[0].components[0].inputs.strength, { source: 'constant', value: 7 });
   assert.equal(saved.ui.customPages.find(item => item.id === config.pageId)?.opening?.presentation, 'overlay');
 
-  if (await options.isVisible()) await trigger.click();
   const preview = await openUiPreviewWindow(config.app, page);
   await preview.getByLabel('舞台玩法预演', { exact: true }).selectOption(gameId);
+  await preview.getByLabel('舞台参考段落', { exact: true }).selectOption(config.passageId);
+  await expect(preview.getByLabel('舞台参考台词', { exact: true })).toHaveValue(config.lineId);
   const state = preview.locator('.ui-stage-object-preview-state');
   await state.locator(':scope > summary').click();
   await expect(state.locator('[data-component-state-field="strength"]')).toHaveText('7');
-  await preview.locator(`[data-stage-hotspot="${config.visualId}"]`).click();
+  const hotspot = preview.locator(`[data-stage-hotspot="${config.visualId}"]`);
+  const visual = preview.locator(`[data-visual-instance="${game.stageObjects[0].target.instanceId}"] rect`);
+  await expect(visual).toBeInViewport({ ratio: 1 });
+  const shape = await visual.boundingBox(), area = await hotspot.boundingBox();
+  assert.ok(shape && area);
+  for (const key of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(shape[key] - area[key]) < 1, JSON.stringify({ shape, area }));
+  await hotspot.click();
   await expect(state.locator('[data-component-state-field="strength"]')).toHaveText('8');
   await config.capture('stage-pilot-live-component-state', preview);
   await preview.getByRole('button', { name: '恢复测试值', exact: true }).click();

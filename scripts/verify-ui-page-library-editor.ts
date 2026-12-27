@@ -91,11 +91,11 @@ try {
   record('常用列表隐藏备用和旧章节页；从下拉框或图标均能打开页面库，备用页跨设计/事件图保留且浏览不改工程。');
 
   phase = 'usage locations';
-  await openUiPageSettings(page!); await expect(button('查看页面使用位置')).toContainText('尚未接入');
-  await button('查看页面使用位置').click(); const usages = page!.getByRole('dialog', { name: '页面使用位置', exact: true });
-  await expect(usages).toContainText('尚未接入'); await page!.keyboard.press('Escape');
+  await openUiPageSettings(page!); await expect(button('页面入口')).toContainText('添加入口');
+  await button('页面入口').click(); const usages = page!.getByRole('dialog', { name: '页面入口', exact: true });
+  await expect(usages.getByLabel('何时打开')).toBeVisible(); await page!.keyboard.press('Escape');
   await picker().selectOption('preferences'); await openUiPageSettings(page!);
-  await expect(button('查看页面使用位置')).toContainText('Esc'); await button('查看页面使用位置').click();
+  await expect(button('页面入口')).toContainText('处打开'); await button('页面入口').click();
   await expect(usages).toContainText('Esc / 鼠标右键'); await expect(usages).toContainText('按钮');
   await usages.getByRole('button', { name: /^Esc \/ 鼠标右键打开/ }).click();
   const global = page!.getByRole('dialog', { name: '作品设置', exact: true }); await expect(global).toBeVisible();

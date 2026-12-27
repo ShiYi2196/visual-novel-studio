@@ -65,7 +65,7 @@ export const uiSystemPresenter: UiBuiltinComponentDescription = {
   fields: { role: { type: 'enum', name: '呈现用途', description: '页面可以有多种呈现用途。选择手动接线时，在「系统呈现接线」中为每个槽位指定目标。', defaultValue: 'say', options: [
     { value: 'main', label: '标题' }, { value: 'say', label: '对白' }, { value: 'choice', label: '选项' }, { value: 'save', label: '存读档' },
     { value: 'preferences', label: '设置' }, { value: 'voiceSettings', label: '角色音量' }, { value: 'pause', label: '暂停菜单' }, { value: 'history', label: '对话历史' },
-    { value: 'gallery', label: '画廊' }, { value: 'musicRoom', label: '音乐室' }, { value: 'voiceCollection', label: '语音收藏' }, { value: 'chapterSelect', label: '章节选择（旧用途）' },
+    { value: 'gallery', label: '画廊' }, { value: 'musicRoom', label: '音乐室' }, { value: 'voiceCollection', label: '语音收藏' }, { value: 'chapterSelect', label: '章节选择' },
     { value: 'chapterTitle', label: '章节标题（旧宿主）' }, { value: 'messageBox', label: '确认对话框' }, { value: 'staff', label: '制作人员' }, { value: 'keyboard', label: '虚拟键盘' },
     { value: 'flowchart', label: '剧情流程图' }, { value: 'gameOver', label: '游戏结束' },
   ].filter(option => !builtinUiPages[option.value as BuiltinUiPage].authoringRetired) } },

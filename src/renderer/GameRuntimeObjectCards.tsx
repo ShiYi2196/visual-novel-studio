@@ -1,11 +1,12 @@
-import { Boxes, Volume2 } from 'lucide-react';
+import { Boxes, Timer, Volume2 } from 'lucide-react';
 import { addGameRuntimeBuiltin, addGameRuntimeObject, gameRuntimeBuiltinNames, gameRuntimeComponentGraphProblem, gameRuntimeProblems } from '../core/game-runtime';
+import { attachGameRuntimeBlueprint, createGameRuntimeBlueprint, gameRuntimeBlueprintTemplates } from '../core/game-runtime-blueprint-authoring';
 import { gameRuntimeGraphExecutionProblem } from '../core/game-runtime-dispatch';
 import { gameRuntimeAuthoringBuiltinTypes, type GameRuntimeObject } from '../core/game-runtime-schema';
 import { gameRuntimeDisplayComponents, gameRuntimeVolumeRows } from '../core/game-runtime-volume-authoring';
 import { isGameRuntimeVolume } from '../core/game-runtime-bindings';
 import { GameRuntimeVolumeList } from './GameRuntimeVolumeList';
-import { makeId, type BlueprintGraph, type Project, type UiComponent } from '../core/model';
+import type { BlueprintGraph, Project, UiComponent } from '../core/model';
 import { projectGraphs } from '../core/project-resources';
 import { uiRuntimeComponentName } from '../core/ui-object-inventory';
 import { RuntimeComponentCard } from './GameRuntimeLogicEditor';
@@ -17,7 +18,7 @@ import { ComponentDefinitionMenu } from './ComponentDefinitionMenu';
 
 const builtinDescriptions = { audioSettings: '控制总音量、音乐、音效、环境音和语音。', windowSettings: '关联全屏状态与窗口尺寸。', dialogueSettings: '关联文字速度、自动播放、跳过与对白透明度。', characterVolumeList: '用列表设置各角色的音量或关联参数。' };
 
-export function gameRuntimeObjectCards(project: Project, pageId: string, root: UiComponent, commit: Commit, onParameter?: (id: string) => void, onDefinition?: (id: string) => void) {
+export function gameRuntimeObjectCards(project: Project, pageId: string, root: UiComponent, commit: Commit, onParameter?: (id: string) => void, onDefinition?: (id: string) => void, onReveal?: (groupId: string) => void) {
   if (pageId !== project.gameRuntime?.pageId || !root.objectRoot || root.parentId) return;
   const owner = project.gameRuntime.objects.find(object => object.uiObjectId === root.id);
   const graphs = new Map(projectGraphs(project).map(graph => [graph.id, graph]));
@@ -37,18 +38,20 @@ export function gameRuntimeObjectCards(project: Project, pageId: string, root: U
     problem: full ? '常驻对象或组件数量已达上限。' : undefined,
     select: () => edit('添加' + gameRuntimeBuiltinNames[type], (object, draft) => { addGameRuntimeBuiltin(draft, object.id, type); }),
   }));
-  const attach = (graph: BlueprintGraph) => {
+  const mount = (label: string, create: (draft: Project, objectId: string) => string) => {
     if (full) return '常驻对象或组件数量已达上限。';
-    return edit('添加常驻组件', (object, draft) => {
-      const current = new Map(projectGraphs(draft).map(graph => [graph.id, graph])), graphNow = current.get(graph.id);
-      if (!graphNow) throw new Error('组件定义已不存在。');
-      const problem = gameRuntimeComponentGraphProblem(graphNow) ?? gameRuntimeGraphExecutionProblem(graphNow, current);
-      if (problem) throw new Error(problem);
-      const id = makeId('gamecomponent');
-      const event = graphNow.componentDefinition?.version === 2 ? graphNow.componentDefinition.events?.[0]?.event : undefined;
-      object.components.push({ id, behavior: { id, graphId: graphNow.id, version: 2, definition: true, event: event ?? 'show', inputs: {} } });
-    });
+    let componentId = '';
+    const result = edit(label, (object, draft) => { componentId = create(draft, object.id); });
+    if (result !== false && componentId) onReveal?.(`runtime-${componentId}`);
+    return result;
   };
+  for (const template of gameRuntimeBlueprintTemplates) builtins.push({
+    id: template.id, name: template.name, ariaLabel: template.name, description: template.description,
+    icon: template.kind === 'timer' ? Timer : Boxes, keywords: template.kind === 'timer' ? '常驻 蓝图 计时 定时 秒数' : '常驻 蓝图 游戏启动',
+    problem: full ? '常驻对象或组件数量已达上限。' : project.blueprints.length >= 256 ? '蓝图数量已达上限。' : undefined,
+    select: () => mount(template.name, (draft, objectId) => createGameRuntimeBlueprint(draft, objectId, template.kind).component.id),
+  });
+  const attach = (graph: BlueprintGraph) => mount('添加常驻组件', (draft, objectId) => attachGameRuntimeBlueprint(draft, objectId, graph.id).id);
   const problems = owner?.components.length ? gameRuntimeProblems(project).filter(problem => problem.objectId === owner.id) : [];
   const cards: UiInspectorCard[] = owner && gameRuntimeDisplayComponents(owner).map((component, index) => {
     if (isGameRuntimeVolume(component)) return { id: 'runtime:volumes', title: '角色音量管理', render: handle => <div data-runtime-mount={component.id}>
@@ -62,7 +65,7 @@ export function gameRuntimeObjectCards(project: Project, pageId: string, root: U
         <RuntimeComponentCard project={project} object={owner} component={component} graph={graph || undefined}
           problems={problems.filter(problem => problem.componentId === component.id).map(problem => problem.message)} inline
           onOpenParameters={onParameter} onOpenDefinition={onDefinition} canMoveUp={index > 0} canMoveDown={index + 1 < owner.components.length}
-          edit={(label, change, separate) => edit(label, object => { const mount = object.components.find(item => item.id === component.id); if (mount) change(mount); }, separate)}
+          edit={(label, change, separate) => edit(label, (object, draft) => { const mount = object.components.find(item => item.id === component.id); if (mount) change(mount, draft); }, separate)}
           remove={() => edit('移除常驻组件', object => { object.components = object.components.filter(item => item.id !== component.id); })}
           move={direction => edit('调整常驻组件顺序', object => {
             const from = object.components.findIndex(item => item.id === component.id), to = from + direction;

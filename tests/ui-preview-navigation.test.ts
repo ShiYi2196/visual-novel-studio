@@ -24,15 +24,42 @@ function fixture() {
  return p;
 }
 
-test('menu navigation preserves local values, uses active scheme components, and initializes once on each entry',()=>{
+test('角色音量返回原设置实例，不重新执行初始化；重新进入设置时才新建实例',()=>{
  const p=fixture(),init=increment(p,'visits');p.ui.instances=[{id:'scheme',name:'方案',components:[],blueprintId:init}];p.ui.activeInstanceId='scheme';
  const base=p.ui.components.find(c=>c.id==='voices')!;p.ui.instances[0].components.push({...base,text:'方案角色音量'});
  const before=structuredClone(p),sample=(events:UiPreviewEvent[])=>previewUiLogic(p,p.ui.components.filter(c=>c.page==='main'),'ui:main',{},events);
  const events:UiPreviewEvent[]=[{kind:'parameter',id:'count',value:42},click('settings'),{kind:'control',componentId:'music_volume',value:.25},click('voices'),{kind:'control',componentId:'character_volume',value:.3},click('return_voices')];
- const result=sample(events);assert.equal(result.pageId,'ui:preferences');assert.equal(result.variables.visits,4);assert.equal(result.variables.count,42);assert.equal(result.preferences.musicVolume,.25);assert.equal(result.characterVolumes?.[''],.3);assert.equal(result.components.find(c=>c.component.id==='voices')?.component.text,'方案角色音量');assert.equal(result.incomplete,false);
- const returned=sample([...events,click('return_settings')]);assert.equal(returned.pageId,'ui:main');assert.equal(returned.variables.visits,5);
- assert.equal(sample([...events,click('return_settings'),click('return_settings')]).variables.visits,5);
+ const settings = sample(events.slice(0, 3));
+ const voices = sample(events.slice(0, 5));
+ const result = sample(events);
+ assert.equal(settings.variables.visits, 2);
+ assert.equal(voices.pageId, 'ui:voiceSettings');
+ assert.equal(voices.variables.visits, 3);
+ assert.equal(result.pageId, 'ui:preferences');
+ assert.equal(result.layers.at(-1)?.instance, settings.layers.at(-1)?.instance);
+ assert.equal(result.variables.visits, voices.variables.visits);
+ assert.equal(result.variables.count, 42);
+ assert.equal(result.preferences.musicVolume, .25);
+ assert.equal(result.characterVolumes?.[''], .3);
+ assert.equal(result.components.find(row => row.component.id === 'voices')?.component.text, '方案角色音量');
+ assert.equal(result.incomplete, false);
+ const returned = sample([...events, click('return_settings')]);
+ assert.equal(returned.pageId, 'ui:main');
+ assert.equal(returned.variables.visits, 4);
+ assert.equal(sample([...events, click('return_settings'), click('return_settings')]).variables.visits, 4);
+ const reopened = sample([...events, click('return_settings'), click('settings')]);
+ assert.equal(reopened.variables.visits, 5);
+ assert.notEqual(reopened.layers.at(-1)?.instance, settings.layers.at(-1)?.instance);
  assert.deepEqual(p,before);
+});
+
+test('子页遮挡期间父页计时器冻结，返回后从剩余时间继续', () => {
+ const project = fixture();
+ increment(project, 'count', { type: 'eventTimer', pageId: 'ui:preferences', interval: 1 });
+ const sample = (events: UiPreviewEvent[]) => previewUiLogic(project, project.ui.components.filter(item => item.page === 'main'), 'ui:main', {}, events, { timed: true });
+ const sequence = [click('settings'), advance(.75), click('voices'), advance(3), click('return_voices')];
+ assert.equal(sample(sequence).variables.count, 0);
+ assert.equal(sample([...sequence, advance(.25)]).variables.count, 1);
 });
 
 test('navigation rejects inactive, hidden and disabled buttons and keys follow the displayed page',()=>{

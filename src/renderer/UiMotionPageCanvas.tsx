@@ -14,7 +14,7 @@ import { previewUiMotionKeys, type UiMotionCanvasPoseHandle } from '../core/ui-m
 import type { TimelinePreviewClock } from '../core/timeline-preview-clock';
 import { useTimelineValue } from './TimelineClock';
 import { releaseTimelinePointer, useTimelineGestureCancellation, type TimelinePointerCapture } from './useTimelineGestureCancellation';
-import { uiComponentPreviewStyle } from './UiComponentVisual';
+import { renderUiComponentRows, uiComponentPreviewStyle } from './UiComponentVisual';
 import { UiMotionComponentContent, prepareUiMotionPageContent, type UiMotionContentBindings } from './UiMotionComponentContent';
 import { UiMotionGizmo } from './UiMotionGizmo';
 import { useUiMotionDragPreview, useUiMotionDragSession } from './UiMotionDragPreview';
@@ -28,11 +28,11 @@ interface MotionEditing {
   onPose(id: string, values: UiMotionPose, time: number): void; onPause(): void;
 }
 type Drag = UiMotionDrag & TimelinePointerCapture & { id: string; time: number; clientX: number; clientY: number; feedback?: UiMotionCanvasPoseHandle };
-const PaintRow = memo(function PaintRow({ project, row: { component, geometry, state }, scale, assetUrl, bindings, behindMenu, selectedTooltip }: { project: Project; row: UiHierarchyRow; scale: number; assetUrl: AssetUrl; bindings: UiMotionContentBindings; behindMenu?: boolean; selectedTooltip: boolean }) {
+const PaintRow = memo(function PaintRow({ project, row: { component, geometry, state }, scale, assetUrl, bindings, behindMenu, selectedTooltip, deferBadge }: { project: Project; row: UiHierarchyRow; scale: number; assetUrl: AssetUrl; bindings: UiMotionContentBindings; behindMenu?: boolean; selectedTooltip: boolean; deferBadge: boolean }) {
   const style = uiComponentPreviewStyle(project, component, scale, state, component, geometry, project.ui);
   const contentBindings = useMemo(() => selectedTooltip && bindings.tooltip === undefined ? { ...bindings, tooltip: '按钮悬停提示' } : bindings, [bindings, selectedTooltip]);
   return <div className={`ui-component ${component.kind} ui-animation-component ui-logic-component kind-${component.kind}`} data-animation-preview={component.id} style={behindMenu ? { ...style, zIndex: -1 } : style} title={componentName(component)}>
-    <div inert className="ui-motion-content"><UiMotionComponentContent project={project} component={component} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} bindings={contentBindings} theme={project.ui}/></div>
+    <div inert className="ui-motion-content"><UiMotionComponentContent project={project} component={component} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} deferBadge={deferBadge} bindings={contentBindings} theme={project.ui}/></div>
   </div>;
 });
 
@@ -95,7 +95,7 @@ export function UiMotionPageCanvas({ project, components, clip, clock, assetUrl,
   const layout = selectedRow && uiLayoutValues(selectedRow.component);
   const layer = <div className={'ui-animation-preview ui-motion-viewport' + (!slots && transparent ? ' transparent' : '')} aria-label="控件动画画布" style={slots ? { position: 'absolute', inset: 0 } : { width, height: width * project.height / project.width, backgroundColor: transparent ? undefined : custom?.background ?? settings?.background ?? theme.background, color: theme.textColor, fontFamily: uiFontFamily(theme.fontAssetId) }} onPointerDown={begin} onPointerMove={event => change(event, false)} onPointerUp={event => change(event, true)} onDragStart={event => event.preventDefault()}>
     {!slots && background && <img className="stage-background" src={assetUrl(background)} alt="界面背景" draggable={false} style={{ opacity: settings?.backgroundOpacity ?? 1 }}/>}
-    {rows.filter(row => row.visible).map(row => <PaintRow key={row.component.id} row={row} project={page.pageProject} scale={scale} assetUrl={assetUrl} bindings={page.bindings} selectedTooltip={row.component.binding === 'tooltip' && selected === (row.component.objectId ?? row.component.id)} behindMenu={!!slots?.nativeBackgroundOwner && (row.component.id === slots.nativeBackgroundOwner || row.component.objectId === slots.nativeBackgroundOwner)}/>)}
+    {renderUiComponentRows(rows.filter(row => row.visible), { project: page.pageProject, assetUrl, scale, nativeBackgroundOwner: slots?.nativeBackgroundOwner }, (row, deferBadge) => <PaintRow key={row.component.id} row={row} project={page.pageProject} scale={scale} assetUrl={assetUrl} deferBadge={deferBadge} bindings={page.bindings} selectedTooltip={row.component.binding === 'tooltip' && selected === (row.component.objectId ?? row.component.id)} behindMenu={!!slots?.nativeBackgroundOwner && (row.component.id === slots.nativeBackgroundOwner || row.component.objectId === slots.nativeBackgroundOwner)}/>)}
     {selectedRow?.visible && selectedRow.geometry && layout && <UiMotionGizmo id={selectedRow.component.id} transparent={selectedRow.component.style?.opacity === 0} geometry={selectedRow.geometry} scale={scale} pivot={{ x: layout.pivotX, y: layout.pivotY }} enabled={allowed(selectedRow)} viewport={project}/>}
   </div>;
   return slots ? slots.surface && createPortal(layer, slots.surface) : <div ref={frame} className="ui-motion-stage">{layer}</div>;

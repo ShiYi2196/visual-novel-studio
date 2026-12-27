@@ -1,13 +1,9 @@
-import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type VisualObject } from '../src/core/model';
 import { chapterComposition } from '../src/core/chapter-composition';
 import { chapterFrame, chapterPresentation } from '../src/core/chapter';
 import { visualDissolve, visualPose } from '../src/core/visual-object';
-import { chapterCompositionBlueprint } from '../src/core/chapter-composition-blueprint';
-import { parseProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
 
 test('chapter particle color survives project loading and conversion without changing opacity', () => {
   for (const color of [undefined, '#bcbcbc', '#d96231']) {

@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { uiControlValue } from '../src/core/ui-control-value';
@@ -5,7 +6,6 @@ import { blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignat
 import { createProject, projectSchema, type UiComponent } from '../src/core/model';
 import { createUiEventGraph } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 
 test('control shortcuts retain binding identity, typed data flow and defaults through save and preview', () => {
  const project = createProject('Control values');
@@ -28,7 +28,7 @@ test('control shortcuts retain binding identity, typed data flow and defaults th
   if(index===4) assert.equal(value.read.properties.characterId,'');
  }
  const saved=projectSchema.parse(JSON.parse(JSON.stringify(project)));
- assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+ assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
  const result=previewUiLogic(saved,saved.ui.components,'ui:preferences',{flag:true,text:'现值'});
  assert.equal(result.incomplete,false); assert.equal(result.variables.flag,true); assert.equal(result.variables.text,'现值');
  assert.equal(result.preferences.musicVolume,.7); assert.equal(result.characterVolumes!.hero,1); assert.equal(result.characterVolumes![''],1); assert.equal(result.characterVolumes!.other,undefined);

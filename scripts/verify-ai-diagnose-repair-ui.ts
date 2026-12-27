@@ -1,6 +1,5 @@
 import { createUiParameterBinding } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'node:http';
@@ -27,7 +26,7 @@ const mock=createServer(async(req,res)=>{let raw='';for await(const chunk of req
 mock.listen(0,'127.0.0.1');await once(mock,'listening');
 await fs.writeFile(path.join(profile,'ai-settings.json'),JSON.stringify({version:1,config:{...defaultAiConfig,baseUrl:'http://127.0.0.1:'+(mock.address() as {port:number}).port+'/v1',model:'local-mock',rememberKey:false}}));
 const server=await createViteServer({root,server:{host:'127.0.0.1',port:0,watch:{ignored:['**/artifacts/**','**/resources/**','**/release/**']}}});await server.listen();
-const app=await launchDesktopFixture({root,profile,projectFile,sdkRoot:path.resolve(root,'..'),devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
+const app=await launchDesktopFixture({root,profile,projectFile,devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
 try {
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});const before=await fs.readFile(projectFile,'utf8');
  await page.locator('[data-workspace-tab="ui"]').click();targetId=await editUiDesignMember(page,await createUiDesignObject(page,'button'),{name:'点击交互',group:'interaction'});await page.getByLabel('点击动作',{exact:true}).selectOption('blueprint');
@@ -40,5 +39,5 @@ try {
  expect(requests).toBe(4);
  await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,requests,checks:['AI诊断返回当前坏按钮定位','按诊断ID暂存修复','复检暂存工程无错误','AI上下文包含未保存的新组件','应用AI建议更新当前草稿','AI修改使用UI独立撤销重做','未自动写入磁盘','离开提醒与放弃同时撤回手动和AI修改']}));console.log(output);
 } catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
-finally {await page.evaluate(()=>window.studio?.controlPreview?.('stop')).catch(()=>undefined);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}
+finally {await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(window=>window.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}
 import { createUiDesignObject, editUiDesignMember } from './lib/ui-design-controls';

@@ -13,6 +13,7 @@ import { sameProjectValue } from '../core/project-history';
 import { cloneData } from '../core/project-mutation';
 import { isBlueprintNumericType } from '../core/blueprint-numeric';
 import type { StudioEdge } from './SelectableEdge';
+import type { BlueprintNodeDebugView } from '../core/blueprint-debug-overlay';
 
 type EditNode = (id: string, edit: (node: BlueprintNode) => void) => void;
 export interface BlueprintViewActions { locateNode(id: string): void; inspectNode?(id: string): void; locateComponent?(id: string): void }
@@ -23,6 +24,8 @@ export type BlueprintNodeView = {
   cardSummary?: string;
   layout: BlueprintNodeLayout;
   invalid: boolean;
+  debug?: BlueprintNodeDebugView;
+  outputGapPin?: string;
   project: Project;
   graph: BlueprintGraph;
   connectedInputs: ReadonlySet<string>;
@@ -84,7 +87,7 @@ export class BlueprintViewCache {
     return content;
   }
 
-  update(project: Project, graph: BlueprintGraph, diagnostics: readonly { nodeId?: string }[], edit: EditNode, collapsed: ReadonlySet<string>, toggle: (id: string) => void, actions?: BlueprintViewActions, advanced?: BlueprintAdvancedView) {
+  update(project: Project, graph: BlueprintGraph, diagnostics: readonly { nodeId?: string }[], edit: EditNode, collapsed: ReadonlySet<string>, toggle: (id: string) => void, actions?: BlueprintViewActions, advanced?: BlueprintAdvancedView, debug?: ReadonlyMap<string, BlueprintNodeDebugView>) {
     this.last = { nodes: graph.nodes.length, rebuilt: 0, summaries: 0, sourceLabels: 0, comparedBuckets: 0, defensiveCopies: 0 };
     // Mutable test/authoring callers share indexes only within this synchronous update.
     const indexes = this.options.assumeImmutable ? immutableAuthoringIndex : new AuthoringIndexCache({ assumeImmutable: true });
@@ -138,6 +141,10 @@ export class BlueprintViewCache {
       else { projectKeys.forEach(key => keys.add(key)); keys.add('@allGraphs'); }
       // Generic value selectors also occur on literals and exposed call inputs.
       if (node.type === 'event' && graph.uiPageId) keys.add('ui');
+      if (node.type === 'event' && graph.componentDefinition) {
+        keys.add('gameRuntime');
+        keys.add('storyObjects');
+      }
       if (node.type === 'setUiProperty' && (blueprintUiPropertyDefinition(node).rows ?? []).some(row => uiProperties[row.property as UiProperty]?.resource || row.property === 'spineSkin')) { keys.add('assets'); keys.add('contentBrowser'); keys.add('resourceSettings'); keys.add('@assetCategories'); }
       for (const pin of node.pins) {
         if (['instanceId', 'presetId', 'expressionId'].includes(pin.id)) { ['characters', 'assets', 'nodes', 'scenes', 'effects', '@actorInstances'].forEach(key => keys.add(key)); }
@@ -178,13 +185,15 @@ export class BlueprintViewCache {
       const sources: Entry['sources'] = links.filter(link => valuePins.has(link.toPinId)).map(link => { const source = nodesById.get(link.fromNodeId); return [link.toPinId, source ? sourceLabel(source, link.fromPinId) : '缺失节点', source?.id, source ? cardSourceVersion(source) : 0]; });
       const previous = reusable ? this.entries.get(node.id) : undefined;
       const sameContent = !!previous && previous.context === dependencies && sameProjectValue(previous.appearance, appearance) && sameProjectValue(previous.links, links) && sameProjectValue(previous.sources, sources);
-      const advancedExpanded = advanced?.expanded.has(node.id) ?? false;
-      if (sameContent && previous.data.invalid === invalid.has(node.id) && previous.data.parametersCollapsed === collapsed.has(node.id) && previous.data.advancedExpanded === advancedExpanded) { next.set(node.id, previous); return { node, data: previous.data }; }
+      const advancedExpanded = advanced?.expanded.has(node.id) ?? false, debugState = debug?.get(node.id);
+      const previousDebug = previous?.data.debug;
+      const sameDebug = previousDebug?.hasBreakpoint === debugState?.hasBreakpoint && previousDebug?.phase === debugState?.phase && previousDebug?.invocationId === debugState?.invocationId;
+      if (sameContent && sameDebug && previous.data.invalid === invalid.has(node.id) && previous.data.parametersCollapsed === collapsed.has(node.id) && previous.data.advancedExpanded === advancedExpanded) { next.set(node.id, previous); return { node, data: previous.data }; }
       const summary = sameContent ? previous!.data.summary : blueprintNodeSummary(project, graph, node, indexes); if (!sameContent) this.last.summaries++;
       const connectedInputs = new Set(links.map(link => link.toPinId));
       const layout = blueprintNodeLayout(node, { parametersCollapsed: collapsed.has(node.id), advancedExpanded, connectedInputs, hasProblem: invalid.has(node.id) });
       const data: BlueprintNodeView = {
-        node, summary, cardSummary: sameContent ? previous!.data.cardSummary : blueprintCardSummary(project, graph, node, indexes), layout, invalid: invalid.has(node.id), project, graph,
+        node, summary, cardSummary: sameContent ? previous!.data.cardSummary : blueprintCardSummary(project, graph, node, indexes), layout, invalid: invalid.has(node.id), debug: debugState && { ...debugState }, project, graph,
         connectedInputs, inputSources: new Map(sources.map(([pin, label]) => [pin, label])),
         inputSourceNodes: new Map<string, string>(sources.flatMap<[string, string]>(([pin, _label, source]) => source ? [[pin, source]] : [])), actions,
         parametersCollapsed: collapsed.has(node.id), toggleParameters: () => toggle(node.id), advancedExpanded, toggleAdvanced: () => advanced?.toggle(node.id), edit: change => edit(node.id, change),

@@ -1,13 +1,14 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import assert from 'node:assert/strict';
 import { createProject, type BlueprintGraph, type BlueprintNode, type Character, type Project } from '../src/core/model';
 import { adaptBlueprintNodeToPin, blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
-import { addGameFlowStep, createCustomUiPage, createPageCall, gameFlowDiagnostics } from '../src/core/game-flow';
+import { addGameFlowStep, createCustomUiPage, gameFlowDiagnostics, newStartupPage } from '../src/core/game-flow';
 import { flowEntry, flowExit } from '../src/core/game-flow-graph';
 import { ensureUiClickEvent, createUiEventGraph } from '../src/core/ui-logic';
+import { insertUiObject, uiObjectMembers } from '../src/core/ui-objects';
 import { diagnosticLocation } from '../src/core/diagnostic-location';
-import { compileProject } from '../src/runtime/compiler';
 
 function character(p: Project) { const c: Character = { id: 'test_character', name: '角色', color: '#ffffff', expressions: [] }; p.characters.push(c); return c; }
 function graph(p: Project, name: string) { const g = createBlueprintGraph('function', name); p.blueprints.push(g); return g; }
@@ -26,6 +27,35 @@ function pageGraph(p: Project, id: string) { return p.blueprints.find(g => g.uiP
 function startup(p: Project, g: BlueprintGraph) { return addGameFlowStep(p, 'beforeTitle', { kind: 'blueprint', graphId: g.id }); }
 function issues(p: Project, code?: string) { return gameFlowDiagnostics(p).filter(d => code ? d.code === code : d.code?.startsWith('gameFlow.path.')); }
 
+test('开场剧情图只在可见的自定义分支图上执行页面显示蓝图', () => {
+  const project = createProject('开场剧情图');
+  const pageId = 'ui:flowchart';
+  const step = addGameFlowStep(project, 'beforeTitle', newStartupPage(project, pageId));
+  const problems = () => issues(project, 'gameFlow.menuContent');
+  assert.deepEqual(problems(), []);
+  const events = createUiEventGraph(project, pageId, '路线图');
+  const delay = node(events, 'delay');
+  wire(project, events, events.nodes[0], delay);
+  assert.equal(problems()[0].gameFlow?.stepId, step.id);
+  assert.match(problems()[0].message, /页面显示蓝图.*玩家剧情图.*分支图/);
+  project.ui.pages = { flowchart: { layout: 'custom' } };
+  assert.match(problems()[0].message, /没有可显示.*玩家剧情图/);
+  const owner = insertUiObject(project, pageId, 'flowchart', { list: { layout: 'grid' } });
+  assert.match(problems()[0].message, /页面显示蓝图.*展示方式.*分支图/);
+  const control = uiObjectMembers(project.ui.components, owner.id).find(item => item.kind === 'flowchart')!;
+  control.list = { layout: 'flow' };
+  assert.deepEqual(problems(), []);
+  project.variables.push({ id: 'seen', name: '已阅读', type: 'boolean', initial: true, persistent: false });
+  owner.visibleWhen = { kind: 'compare', variableId: 'seen', operator: 'eq', value: true };
+  assert.match(problems()[0].message, /显示条件/);
+  delete owner.visibleWhen;
+  owner.repeat = { source: 'history' };
+  assert.match(problems()[0].message, /重复行外/);
+  delete owner.repeat;
+  control.list.flowContent = { mode: 'custom', custom: { entries: [] } };
+  assert.match(problems()[0].message, /没有可显示的节点/);
+});
+
 test('startup follows page show events and nested data dependencies to the actual offending node', () => {
   const p = createProject(), page = createCustomUiPage(p, '开场页面'), inner = graph(p, '内部计算');
   p.variables.push({ id: 'result_value', name: '结果', type: 'number', initial: 0, persistent: false });
@@ -37,7 +67,7 @@ test('startup follows page show events and nested data dependencies to the actua
   assert.ok(found); assert.match(found.message, /开场页面.*内部计算.*小游戏会话/);
   assert.deepEqual(diagnosticLocation(p, found).destination, { kind: 'blueprint', graphId: inner.id, nodeId: read.id });
   assert.deepEqual(p, snapshot);
-  assert.ok(compileProject(p).diagnostics.some(d => d.nodeId === read.id && d.severity === 'error'));
+  assert.ok(validateProject(p).some(d => d.nodeId === read.id && d.severity === 'error'));
 });
 
 test('inactive execution wires, false branches and data short-circuit do not acquire startup capabilities', () => {
@@ -198,7 +228,6 @@ test('disconnected startup inventory is not mistaken for a currently executable 
   assert.equal(gameFlowDiagnostics(p).some(d => d.severity === 'error' && /当前台词/.test(d.message)), false);
 });
 
-
 test('module outputs use call results only after execution, not merely because an output wire exists', () => {
   for (const execute of [false, true]) {
     const p = createProject(), safe = createCustomUiPage(p, '默认页面'), bad = createCustomUiPage(p, '实际页面');
@@ -290,7 +319,6 @@ test('overlays are preserved across consecutive game-flow steps instead of inven
   const second = addGameFlowStep(p, 'beforeTitle', { kind: 'page', pageId: page.id, wait: true });
   assert.ok(issues(p, 'gameFlow.path.pageReentry').some(d => d.gameFlow?.stepId === second.id));
 });
-
 
 test('a nonwaiting page cannot finish before the next synchronous reopen returns alreadyOpen', () => {
   const p = createProject(), page = createCustomUiPage(p, '延后显示事件'), pg = pageGraph(p, page.id);

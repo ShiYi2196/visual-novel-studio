@@ -33,6 +33,11 @@ function speakerField(raw: string): SpeakerField | undefined {
 
 export const passageTextBodyStart = (raw: string) => speakerField(raw)?.bodyStart ?? 0;
 
+export function passageSpeakerPrefix(raw: string) {
+  const field = speakerField(raw);
+  if (field) return { ...field, narration: !field.id && !field.quoted && (!field.label || narration.test(field.label)) };
+}
+
 export function passageSpeakerName(project: Speakers, speakerId?: string) {
   return project.characters.find(character => character.id === speakerId)?.name ?? (speakerId ? '未找到角色' : '旁白');
 }
@@ -46,11 +51,11 @@ function speakerPrefix(project: Speakers, speakerId?: string) {
 }
 
 function readRow(project: Speakers, raw: string, previous?: StoryLine): ParsedRow {
-  const field = speakerField(raw);
+  const field = passageSpeakerPrefix(raw);
   if (!field) return { text: unescapeWords(raw) };
-  const { label, id, bodyStart, quoted } = field;
+  const { label, id, bodyStart } = field;
   const words = unescapeWords(raw.slice(bodyStart));
-  if (!id && !quoted && (!label || narration.test(label))) return { text: words };
+  if (field.narration) return { text: words };
   if (id) {
     if (project.characters.some(character => character.id === id) || previous?.speakerId === id) return { speakerId: id, text: words };
   } else {

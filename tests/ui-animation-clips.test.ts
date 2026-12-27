@@ -1,11 +1,11 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type BlueprintNode, type UiAnimationKey } from '../src/core/model';
-import { createUiAnimationClip, addUiAnimationTrack, sampleUiAnimationTrack, uiAnimationClipProblems, uiPageAnimations, uiClipComponents } from '../src/core/ui-animation-clips';
+import { createUiAnimationClip, addUiAnimationTrack, sampleUiAnimationTrack, uiAnimationClipProblems } from '../src/core/ui-animation-clips';
 import { blueprintNodeDefaults, connectBlueprintPins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 
 const key=(id:string,time:number,value:number,easing:UiAnimationKey['easing']='linear'):UiAnimationKey=>({id,time,value,easing});
@@ -36,13 +36,7 @@ test('等待命名动画或单属性动画时，模态页面不能阻止计时�
  const property = node('animateUiProperty', { componentId: 'target', property: 'x', value: .7, duration: .4, wait: true });
  chain(event('replace'), property, node('setUiProperty', { componentId: 'target', property: 'text', value: '属性动画结束' }));
  synchronizeBlueprintSignatures(p);
- const compiled = compileProject(p);
- assert.deepEqual(compiled.diagnostics.filter(item => item.severity === 'error'), []);
- for (const action of [play, property]) {
-  const loop = compiled.files['game/story.rpy'].split(`while vn_bp_task_alive(vn_bp_task) and vn_ui_animation_active(vn_bp_animation_${action.id}):`)[1];
-  assert.ok(loop, action.type);
-  assert.match(loop.split('\n').slice(0, 6).join('\n'), /else:\n\s+\$ renpy\.pause\(0\.016, hard=True, modal=False\)\n\s+\$ vn_ui_animation_tick\(\)/u);
- }
+ assert.deepEqual(validateProject(p).filter(item => item.severity === 'error'), []);
 });
 test('keyframe sampling sorts time, uses per-segment easing and the captured value before the first key',()=>{
  const f=fixture();f.x.keys=[key('last',2,.9,'easein'),key('first',1,.5)];
@@ -67,9 +61,9 @@ test('restarting a named animation waits for the replacement callback before res
 });
 test('invalid keyframes, duplicate tracks and missing references fail before playback mutates state',()=>{
  for(const corrupt of [(f:ReturnType<typeof fixture>)=>f.x.keys.push(key('late',4,.5)),(f:ReturnType<typeof fixture>)=>f.x.keys.push(key('same_time',1,.3)),(f:ReturnType<typeof fixture>)=>f.opacity.keys[1].value=2,(f:ReturnType<typeof fixture>)=>f.x.componentId='missing',(f:ReturnType<typeof fixture>)=>f.clip.tracks.push({...structuredClone(f.x),id:'duplicate'})]){
-  const f=fixture();corrupt(f);assert.ok(uiAnimationClipProblems(f.p,f.clip).length);const preview=f.preview([click(),advance(3)]);assert.equal(preview.incomplete,true);assert.equal(preview.components[0].component.text,'起始');assert.equal(preview.components[0].component.x,.1);assert.ok(compileProject(f.p).diagnostics.some(d=>d.severity==='error'));
+  const f=fixture();corrupt(f);assert.ok(uiAnimationClipProblems(f.p,f.clip).length);const preview=f.preview([click(),advance(3)]);assert.equal(preview.incomplete,true);assert.equal(preview.components[0].component.text,'起始');assert.equal(preview.components[0].component.x,.1);assert.ok(validateProject(f.p).some(d=>d.severity==='error'));
  }
- const f=fixture();f.p.ui.animations=[];assert.ok(compileProject(f.p).diagnostics.some(d=>d.message.includes('界面动画')));
+ const f=fixture();f.p.ui.animations=[];assert.ok(validateProject(f.p).some(d=>d.message.includes('界面动画')));
 });
 test('empty and instantaneous clips finish, while static stage expansion never runs their continuation early',()=>{
  const f=fixture();f.clip.tracks=[];assert.equal(f.target([click()]).text,'已结束');
@@ -91,7 +85,7 @@ test('loop count and speed data pins control finite playback; pingpong includes 
  t=f.target([click(),advance(2)]);assert.equal(t.x,.1);assert.equal(t.style?.opacity,1);assert.equal(t.text,'起始');
  t=f.target([click(),advance(3.5)]);assert.ok(Math.abs(t.x-.6)<1e-9);assert.equal(t.text,'起始');
  t=f.target([click(),advance(4)]);assert.equal(t.x,.1);assert.equal(t.text,'已结束');
- assert.deepEqual(compileProject(f.p).diagnostics.filter(d=>d.severity==='error'),[]);
+ assert.deepEqual(validateProject(f.p).filter(d=>d.severity==='error'),[]);
 });
 test('infinite playback holds the continuation until stop; finish uses the directional endpoint',()=>{
  for(const mode of ['forward','reverse','pingpong']){
@@ -117,7 +111,7 @@ test('changing direction twice keeps the same curve; a replaced track causes an 
 });
 test('invalid literal or connected playback options fail atomically and keep active animations',()=>{
  for(const properties of [{playMode:'bad'},{loops:-1},{loops:1.5},{loops:Infinity},{speed:0},{speed:-1},{speed:Infinity},{fromCurrent:'true'}]){
-  const f=fixture();Object.assign(f.play.properties,properties);assert.ok(compileProject(f.p).diagnostics.some(d=>d.severity==='error'));const p=f.preview([click()]);assert.equal(p.incomplete,true);assert.equal(p.components[0].component.x,.1);
+  const f=fixture();Object.assign(f.play.properties,properties);assert.ok(validateProject(f.p).some(d=>d.severity==='error'));const p=f.preview([click()]);assert.equal(p.incomplete,true);assert.equal(p.components[0].component.x,.1);
  }
  const f=fixture();f.play.properties.wait=false;const bad=f.node('playUiAnimation',{animationId:f.clip.id}),literal=f.node('literal',{value:-3});literal.pins[0].dataType='number';f.chain(f.event('replace'),bad);connectBlueprintPins(f.graph,literal.id,'value',bad.id,'speed');
  const p=f.preview([click(),advance(.5),click('replace'),advance(.5)]);assert.equal(p.incomplete,true);assert.equal(p.components[0].component.x,.9);
@@ -125,7 +119,7 @@ test('invalid literal or connected playback options fail atomically and keep act
 test('legacy nodes gain playback pins without changing saved values or links',()=>{
  const f=fixture();delete f.play.properties.playMode;delete f.play.properties.loops;delete f.play.properties.speed;delete f.play.properties.fromCurrent;f.play.pins=f.play.pins.filter(p=>!['loops','speed','fromCurrent'].includes(p.id));const links=structuredClone(f.graph.links);
  synchronizeBlueprintSignatures(f.p);synchronizeBlueprintSignatures(f.p);assert.deepEqual(f.graph.links,links);assert.equal(f.play.pins.filter(p=>p.id==='speed').length,1);assert.equal(f.target([click(),advance(3)]).text,'已结束');
- const loaded=projectSchema.parse(JSON.parse(JSON.stringify(f.p)));assert.deepEqual(compileProject(loaded).diagnostics.filter(d=>d.severity==='error'),[]);
+ const loaded=projectSchema.parse(JSON.parse(JSON.stringify(f.p)));assert.deepEqual(validateProject(loaded).filter(d=>d.severity==='error'),[]);
 });
 test('infinite empty and zero-duration clips terminate without scheduling a loop',()=>{
  const f=fixture();Object.assign(f.play.properties,{loops:0,playMode:'reverse'});f.clip.tracks=[];assert.equal(f.target([click()]).text,'已结束');

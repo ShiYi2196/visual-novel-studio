@@ -213,7 +213,7 @@ function within(parent: string, child: string) {
 
 const checks: Record<string, unknown>[] = [];
 const report: Record<string, unknown> = { status: 'running', design, sceneRelative, checks,
-  scope: '静态设计外框，以左上为原点且 Y 向下；不是 Unity 或 Ren’Py 实机截图、精灵可见像素、字形或点击透明区域的证明。源场景两类世界空间 Canvas 以连接的正交 UI 相机为设计画幅；导出为零的根不作零尺寸画面。',
+  scope: '静态设计外框，以左上为原点且 Y 向下；不是 Unity 或 Godot 实机截图、精灵可见像素、字形或点击透明区域的证明。源场景两类世界空间 Canvas 以连接的正交 UI 相机为设计画幅；导出为零的根不作零尺寸画面。',
   notCompared: ['记录条数、行高、滚动位置、剧情图节点与连线由运行数据生成，不能拿场景中的示例项当对照。', '四列卡片只核对满页外框；页码及槽位内容随实际存档变化，保存、载入等行为另行实机验收。'],
 };
 try {

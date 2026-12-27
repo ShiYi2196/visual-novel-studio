@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectSchema, type Project } from '../src/core/model';
 import type { StudioBridge } from '../src/core/bridge';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { parseProject } from '../src/desktop/project-store';
 
 interface BlueprintHarness { snapshot?: () => { project: Project; dirty: boolean }; saved?: Project; previewed?: Project }
@@ -14,7 +14,7 @@ declare global { interface Window { __blueprintTest: BlueprintHarness } }
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'artifacts', 'blueprint-editor-verification', new Date().toISOString().replaceAll(':', '-'));
 await fs.mkdir(output, { recursive: true });
-const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/runtime/**', '**/release/**'] } } });
+const server = await createServer({ root, server: { host: '127.0.0.1', port: 0, watch: { ignored: ['**/artifacts/**', '**/resources/**', '**/release/**'] } } });
 await server.listen();
 const address = server.httpServer!.address();
 if (!address || typeof address === 'string') throw new Error('Editor test server did not start.');
@@ -38,7 +38,7 @@ async function editor(project: Project) {
       autosave: async () => ({ savedAt: Date.now() }), importAssets: async () => null, importText: async () => null,
       preview: async project => { harness.previewed = structuredClone(project); return { ok: true, diagnostics: [], log: '' }; }, exportGame: async () => null,
       checkExport: async project => ({ platform: project.exportSettings?.platform ?? 'windows', ready: true, checks: [], diagnostics: [] }),
-      assetUrl: assetPath => `/resources/example/${assetPath}`, environment: async () => ({ sdkPath: null, appVersion: 'blueprint-verification' }),
+      assetUrl: assetPath => `/resources/example/${assetPath}`, environment: async () => ({ appVersion: 'blueprint-verification' }),
       onRuntimeEvent: () => () => undefined, onCloseRequested: snapshot => { harness.snapshot = snapshot; return () => { harness.snapshot = undefined; }; },
     };
     window.studio = bridge;
@@ -76,7 +76,7 @@ try {
   // built-in preset; merely visiting or editing a resource must not install it.
   const sample = parseProject(JSON.parse(await fs.readFile(path.join(root, 'resources/example/project.vns.json'), 'utf8'))).project;
   sample.blueprints = [];
-  expect(compileProject(sample).diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+  expect(validateProject(sample).filter(issue => issue.severity === 'error')).toEqual([]);
   const testSound = sample.assets.find(asset => asset.kind === 'audio');
   if (testSound) testSound.category = 'sound';
   page = await editor(sample);
@@ -158,9 +158,9 @@ try {
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   const saved = await page.evaluate(() => window.__blueprintTest.saved!);
   projectSchema.parse(saved);
-  expect(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   await fs.writeFile(path.join(output, 'saved-project.json'), JSON.stringify(saved, null, 2));
-  checks.push('缺素材诊断可定位到具体蓝图节点，修复后保存的数据通过模型检查和游戏编译。');
+  checks.push('缺素材诊断可定位到具体蓝图节点，修复后保存的数据通过工程校验。');
 
   for (const viewport of [{ width: 1024, height: 768 }, { width: 1920, height: 1080 }]) {
     await page.setViewportSize(viewport); await fit(page);

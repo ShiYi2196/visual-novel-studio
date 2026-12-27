@@ -6,19 +6,24 @@ import { blueprintFragmentWarnings } from '../src/core/blueprint-clipboard-refer
 import { buildExtension, type ExtensionMetadata } from '../src/core/extension-authoring';
 import { packageContents, placePackage, selfContainedPage } from '../src/core/extension-package';
 import { createConfirmationPage, removeCustomUiPage } from '../src/core/game-flow';
-import { createAuthoringProject, createProject, projectSchema, type UiPageParameter } from '../src/core/model';
+import { createAuthoringProject, createProject, projectSchema, type Project, type UiComponent, type UiPageParameter } from '../src/core/model';
 import { projectIdentities, projectReferences, projectShape, referenceContext, rewriteReferences } from '../src/core/project-references';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { dataDialogActions, defaultConfirmationPageId } from '../src/core/ui-confirmation';
 import { systemConfirmationProblems } from '../src/core/ui-confirmation-validation';
-import { uiObjectRemovalProblem } from '../src/core/ui-objects';
+import { addUiObjectComponent, insertUiObject, uiObjectRemovalProblem } from '../src/core/ui-objects';
 import { uiPageInterface } from '../src/core/ui-page-interface';
 import { uiPageUsages } from '../src/core/ui-page-usages';
 import { createUiPrefab, instantiateUiPrefab } from '../src/core/ui-prefab';
-import { adopt, control, expectCandidate, install, restore, sha256 } from './helpers/extension-packages';
+import { adopt, expectCandidate, install, restore, sha256 } from './helpers/extension-packages';
 
 const input = (id: string, dataType: UiPageParameter['dataType']): UiPageParameter => ({ id, name: id, direction: 'input', dataType, required: false });
 const metadata: ExtensionMetadata = { id: 'sample.confirmations', name: '确认示例', version: '1.0.0', author: '作者', license: '允许使用' };
+
+function addLauncher(project: Project, confirmBeforeClick: NonNullable<UiComponent['confirmBeforeClick']>) {
+  const root = insertUiObject(project, 'ui:main', undefined, { name: '确认入口' });
+  return addUiObjectComponent(project, 'ui:main', root.id, 'button', { action: 'start', confirmBeforeClick });
+}
 
 function sample() {
   const project = createProject('确认引用'), { page, windowRootId } = createConfirmationPage(project, '购买确认');
@@ -28,10 +33,9 @@ function sample() {
   page.dialogMotion = { preset: 'scale', duration: .2, windowId: windowRootId };
   page.components.find(component => component.id === windowRootId)!.transformInput = { pageId: page.id, parameterId: 'geometry' };
   project.assets.push({ id: 'cover', name: '确认图标', kind: 'image', path: 'assets/cover.png' });
-  const launcher = control('launcher', 'main', 'button', { action: 'start', confirmBeforeClick: { pageId: page.id, inputs: {
+  const launcher = addLauncher(project, { pageId: page.id, inputs: {
     icon: 'cover', target: windowRootId, copy: 'cover', geometry: { x: .17, rotation: 24 }, destination: 'load',
-  } } });
-  project.ui.components.push(launcher);
+  } });
   project.ui.pages = { main: { layout: 'custom' } };
   project.ui.confirmation = { routes: { loadSave: { enabled: false, pageId: page.id, message: 'cover' } } };
   const graph = createBlueprintGraph('function', '确认调用'), node = blueprintNodeDefaults('confirmMessage');
@@ -42,7 +46,7 @@ function sample() {
 }
 
 test('确认框引用按目标接口类型改写，并保留同名文案、系统菜单别名和数字字典', () => {
-  const { project, page, graph, node, windowRootId } = sample();
+  const { project, page, graph, node, windowRootId, launcher } = sample();
   node.pins.find(pin => pin.id === 'arg_copy')!.dataType = 'asset';
   node.pins.find(pin => pin.id === 'arg_copy')!.defaultValue = 'cover';
   node.pins = node.pins.filter(pin => pin.id !== 'arg_icon');
@@ -53,7 +57,8 @@ test('确认框引用按目标接口类型改写，并保留同名文案、系�
   assert.ok(refs.some(found => found.kind === 'component' && found.path.at(-2) === 'dialogMotion' && found.id === windowRootId));
   const context = referenceContext(projectIdentities(project), project.variables, project);
   const rewritten = rewriteReferences(project, projectShape, found => ['asset', 'customPage', 'component'].includes(found.kind) ? `new_${found.id}` : undefined, context);
-  const button = rewritten.ui.components.find(component => component.id === 'new_launcher')!;
+  const button = rewritten.ui.components.find(component => component.id === `new_${launcher.id}`)!;
+  assert.equal(button.objectId, `new_${launcher.objectId}`);
   assert.deepEqual(button.confirmBeforeClick, { pageId: `new_${page.id}`, inputs: { icon: 'new_cover', target: `new_${windowRootId}`, copy: 'cover', geometry: { x: .17, rotation: 24 }, destination: 'load' } });
   assert.equal(rewritten.ui.confirmation?.routes?.loadSave?.message, 'cover');
   assert.equal(rewritten.ui.confirmation?.routes?.loadSave?.pageId, `new_${page.id}`);
@@ -96,9 +101,9 @@ test('关闭的系统确认路由仍保护其目标页，清除引用后可删�
 
 test('停用的按钮仍保护二次确认的目标页，解除二次确认后可删除', () => {
   const project = createProject(), { page } = createConfirmationPage(project, '按钮确认');
-  const launcher = control('launcher', 'main', 'button', { action: 'start', active: false, confirmBeforeClick: { pageId: page.id } });
-  project.ui.components.push(launcher);
-  assert.ok(uiPageUsages(project, page.id).some(use => use.key === 'base:launcher:confirm' && use.inactive));
+  const launcher = addLauncher(project, { pageId: page.id });
+  launcher.active = false;
+  assert.ok(uiPageUsages(project, page.id).some(use => use.key === `base:${launcher.id}:confirm` && use.inactive));
   const before = structuredClone(project);
   assert.throws(() => removeCustomUiPage(project, page.id), /按钮的执行前二次确认仍引用此页面/);
   assert.deepEqual(project, before);
@@ -147,7 +152,7 @@ test('蓝图片段能分享变换值；跨作品核对确认页、动态参数�
 });
 
 test('分享外部入口会闭包携带自定义确认页，并重映射其控件、素材、窗口及类型化调用值', () => {
-  const { project, page, graph, node, windowRootId } = sample();
+  const { project, page, graph, node, windowRootId, launcher } = sample();
   const selection = { pages: ['main' as const], blueprints: [graph.id] };
   const built = buildExtension(project, selection, metadata, { 'assets/cover.png': sha256('图标') });
   assert.deepEqual(built.problems, []);
@@ -164,7 +169,9 @@ test('分享外部入口会闭包携带自定义确认页，并重映射其控�
   assert.equal(placedPage.baseline.page.components.find(component => component.id === window)?.transformInput?.pageId, idFor(page.id));
   assert.deepEqual(placedPage.baseline.pageInterface?.confirmationAdapter, { version: 1, messageInputId: 'message' });
   assert.deepEqual(placedPage.baseline.pageInterface?.outputs.map(port => [port.id, port.defaultValue]), [['chosen', window]]);
-  assert.deepEqual(main.baseline.components[0].confirmBeforeClick, { pageId: idFor(page.id), inputs: { icon: idFor('cover'), target: window, copy: 'cover', geometry: { x: .17, rotation: 24 }, destination: 'load' } });
+  const placedButton = main.baseline.components.find(component => component.id === idFor(`page_main/control/${launcher.id}`))!;
+  assert.equal(placedButton.objectId, idFor(`page_main/control/${launcher.objectId}`));
+  assert.deepEqual(placedButton.confirmBeforeClick, { pageId: idFor(page.id), inputs: { icon: idFor('cover'), target: window, copy: 'cover', geometry: { x: .17, rotation: 24 }, destination: 'load' } });
   const call = module.baseline.nodes.find(item => item.id === idFor(`${graph.id}/node/${node.id}`))!;
   assert.equal(call.properties.arg_icon, idFor('cover'));
   assert.equal(call.properties.arg_target, window);
@@ -175,16 +182,19 @@ test('整页扩展携带预制体实例还原记录的确认页和图标，不�
   const project = createProject('预制体还原确认'), { page } = createConfirmationPage(project, '购买确认');
   project.ui.pageInterfaces![page.id].inputs.push(input('icon', 'asset'));
   project.assets.push({ id: 'snapshot_icon', name: '旧确认图标', kind: 'image', path: 'assets/snapshot.png' });
-  const launcher = control('launcher', 'main', 'button', { action: 'start', confirmBeforeClick: {
+  const launcher = addLauncher(project, {
     pageId: page.id, inputs: { message: '保留原来的确认？', icon: 'snapshot_icon' },
-  } });
-  project.ui.components.push(launcher);
+  });
   project.ui.pages = { main: { layout: 'custom' } };
   const prefab = createUiPrefab(project, 'ui:main', [launcher.id], '确认按钮');
   const rootId = instantiateUiPrefab(project, prefab.id, 'ui:main', {});
+  const instance = project.ui.prefabInstances!.find(item => item.rootId === rootId)!;
+  const template = prefab.components.find(item => item.kind === 'button')!;
+  const placedButton = project.ui.components.find(item => item.id === instance.ids[template.id])!;
+  assert.equal(placedButton.objectId, rootId);
   launcher.confirmBeforeClick = { inputs: { message: '使用默认确认？' } };
-  project.ui.components.find(component => component.id === rootId)!.confirmBeforeClick = launcher.confirmBeforeClick;
-  prefab.components[0].confirmBeforeClick = launcher.confirmBeforeClick;
+  placedButton.confirmBeforeClick = structuredClone(launcher.confirmBeforeClick);
+  template.confirmBeforeClick = structuredClone(launcher.confirmBeforeClick);
   prefab.revision++;
 
   const built = buildExtension(project, { pages: ['main'], blueprints: [] }, metadata, { 'assets/snapshot.png': sha256('旧图标') });
@@ -199,8 +209,12 @@ test('整页扩展携带预制体实例还原记录的确认页和图标，不�
   assert.ok(placed.some(resource => resource.kind === 'asset' && resource.projectId === idFor('snapshot_icon')));
   const main = placed.find(resource => resource.kind === 'page' && resource.slot === 'main');
   assert.ok(main?.kind === 'page');
-  assert.equal(main.baseline.prefabInstances?.[0].rootId, idFor(`page_main/control/${rootId}`));
-  assert.deepEqual(main.baseline.prefabInstances?.[0].baseline.components[0].confirmBeforeClick, {
+  const imported = main.baseline.prefabInstances![0];
+  assert.equal(imported.rootId, idFor(`page_main/control/${rootId}`));
+  const savedButton = imported.baseline.components.find(item => item.kind === 'button')!;
+  assert.equal(savedButton.objectId, imported.baseline.rootId);
+  assert.deepEqual(main.baseline.components.find(item => item.id === imported.ids[savedButton.id])?.confirmBeforeClick, launcher.confirmBeforeClick);
+  assert.deepEqual(savedButton.confirmBeforeClick, {
     pageId: idFor(page.id), inputs: { message: '保留原来的确认？', icon: idFor('snapshot_icon') },
   });
 });
@@ -259,7 +273,7 @@ test('恢复扩展确认页移除未用端口，有保留调用时保持可编�
   assert.equal(legacyRestored.ui.pageInterfaces, undefined);
   assert.deepEqual(uiPageInterface(legacyRestored, 'ui:messageBox')?.inputs.map(port => port.id), ['message']);
   assert.deepEqual(uiPageInterface(legacyRestored, 'ui:messageBox')?.outputs.map(port => port.id), ['confirmed']);
-  adopted.ui.components.push(control('guarded', 'main', 'button', { action: 'start', confirmBeforeClick: { inputs: { title: '检查' } } }));
+  addLauncher(adopted, { inputs: { title: '检查' } });
   const restored = restore(adopted, source.manifest.id, pageId);
   assert.deepEqual(uiPageInterface(restored, 'ui:messageBox')?.inputs.map(port => port.id), ['message', 'title']);
   assert.deepEqual(uiPageInterface(restored, 'ui:messageBox')?.outputs, []);

@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
-import { createProject, type UiComponent } from '../src/core/model';
+import { type UiComponent } from '../src/core/model';
 import { duplicateUiSubtree, reparentUiComponent, resolveUiHierarchy, uiAncestors, uiHierarchyProblems, uiPaintOrder, uiSubtreeIds } from '../src/core/ui-hierarchy';
-import { resolveUiLayout, uiGeometryContains, type UiLayoutGeometry } from '../src/core/ui-layout';
+import { resolveUiLayout, uiGeometryContains } from '../src/core/ui-layout';
 import { projectUiObjectComponents } from '../src/core/ui-object-projection';
-import { uiPropertyDefaults } from '../src/core/ui-properties';
 import { uiRepeatExtent, uiRepeatRow } from '../src/core/ui-repeat';
-import { createScreens } from '../src/runtime/screens';
-import { createUiLayoutRuntime } from '../src/runtime/ui-layout-runtime';
 
 const viewport = { width: 1000, height: 500 };
 const component = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({ id, page: 'main', kind: 'panel', text: '', x: 0, y: 0, width: 1, height: 1, ...patch });
@@ -23,16 +18,6 @@ function objectComponents(): UiComponent[] {
     component('caption', { objectId: 'host', kind: 'text', text: '开始' }),
     component('child', { parentId: 'host', width: .5, height: 2 }),
   ];
-}
-
-function projectFor(components: UiComponent[]) {
-  const project = createProject('对象组件布局');
-  project.width = viewport.width;
-  project.height = viewport.height;
-  project.ui.components = components;
-  project.ui.instances = [];
-  project.ui.customPages = [];
-  return project;
 }
 
 test('object projection is pure and idempotent and retains every authored identity', () => {
@@ -171,45 +156,4 @@ test('raw repeated-object attachments resolve their row without becoming additio
   assert.equal(uiRepeatExtent(source, source[0], viewport), 1);
   const projected = projectUiObjectComponents(source);
   assert.deepEqual(projected.filter(item => !item.parentId).map(item => item.id), ['area']);
-});
-
-test('native screens draw an empty root and put attachment graphics inside the input surface', () => {
-  const source = createScreens(projectFor(objectComponents()));
-  const screens = new Map([...source.matchAll(/^screen ([^(]+)\([^\n]*\):\n([\s\S]*?)(?=^screen |$(?![\s\S]))/gm)].map(match => [match[1], match[2]]));
-  const host = screens.get('vn_components_main_component_host')!, button = screens.get('vn_components_main_component_click')!;
-  assert.ok(host && button);
-  assert.match(host, /background None/);
-  assert.doesNotMatch(host, /background vn_ui_box/);
-  assert.match(host, /vn_object_content True/);
-  assert.ok(host.includes('in ["click"]:'));
-  assert.ok(button.includes('in ["picture", "caption"]:'));
-  assert.match(button, /alt vn_ui_literal\(vn_ui_get\("caption", "text"\) or "开始游戏"\)/);
-  assert.match(screens.get('vn_components_main_component_picture')!, /vn_inherit_state True/);
-  assert.match(screens.get('vn_components_main_component_caption')!, /vn_inherit_state True/);
-  assert.doesNotMatch(source, /vn_ui_layer_order\(\["picture", "caption"\]\)/);
-});
-
-test('generated Python layout matches core geometry without reading attachment layout properties', () => {
-  const source = objectComponents();
-  source[0].layout = { ...source[0].layout!, rotation: 27, scaleX: 1.2, scaleY: .7, pivotX: .3, pivotY: .6 };
-  const project = projectFor(source), defaults = uiPropertyDefaults(project, source);
-  const runtime = createUiLayoutRuntime(project).split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-  const code = `import json\n${runtime}\nvalues = json.loads(${JSON.stringify(JSON.stringify(defaults))})\ndef read(identity, prop, fallback=None, raw_layout=False):\n    return values[identity][prop]\nrows = vn_ui_layout_resolve(get=read)\nfields = ["width", "height", "matrix", "renderMatrix", "localRenderMatrix", "content", "bounds", "scrollX", "scrollY", "scrollMaximumX", "scrollMaximumY", "contentWidth", "contentHeight", "visible", "clippedOut"]\nprint(json.dumps({identity: {field: row[field] for field in fields} for identity, row in rows.items()}))\n`;
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(executable, ['-I', '-B', '-'], { input: code, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
-  const actual = JSON.parse(result.stdout) as Record<string, Record<string, number | boolean | number[]>>;
-  const expected = resolveUiLayout(source, viewport);
-  for (const [id, fields] of Object.entries(actual)) {
-    const geometry = expected.get(id)!;
-    for (const [key, value] of Object.entries(fields)) {
-      if (key === 'content' || key === 'bounds') {
-        const rectangle = geometry[key];
-        (value as number[]).forEach((number, index) => near(number, [rectangle.x, rectangle.y, rectangle.width, rectangle.height][index]));
-      } else if (Array.isArray(value)) value.forEach((number, index) => near(number, (geometry[key as keyof UiLayoutGeometry] as readonly number[])[index]));
-      else if (typeof value === 'number') near(value, geometry[key as keyof UiLayoutGeometry] as number);
-      else assert.equal(value, geometry[key as keyof UiLayoutGeometry]);
-    }
-  }
-  assert.deepEqual(Object.keys(actual).sort(), source.map(item => item.id).sort());
 });

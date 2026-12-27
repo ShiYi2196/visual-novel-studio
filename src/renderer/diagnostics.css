@@ -1,3 +1,10 @@
+.status-bar .godot-check-button { flex: none; padding: 4px 7px; border: 1px solid var(--editor-border); border-radius: 4px; color: var(--editor-toolbar-text); font-size: 11px; cursor: pointer; }
+.status-bar .godot-check-button:disabled { opacity: .6; cursor: default; }
+.godot-check-result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 14px; padding: 6px 5px; font-size: 11px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.godot-check-result strong { font-size: 12px; font-weight: 500; color: var(--editor-panel-text); }
+.godot-check-result .error { color: var(--danger); }
+.godot-check-result .warning { color: var(--amber); }
+.other-diagnostics { border-top: 1px solid var(--border); padding: 7px 5px 2px; color: var(--muted); font-size: 11px; }
 .diagnostic-item { --diagnostic-color: var(--amber); border-bottom: 1px solid var(--border); }
 .diagnostic-item:last-child { border-bottom: 0; }
 .diagnostic-item.error { --diagnostic-color: var(--danger); }

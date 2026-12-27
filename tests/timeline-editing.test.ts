@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,6 @@ import { arrangePerformanceTimeline, insertTimelineAction, performanceTimeline, 
 import { createVisualObject } from '../src/core/visual-object';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { initialPreviewStage, linePlaybackPlan, sampleLinePlayback } from '../src/core/line-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { blueprintNodeDefaults, callablePins, connectBlueprintPins } from '../src/core/blueprint';
 
 test('moving and trimming fit whole clips into same-track gaps without moving neighbours', () => {
@@ -134,8 +134,7 @@ test('video clips keep their source in-point in preview and native output', () =
   const model = performanceTimeline(project, graph); assert.equal(model.clips[0].duration, 4);
   const actions = expandPreviewActions(project, [{ kind: 'blueprint', blueprintId: graph.id }], previewActionContext(project)).filter(action => action.kind === 'visual');
   assert.equal(actions.length, 1); assert.equal(actions[0].content, 'video'); assert.equal(actions[0].mediaOffset, 3);
-  const compiled = compileProject(project); assert.equal(compiled.diagnostics.some(item => item.severity === 'error'), false, JSON.stringify(compiled.diagnostics));
-  assert.match(Object.values(compiled.files).join('\n'), /Movie\(play=/);
+ assert.equal(validateProject(project).some(item => item.severity === 'error'), false, JSON.stringify(validateProject(project)));
 });
 
 test('track order controls preview and exported image layers without changing authored values or retiming twice', () => {
@@ -152,8 +151,7 @@ test('track order controls preview and exported image layers without changing au
   const actions = visual();
   assert.ok(actions[0].layer > actions[1].layer);
   assert.equal(actions[0].curves?.x?.at(-1)?.at, 4);
-  const compiled = compileProject(project); assert.ok(!compiled.diagnostics.some(d => d.severity === 'error'));
-  assert.match(Object.values(compiled.files).join('\n'), new RegExp('layer=vn_bp_layer_base_' + graph.id + ' \\+ 1'));
+ assert.ok(!validateProject(project).some(d => d.severity === 'error'));
   assert.deepEqual(project, before);
   arrangePerformanceTimeline(project, graph, performanceTimeline(project, graph).clips, [...model.tracks].reverse());
   assert.ok(visual()[0].layer < visual()[1].layer);
@@ -178,7 +176,7 @@ test('nested timelines reserve one parent layer range for immediate and delayed 
     const nested = actions.filter(a => !['front', 'back'].includes(a.name));
     assert.ok(nested.length === 2 && nested[0].layer > nested[1].layer);
     assert.ok(nested.every(a => a.layer < foreground.layer && a.layer > background.layer));
-    const compiled = compileProject(project); assert.equal(compiled.diagnostics.some(d => d.severity === 'error'), false, JSON.stringify(compiled.diagnostics));
+ assert.equal(validateProject(project).some(d => d.severity === 'error'), false, JSON.stringify(validateProject(project)));
     assert.deepEqual(project, before);
   }
 });

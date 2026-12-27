@@ -135,11 +135,15 @@ export const browserBridge: StudioBridge = {
     return { savedAt };
   },
   async importAssets(project, options) {
+    const retired = 'Ren’Py 的 .rpy 脚本导入已停用，请使用蓝图或受限脚本。';
+    const extensions = options?.extensions?.filter(extension => !/^\.?rpy$/i.test(extension));
+    if (options?.category === 'script' || extensions?.length === 0) throw new Error(retired);
     const files = await chooseFiles(
-      options?.extensions?.map(extension => '.' + extension).join(',') ?? ".png,.jpg,.jpeg,.webp,.avif,.ogg,.opus,.wav,.mp3,.flac,.webm,.mp4,.ogv,.ttf,.otf,.rpy",
+      extensions?.map(extension => '.' + extension).join(',') ?? ".png,.jpg,.jpeg,.webp,.avif,.ogg,.opus,.wav,.mp3,.flac,.webm,.mp4,.ogv,.ttf,.otf",
       !options?.single,
     );
     if (!files.length) return null;
+    if (files.some(file => /\.rpy$/i.test(file.name))) throw new Error(retired);
     const next = cloneData(project);
     for (const file of files) {
       const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -148,10 +152,10 @@ export const browserBridge: StudioBridge = {
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
-      const kind = /\.rpy$/i.test(file.name) ? "script" : /\.(ttf|otf)$/i.test(file.name) ? "font" : /\.(webm|mp4|ogv)$/i.test(file.name) ? "video" : /\.(png|jpe?g|webp|avif)$/i.test(file.name) ? "image" : "audio";
+      const kind = /\.(ttf|otf)$/i.test(file.name) ? "font" : /\.(webm|mp4|ogv)$/i.test(file.name) ? "video" : /\.(png|jpe?g|webp|avif)$/i.test(file.name) ? "image" : "audio";
       const id = makeId("asset");
       const extension = file.name.split(".").pop()?.replace(/[^a-zA-Z0-9]/g, "") || "bin";
-      const path = `${kind === 'script' ? 'scripts' : 'browser-assets'}/${id}.${extension}`;
+      const path = `browser-assets/${id}.${extension}`;
       const asset = {
         id,
         name: file.name.replace(/\.[^.]+$/, ""),
@@ -183,7 +187,7 @@ export const browserBridge: StudioBridge = {
     return {
       ok: false,
       diagnostics: [],
-      log: "当前是浏览器编辑模式。实际游戏试玩需要桌面版的 Ren'Py 运行环境。",
+      log: "当前是浏览器编辑模式。请在桌面版中使用 Godot 试玩。",
     };
   },
   async exportText(project, mode) {
@@ -199,7 +203,7 @@ export const browserBridge: StudioBridge = {
     return {
       ok: false,
       diagnostics: [],
-      log: "当前是浏览器编辑模式。独立游戏导出需要桌面版的 Ren'Py 运行环境。",
+      log: "当前是浏览器编辑模式。请在桌面版中使用 Godot 发布 Windows 游戏。",
     };
   },
   async checkExport(project) {
@@ -210,7 +214,7 @@ export const browserBridge: StudioBridge = {
     return assetData[path] ?? path;
   },
   async environment() {
-    return { sdkPath: null, appVersion: `${studioVersion}-web` };
+    return { appVersion: `${studioVersion}-web` };
   },
   onRuntimeEvent() {
     return () => {};

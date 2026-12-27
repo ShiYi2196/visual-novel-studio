@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import { createShowCharacterFixture } from '../scripts/lib/show-character-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -6,7 +7,6 @@ import { actionText, textCommandAction, projectToText, applyTextScript } from '.
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { commandPerformanceBlueprints } from '../src/core/builtin-performances';
 import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
-import { compileProject } from '../src/runtime/compiler';
 import { moveStageActor } from '../src/core/stage-edit';
 import { linePreviewSnapshot } from '../src/core/line-preview';
 import { textAssistance } from '../src/core/text-completion';
@@ -81,8 +81,7 @@ test('blank show stays dynamic in both encapsulated and authored blueprints', ()
   const graph = blueprintFromPerformance(p, [show], '显示'), authored = createShowCharacterFixture(); p.blueprints.push(graph, authored);
   for (const blueprintId of [graph.id, authored.id]) assert.equal((expandPreviewActions(p, [{ kind: 'blueprint', blueprintId }], context).find(a => a.kind === 'show') as typeof show).characterId, 'b');
   assert.ok(commandPerformanceBlueprints(p).some(g => g.id === authored.id));
-  const built = compileProject(p); assert.deepEqual(built.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(built.files['game/story.rpy'], /if vn_bp_show_speaker\(/);
+ assert.deepEqual(validateProject(p).filter(d => d.severity === 'error'), []);
 });
 
 test('dragging an automatic actor preserves speaker binding and uses resolved framing', () => {

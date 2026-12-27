@@ -6,8 +6,6 @@ import { projectReferences } from '../src/core/project-references';
 import { hasStageViewport, setStageViewport, setStageViewportObject, stageViewport, stageViewportMapping, stageViewportProblems } from '../src/core/stage-viewport';
 import { hideInheritedUiObject, removeUiObject, removeUiObjects, restoreInheritedUiObject } from '../src/core/ui-hierarchy-edit';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
-import { createStageViewportRuntime } from '../src/runtime/stage-viewport-runtime';
 import { adopt, expectCandidate, install, packageSource, pageProject, sayControls, sayPage } from './helpers/extension-packages';
 
 function object(id: string, extra: Partial<UiComponent> = {}): UiComponent {
@@ -35,20 +33,13 @@ test('舞台对象跟随父子布局与尺寸，读取不回写数值快照，�
   assert.equal(project.schemaVersion, 13);
   assert.deepEqual(stageViewportProblems(project), []);
   assert.deepEqual(project, before);
-  const originalRuntime = createStageViewportRuntime(project);
-  assert.match(originalRuntime, /zoom=0\.3/);
-  assert.match(originalRuntime, /xysize=\(300, 150\), clipping=True/);
   project.ui.components[0].x = .2;
   project.ui.components[0].width = .8;
   project.ui.components[1].width = .25;
   regionEquals(stageViewport(project), { x: .36, y: .3, width: .2, height: .4 });
   assert.deepEqual(project.ui.pages!.say!.stageViewport, before.ui.pages!.say!.stageViewport);
   assert.equal(stageViewportMapping(project).viewport.width, 200);
-  assert.match(createStageViewportRuntime(project), /zoom=0\.2/);
-  assert.notEqual(createStageViewportRuntime(project), originalRuntime);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(problem => problem.severity === 'error'), []);
-  assert.match(compiled.files['game/options.rpy'], /zoom=0\.2/);
+  assert.deepEqual(validateProject(project).filter(problem => problem.severity === 'error'), []);
 });
 
 test('舞台引用使用对象的完整布局，包含内边距、排列、缩放及任意独立对象', () => {
@@ -115,7 +106,6 @@ test('目标缺失、跨页、非空对象、零尺寸、旋转和滚动均有�
     assert.equal(problems[0].ui?.page, 'say');
     assert.deepEqual(stageViewport(project), saved, name);
     assert.ok(validateProject(project).some(problem => problem.code === 'ui.stageViewport.object'), name);
-    assert.deepEqual(compileProject(project).files, {}, name);
   }
 });
 

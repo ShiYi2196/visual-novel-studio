@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Plus } from 'lucide-react';
-import { blueprintCatalog } from '../core/blueprint';
-import { timelineNodeTypes } from '../core/performance-timeline';
+import { timelineCommandName, timelineCommandTypes, type TimelineCommandType } from '../core/performance-timeline';
 import type { VisualObject } from '../core/model';
 
 type MenuPoint = { x: number; y: number; above?: boolean; anchor?: HTMLElement; focusTarget?: HTMLElement };
@@ -53,7 +52,7 @@ export function TimelineContextMenu({ point, label, onClose, children }: { point
   })}>{children}</div>, document.body);
 }
 
-export function TimelineCreateMenu({ onCreate, onAudio, onCommand }: { onCreate: (content: VisualObject['content']) => void; onAudio?: () => void; onCommand?: (type: typeof timelineNodeTypes[number]) => void }) {
+export function TimelineCreateMenu({ onCreate, onAudio, onCommand }: { onCreate: (content: VisualObject['content']) => void; onAudio?: () => void; onCommand?: (type: TimelineCommandType) => void }) {
   const [point, setPoint] = useState<MenuPoint & { focusLast: boolean }>();
   const menu = useTimelineMenuPlacement(point);
   useLayoutEffect(() => {
@@ -77,7 +76,7 @@ export function TimelineCreateMenu({ onCreate, onAudio, onCommand }: { onCreate:
   }}><Plus size={17} aria-hidden="true" /><span>片段</span><ChevronDown size={10} aria-hidden="true" /></button>{point && createPortal(<div ref={menu} role="menu" aria-label="添加片段菜单" className="timeline-add-menu timeline-floating-menu timeline-create-menu" style={{ left: point.x, top: point.y }} onKeyDown={event => navigateMenu(event, () => close(true))}>
     {(['image', 'video', 'text', 'solid', 'group', 'particles'] as const).map(content => <button type="button" key={content} role="menuitem" onClick={() => { close(true); onCreate(content); }}>{{ image: '图片片段', video: '视频片段', text: '文字片段', solid: '色块片段', group: '组合片段', particles: '粒子效果' }[content]}</button>)}
     {onAudio && <button type="button" role="menuitem" onClick={() => { close(true); onAudio(); }}>音频片段</button>}
-    {onCommand && <details className="timeline-add-commands"><summary>演出指令</summary>{timelineNodeTypes.filter(type => type !== 'showChapter').map(type => <button type="button" role="menuitem" key={type} onClick={() => { close(true); onCommand(type); }}>{blueprintCatalog[type].name}</button>)}</details>}
+    {onCommand && <details className="timeline-add-commands"><summary>演出指令</summary>{timelineCommandTypes.filter(type => type !== 'showChapter').map(type => <button type="button" role="menuitem" key={type} onClick={() => { close(true); onCommand(type); }}>{timelineCommandName(type)}</button>)}</details>}
   </div>, document.body)}</>;
 }
 

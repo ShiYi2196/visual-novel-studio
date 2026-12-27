@@ -1,0 +1,2 @@
+.game-preset-asset { display: grid; gap: 5px; min-width: 0; }
+.game-preset-asset > img { width: min(100%, 160px); height: 64px; object-fit: contain; border-radius: 4px; background: #101a20; }

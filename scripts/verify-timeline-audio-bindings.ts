@@ -9,7 +9,7 @@ import { exposePerformanceInputs, performanceInputs, rawSavedBlueprintAction } f
 import { createAudioClip } from '../src/core/audio-clip';
 import { arrangePerformanceTimeline, insertTimelineAction, performanceTimeline, timelineNodeActions } from '../src/core/performance-timeline';
 import { timelineOverlap } from '../src/core/timeline-editing';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 
 const root=path.resolve('.'),output=path.join(root,'artifacts/timeline-audio-bindings',new Date().toISOString().replaceAll(':','-'));await fs.mkdir(output,{recursive:true});
@@ -45,8 +45,8 @@ try{
  const times=await page.evaluate(()=>(window as any).audioProbe.filter((a:HTMLAudioElement)=>!a.paused).map((a:HTMLAudioElement)=>a.currentTime));assert.ok(times[0]>=7&&times[0]<8);await button('停止预览').click();
  assert.equal(await fs.readFile(projectFile,'utf8'),original);await button('保存工程').click();await expect(page.locator('.dirty-dot')).toHaveCount(0);await expect(page.getByRole('contentinfo')).toContainText('工程已保存');
  const saved=projectSchema.parse(JSON.parse(await fs.readFile(projectFile,'utf8'))),graph=saved.blueprints.find(g=>g.id===timeline.id)!,savedNode=graph.nodes.find(n=>n.id===longId)!;
- assert.equal(timelineOverlap(performanceTimeline(saved,graph).clips),undefined);assert.deepEqual(graph.exposedInputs,timeline.exposedInputs);assert.equal(graph.links.filter(l=>l.toPinId.startsWith('clip_')).length,3);assert.equal(rawSavedBlueprintAction(savedNode)?.kind,'audioClip');const raw=rawSavedBlueprintAction(savedNode)!;assert.ok(raw.kind==='audioClip');assert.equal(raw.assetId,'short');assert.equal(raw.offset,0);assert.equal(savedNode.properties.clip_volume,.35);assert.equal(timelineNodeActions(saved,graph,savedNode).find(a=>a.kind==='audioClip')!.duration,8);assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+ assert.equal(timelineOverlap(performanceTimeline(saved,graph).clips),undefined);assert.deepEqual(graph.exposedInputs,timeline.exposedInputs);assert.equal(graph.links.filter(l=>l.toPinId.startsWith('clip_')).length,3);assert.equal(rawSavedBlueprintAction(savedNode)?.kind,'audioClip');const raw=rawSavedBlueprintAction(savedNode)!;assert.ok(raw.kind==='audioClip');assert.equal(raw.assetId,'short');assert.equal(raw.offset,0);assert.equal(savedNode.properties.clip_volume,.35);assert.equal(timelineNodeActions(saved,graph,savedNode).find(a=>a.kind==='audioClip')!.duration,8);assert.deepEqual(validateProject(saved).filter(issue=>issue.severity==='error'),[]);
  await page.reload();await expect(page.locator('.project-title strong')).toHaveText(project.name);await open();await clip(longId).click();await expect(page.getByLabel('音频片段时长',{exact:true})).toHaveValue('8');await expect(page.getByLabel('音频截取起点',{exact:true})).toHaveValue('2');await page.screenshot({path:path.join(output,'verified.png')});
- assert.deepEqual(errors,[]);await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',renderer:'dist',projectFile,checks:['参数替换素材和截取点显示实际值','换源后可拖过原文件长度','同轨后续片段边界限制及撤销重做','当前截取点决定原文件裁剪上限','无关属性编辑保留输入绑定及字面音量','真实媒体从有效偏移试播','保存重开、无重叠、原素材默认值保留、编译通过']},null,2));
+ assert.deepEqual(errors,[]);await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',renderer:'dist',projectFile,checks:['参数替换素材和截取点显示实际值','换源后可拖过原文件长度','同轨后续片段边界限制及撤销重做','当前截取点决定原文件裁剪上限','无关属性编辑保留输入绑定及字面音量','真实媒体从有效偏移试播','保存重开、无重叠、原素材默认值保留、工程校验通过']},null,2));
 }catch(error){await page.screenshot({path:path.join(output,'failure.png')}).catch(()=>undefined);await fs.writeFile(path.join(output,'failure.txt'),String(error));throw error;}
 finally{await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();console.log(output);}

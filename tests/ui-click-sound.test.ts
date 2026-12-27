@@ -6,7 +6,6 @@ import { uiClickSound, uiHasInteractionSounds, uiHoverSound } from '../src/core/
 import { softShadowOutlines, uiTextOutlines, uiTextShadow } from '../src/core/ui-text-effects';
 import { templateFlowSoftShadow } from '../src/core/template-style-data';
 import { uiPropertyDefaults } from '../src/core/ui-properties';
-import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';
 
 function withSounds() {
@@ -35,26 +34,11 @@ test('a click sound inherits from the theme and the page, and a control can repl
 test('click sound defaults reach the game and are checked like hover sounds', () => {
   const { project, button } = withSounds();
   project.ui.components.push({ id: 'map', page: 'flowchart', kind: 'flowchart', text: '', x: 0, y: 0, width: 1, height: 1, clickSoundId: 'own', hoverSoundId: null, list: { layout: 'flow' } });
-  const code = Object.values(compileProject(project).files).join('\n');
-  assert.ok(code.includes('style.button.activate_sound = "assets/theme.ogg"'));
-  assert.ok(code.includes('"clickSoundPath": "assets/own.ogg"'));
-  assert.ok(code.includes('"hoverSoundPath": None'));
-  assert.ok(!code.includes('"clickSoundPath": None'));
   button.clickSoundId = 'missing';
   project.ui.clickSoundId = 'also_missing';
   const problems = validateProject(project).map(item => item.message).join('\n');
   assert.ok(problems.includes('missing'));
   assert.ok(problems.includes('also_missing'));
-});
-
-test('generated flowchart items inherit the page rather than the work, including explicit page silence', () => {
-  const { project } = withSounds();
-  project.ui.hoverSoundId = 'theme';
-  project.ui.pages = { flowchart: { appearance: { clickSoundId: 'page', hoverSoundId: '' } } };
-  project.ui.components.push({ id: 'map', page: 'flowchart', kind: 'flowchart', text: '', x: 0, y: 0, width: 1, height: 1 });
-  const screens = Object.values(compileProject(project).files).join('\n');
-  assert.ok(screens.includes('"clickSoundPath": "assets/page.ogg"'));
-  assert.ok(screens.includes('"hoverSoundPath": None'));
 });
 
 test('shadow spread thickens the shadow before it softens, and only when asked', () => {

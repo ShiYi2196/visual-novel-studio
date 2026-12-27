@@ -3,9 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { createProject, type Project, type UiComponent } from '../src/core/model';
+import { createProject, type Project } from '../src/core/model';
+import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
+import { createUiBuiltinMount, uiBuiltinDescription } from '../src/core/ui-builtin-components';
+import { uiButtonClickPlan } from '../src/core/ui-click-steps';
 import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
-import { saveProject } from '../src/desktop/project-store';
+import { validateProject } from '../src/core/validate';
+import { parseProject, saveProject } from '../src/desktop/project-store';
+import { assertPopoverItemsReachable } from './lib/popover-acceptance';
+import { readSavedProjectSource } from './lib/saved-project-data';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 import { addUiScriptBehavior, createUiBehaviorResource } from '../src/renderer/ui-behavior-authoring';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 
@@ -25,6 +32,7 @@ const evidence: Record<string, unknown> = {};
 const cleanup: { removed: string[]; absent: string[]; errors: { path: string; error: string }[] } = { removed: [], absent: [], errors: [] };
 const processes: { pid?: number; exitCode: number | null; signal: string | null }[] = [];
 const title = '灯塔来信 · 属性面板验收', objectName = '开始旅程', editedText = '从灯塔出发', editedColor = '#29695e';
+const dialoguePage = 'inspector_dialogue';
 const variable = { id: 'qa_caption_source', name: '标题文案', type: 'string' as const, initial: '继续旅程', persistent: false };
 let app: ElectronApplication | undefined, page!: Page;
 const inspector = () => page.locator('.ui-inspector:visible');
@@ -35,27 +43,35 @@ const group = (id: string) => inspector().locator(`[data-ui-inspector-group="${i
 const tree = () => page.getByRole('tree', { name: '界面对象树', exact: true });
 const row = (id: string) => tree().locator(`[data-hierarchy-id="${id}"]`);
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
-const read = (): Project => JSON.parse(fs.readFileSync(projectFile, 'utf8'));
+const read = async () => parseProject((await readSavedProjectSource(projectFile)).value).project;
 const reason = (error: unknown) => error instanceof Error ? error.stack ?? error.message : String(error);
 
 function makeFixture() {
   const project = createProject(title);
   project.resourceSettings = { importMode: 'copy', directory: 'assets', syncFolders: false };
-  project.ui.pages = { main: { layout: 'custom' }, say: { layout: 'custom', showQuickMenu: false } };
+  project.ui.pages = { main: { layout: 'custom' } };
+  project.ui.customPages.push({ id: dialoguePage, name: '对白呈现', modal: false, background: '#182330', components: [] });
   project.variables.push(variable);
   const owner = insertUiObject(project, 'ui:main', undefined, { name: objectName, x: .35, y: .42, width: .3, height: .16, layer: 10 });
-  const panel = addUiObjectComponent(project, 'ui:main', owner.id, 'image', { name: '图像', style: { background: '#39475e' } });
+  const panel = addUiObjectComponent(project, 'ui:main', owner.id, 'image', { name: '图像', imageMode: 'color', style: { background: '#39475e' } });
   const text = addUiObjectComponent(project, 'ui:main', owner.id, 'text', { name: '文字', text: '启程', style: { align: 'center', fontSize: 30 } });
   const click = addUiObjectComponent(project, 'ui:main', owner.id, 'button', { name: '点击交互' });
-  const legacy: UiComponent = { id: 'qa_legacy_title', page: 'main', kind: 'text', name: '原版标题', text: '灯塔来信', x: .22, y: .16, width: .56, height: .13, layer: 11 };
-  project.ui.components.push(legacy);
-  const logic = insertUiObject(project, 'ui:say', undefined, { name: '对白逻辑' });
-  const sayBox = insertUiObject(project, 'ui:say', undefined, { name: '发言框', x: .12, y: .72, width: .76, height: .22, layer: 12 });
-  const sayPanel = addUiObjectComponent(project, 'ui:say', sayBox.id, 'image', { name: '对白背景', style: { background: '#1e2533' } });
-  const sayText = addUiObjectComponent(project, 'ui:say', sayBox.id, 'text', { name: '对白正文', text: '预览台词', style: { fontSize: 24 } });
+  const heading = insertUiObject(project, 'ui:main', undefined, { name: '作品标题', x: .22, y: .16, width: .56, height: .13, layer: 11 });
+  const caption = addUiObjectComponent(project, 'ui:main', heading.id, 'text', { name: '文字', text: '灯塔来信' });
+  const logic = insertUiObject(project, dialoguePage, undefined, { name: '对白逻辑' });
+  const sayBox = insertUiObject(project, dialoguePage, undefined, { name: '发言框', x: .12, y: .72, width: .76, height: .22, layer: 12 });
+  const sayPanel = addUiObjectComponent(project, dialoguePage, sayBox.id, 'image', { name: '对白背景', imageMode: 'color', style: { background: '#1e2533' } });
+  const sayText = addUiObjectComponent(project, dialoguePage, sayBox.id, 'text', { name: '对白正文', text: '预览台词', style: { fontSize: 24 } });
+  const description = uiBuiltinDescription('systemPresenter');
+  assert.ok(description, '缺少系统呈现组件定义');
+  const presenter = createUiBuiltinMount(description, 'inspector_presenter');
+  presenter.builtin.fields.role = 'say';
+  logic.scriptBehaviors = [presenter];
   logic.controller = { version: 1, routes: [{ kind: 'text', binding: 'dialogue', targetId: sayText.id }] };
-  const behavior = addUiScriptBehavior(project, 'ui:say', logic.id, createUiBehaviorResource(project, 'blueprint'));
-  return { project, ids: { owner: owner.id, panel: panel.id, text: text.id, click: click.id, legacy: legacy.id, logic: logic.id, behavior, sayBox: sayBox.id, sayPanel: sayPanel.id, sayText: sayText.id } };
+  const behavior = addUiScriptBehavior(project, dialoguePage, logic.id, createUiBehaviorResource(project, 'blueprint'));
+  requireProjectFormat(project, pageAndBindingFormat(project));
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+  return { project, ids: { owner: owner.id, panel: panel.id, text: text.id, click: click.id, heading: heading.id, caption: caption.id, logic: logic.id, behavior, sayBox: sayBox.id, sayPanel: sayPanel.id, sayText: sayText.id } };
 }
 
 function component(project: Project, id: string) {
@@ -65,11 +81,8 @@ function component(project: Project, id: string) {
 }
 
 async function save() {
-  const action = button(page, '保存界面');
-  await expect(action, '编辑必须产生可保存的界面草稿').toBeEnabled();
-  await action.click();
-  await expect(page.locator('.ui-save-status')).toHaveText('已保存', { timeout: 30_000 });
-  await expect(action).toBeDisabled();
+  await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'true');
+  await saveWorkbenchProject(page, 30_000);
   return read();
 }
 
@@ -85,6 +98,7 @@ async function launch() {
   for (const error of await page.pageErrors()) errors.add('pageerror: ' + error.message);
   for (const message of await page.consoleMessages()) if (message.type() === 'error') errors.add('console: ' + message.text());
   await expect(page.locator('.project-title strong')).toHaveText(title, { timeout: 45_000 });
+  await expect(page.locator('.project-title')).toHaveAttribute('title', projectFile);
   assert.equal(path.resolve(fileURLToPath(page.url())), path.join(root, 'dist/index.html'));
   await app.evaluate(({ BrowserWindow }, url) => {
     const editor = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url);
@@ -107,13 +121,17 @@ async function quit() {
     await expect.poll(() => child.exitCode, { timeout: 15_000 }).toBe(0);
     assert.equal(child.signalCode, null);
   } finally {
-    if (child.exitCode === null && child.signalCode === null) await owned.close();
-    Object.assign(processes.at(-1)!, { exitCode: child.exitCode, signal: child.signalCode });
-    app = undefined;
+    try {
+      if (child.exitCode === null && child.signalCode === null) await owned.close();
+      await expect.poll(() => child.exitCode !== null || child.signalCode !== null, { timeout: 15_000 }).toBe(true);
+    } finally {
+      Object.assign(processes.at(-1)!, { exitCode: child.exitCode, signal: child.signalCode });
+      if (child.exitCode !== null || child.signalCode !== null) app = undefined;
+    }
   }
 }
 
-async function selectObject(pageName: 'main' | 'say', id: string, name: string) {
+async function selectObject(pageName: 'main' | typeof dialoguePage, id: string, name: string) {
   const picker = page.getByLabel('设计页面', { exact: true });
   if (await picker.inputValue() !== pageName) await picker.selectOption(pageName);
   await row(id).locator('.ui-hierarchy-caption').click();
@@ -198,7 +216,7 @@ async function inspectGeometry(label: string, together = false) {
         const menu = shell.querySelector('.ui-card-header-menu summary')!.getBoundingClientRect();
         const heading = summary.getBoundingClientRect();
         const open = shell.querySelector<HTMLDetailsElement>('.ui-inline-component-card')?.open ?? false;
-        const primary = shell.querySelector<HTMLElement>('[data-ui-design-field="background"] .ui-design-hex, .field[data-ui-property="text"] input, [aria-label="点击动作"]');
+        const primary = shell.querySelector<HTMLElement>('[data-ui-design-field="background"] .ui-design-hex, .field[data-ui-property="text"] input, [data-ui-click-steps] [data-depth="0"] .ui-action-slot-select');
         const field = primary?.getBoundingClientRect();
         const overlaps = Array.from(summary.children).filter(child => {
           const bounds = child.getBoundingClientRect();
@@ -253,7 +271,7 @@ try {
   Object.assign(process.env, isolated);
   const { project, ids } = makeFixture();
   await saveProject(projectFile, project);
-  const baseline = read();
+  const baseline = await read();
   evidence.ids = ids;
   await launch();
   const selectMain = () => selectObject('main', ids.owner, objectName);
@@ -261,17 +279,22 @@ try {
   const preview = inspector().locator('[aria-label="控件预览"]');
   const layout = group('layout');
 
-  await check('1A · 对象内联卡片与默认折叠', async () => {
+  await check('1A · 普通对象默认展开位置与大小，折叠后同屏编辑组件', async () => {
     await selectMain();
     await expect(inspector()).toHaveAttribute('data-ui-object-root', 'true');
     await expect(layout.locator(':scope > summary .ui-group-title')).toHaveText('位置与大小');
-    await expect(layout).toHaveJSProperty('open', false);
+    await expect(layout).toHaveJSProperty('open', true);
+    await expect(layout.getByLabel('横向位置 %', { exact: true })).toHaveValue('35');
+    await expect(group('layout-transform')).toHaveJSProperty('open', false);
     await expect(inspector().locator('.ui-meta-chip').filter({ hasText: /^基础界面$/ })).toBeHidden();
     await expect(inspector().locator('.ui-property-control-hint, .ui-blueprint-capabilities, [data-ui-inspector-group="capabilities"], [data-ui-inspector-group="children"], [data-ui-inspector-group="layout-children"], [data-ui-inspector-group="arrange"], [data-ui-inspector-group="repeat"]')).toHaveCount(0);
     await expect(cards()).toHaveCount(3);
     for (const [id, name] of [[ids.panel, '图像'], [ids.text, '文字'], [ids.click, '点击交互']]) await expect(card(id).locator('.ui-inline-component-card > summary .ui-group-title')).toHaveText(name);
+    await expect(cards().locator('.ui-inline-component-card[open]')).toHaveCount(3);
+    await openGroup('layout', false);
     await scroll().evaluate(element => { element.scrollTop = 0; });
     await inspectGeometry('initialViewport', true);
+    await expectWorkbenchSaved(page);
   });
 
   await check('1B · 三个组件分别编辑、逐次保存、不串写', async () => {
@@ -282,13 +305,40 @@ try {
     component(expected, ids.text).text = editedText;
     assert.deepEqual((await save()).ui.components, expected.ui.components, '文字编辑必须只更改文字成员');
     await openGroup(`member-${ids.panel}`);
-    await card(ids.panel).locator('[data-ui-design-field="background"] .ui-design-hex').fill(editedColor);
+    const fill = card(ids.panel).locator('[data-ui-design-field="background"]');
+    await expect(fill.locator('.ui-design-hex')).toHaveValue('#39475e');
+    const palette = page.getByRole('dialog', { name: '色块颜色调色', exact: true });
+    await fill.locator('.shared-color-trigger').click();
+    await palette.getByLabel('十六进制', { exact: true }).fill(editedColor);
+    await button(palette, '完成').click();
+    await expect(palette).toBeHidden();
+    await expect(fill.locator('.ui-design-hex')).toHaveValue(editedColor);
+    await expect(page.locator(`.ui-canvas [data-component-id="${ids.panel}"]`)).toHaveCSS('background-color', 'rgb(41, 105, 94)');
     component(expected, ids.panel).style!.background = editedColor;
     assert.deepEqual((await save()).ui.components, expected.ui.components, '底色编辑必须只更改底板成员');
     await openGroup(`member-${ids.click}`);
-    await card(ids.click).getByLabel('点击动作', { exact: true }).selectOption('start');
-    component(expected, ids.click).action = 'start';
-    assert.deepEqual((await save()).ui.components, expected.ui.components, '点击动作必须只更改交互成员');
+    const action = button(card(ids.click), '选择点击时动作');
+    await expect(action).toHaveText('无操作');
+    await action.click();
+    const choices = page.getByRole('dialog', { name: '可添加的点击步骤', exact: true });
+    await choices.getByLabel('搜索步骤名称或说明').fill('开始新游戏');
+    const start = choices.locator('[data-ui-click-add-option="builtin:start"]');
+    await assertPopoverItemsReachable(choices, [start]);
+    await start.click();
+    await expect(choices).toBeHidden();
+    await expect(action).toHaveText('开始新游戏');
+    const saved = await save();
+    const attachment = uiButtonClickPlan(saved.ui, component(saved, ids.click));
+    assert.ok(attachment?.plan && attachment.planId, '点击交互必须保存可解析的动作计划');
+    const { mount, plan } = attachment;
+    assert.equal(mount.event, 'click');
+    assert.notEqual(mount.enabled, false);
+    assert.equal(plan.id, attachment.planId);
+    assert.equal(plan.steps.length, 1);
+    assert.deepEqual(plan.steps[0], { id: plan.steps[0].id, kind: 'builtin', action: 'start' });
+    component(expected, ids.click).scriptBehaviors = [mount];
+    expected.ui.clickPlans = [...expected.ui.clickPlans ?? [], plan];
+    assert.deepEqual(saved.ui, expected.ui, '添加点击动作只应改变交互成员的挂载和对应计划');
     await scroll().evaluate(element => { element.scrollTop = 0; });
     await capture('01-button-object-inline-cards.png');
     await inspectGeometry('editedViewport', true);
@@ -299,10 +349,13 @@ try {
     await openGroup('layout');
     const presets = layout.getByRole('group', { name: '位置参照预设', exact: true });
     const fields = layout.locator('.ui-rect-transform-grid > .field');
-    await expect(fields.locator('.field-label')).toHaveText(['X', 'Y', '宽', '高']);
+    await expect(fields.locator('.field-label')).toHaveText(['X', 'Y', 'W', 'H']);
+    await expect(fields.locator('.field-number-unit')).toHaveText(['%', '%', '%', '%']);
+    await expect(layout.getByLabel('宽度 %', { exact: true })).toHaveValue('30');
+    await expect(layout.getByLabel('高度 %', { exact: true })).toHaveValue('16');
     assert.deepEqual(await presets.getByRole('button').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label'))), ['左上', '上中', '右上', '左中', '居中', '右中', '左下', '下中', '右下'].map(name => '位置参照：' + name));
     await expect(button(presets, '位置参照：左上')).toHaveAttribute('aria-pressed', 'true');
-    const before = await box(canvasObject), beforeSave = read();
+    const before = await box(canvasObject), beforeSave = await read();
     const expected = structuredClone(beforeSave), owner = component(expected, ids.owner);
     owner.layout = { version: 1, ...owner.layout, anchorX: .5, anchorY: .5 };
     owner.x = Number((owner.x - .5).toFixed(6)); owner.y = Number((owner.y - .5).toFixed(6));
@@ -329,9 +382,9 @@ try {
     await field.locator('.field-label').click({ button: 'right' });
     await page.getByRole('menu', { name: '属性控制菜单' }).getByRole('menuitem', { name: '关联参数…' }).click();
     const dialog = page.getByRole('dialog', { name: '属性控制设置' });
-    await dialog.getByLabel('控制方式').selectOption({ label: '跟随参数' });
-    await dialog.getByLabel('来源参数').selectOption(variable.id);
-    const before = read();
+    await dialog.getByLabel('控制方式', { exact: true }).selectOption('follow');
+    await dialog.getByLabel('来源参数', { exact: true }).selectOption(variable.id);
+    const before = await read();
     await button(dialog, '应用设置').click();
     await expect(dialog).toHaveCount(0);
     const saved = await save(), savedText = component(saved, ids.text);
@@ -345,6 +398,8 @@ try {
     await expect(inspector().locator('.ui-inspector-filter-bar')).toHaveCount(0);
     await expect(cards()).toHaveCount(3);
     await expect(field.getByLabel('文字控制来源', { exact: true })).toHaveText(`跟随：${variable.name}`);
+    await expect(page.locator(`.ui-canvas [data-component-id="${ids.text}"]`)).toContainText(variable.initial);
+    await field.scrollIntoViewIfNeeded();
     await expect(layout).toBeVisible();
     await capture('03-field-context-association.png');
     await inspectGeometry('linkedViewport');
@@ -379,7 +434,7 @@ try {
 
   await check('4B · 前移和后移一层只修改对象层级', async () => {
     await selectMain();
-    const expected = read(), owner = component(expected, ids.owner), sibling = component(expected, ids.legacy);
+    const expected = await read(), owner = component(expected, ids.owner), sibling = component(expected, ids.heading);
     assert.equal(owner.layer, 10); assert.equal(sibling.layer, 11);
     for (const [name, layer] of [['前移一层', 12], ['后移一层', 10]] as const) {
       await chooseObjectAction(name); owner.layer = layer;
@@ -389,14 +444,17 @@ try {
 
   await check('5 · 分类添加菜单、按需展开排列和重复行', async () => {
     await selectMain();
-    const before = read();
+    const before = await read();
     await expect(group('arrange')).toHaveCount(0); await expect(group('repeat')).toHaveCount(0);
     const add = button(inspector(), '为当前对象添加组件');
     const menu = inspector().locator('.ui-categorized-add-menu:popover-open');
     await add.click();
-    await expect(menu.locator('.ui-add-category-title')).toHaveText(['内置组件', '我的组件', '扩展里的组件']);
+    const headings = menu.locator('[data-choice-group-heading]');
+    await expect(headings).toHaveCount(3);
+    assert.deepEqual(await headings.evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['内置组件', '我的组件', '扩展里的组件']);
     await capture('06-categorized-add-menu.png');
     const layoutCategory = menu.locator('[data-ui-add-group="builtin"]');
+    await assertPopoverItemsReachable(menu, [button(layoutCategory, '开启排列子对象'), headings.last()]);
     await button(layoutCategory, '开启排列子对象').click();
     await expect(menu).toHaveCount(0);
     await expect(group('arrange')).toHaveJSProperty('open', true);
@@ -404,22 +462,28 @@ try {
     await expect(group('repeat')).toHaveCount(0);
     await capture('07-on-demand-arrange.png');
     await inspectGeometry('arrangeViewport');
-    await add.click(); await button(layoutCategory, '开启每条记录显示一行').click();
+    await add.click();
+    const repeat = button(layoutCategory, '开启每条记录显示一行');
+    await assertPopoverItemsReachable(menu, [repeat]);
+    await repeat.click();
     await expect(group('repeat')).toHaveJSProperty('open', true);
     await expect(button(group('repeat'), '设置父对象')).toBeVisible();
-    await expect(button(page, '保存界面')).toBeDisabled();
-    assert.deepEqual(read().ui.components, before.ui.components, '打开配置不应自动写入排列或重复行');
+    await expectWorkbenchSaved(page);
+    assert.deepEqual((await read()).ui.components, before.ui.components, '打开配置不应自动写入排列或重复行');
   });
 
   await check('6A · 逻辑对象优先显示控制器和行为', async () => {
-    await selectObject('say', ids.logic, '对白逻辑');
+    await selectObject(dialoguePage, ids.logic, '对白逻辑');
     await expect(inspector().locator('.ui-meta-chip').filter({ hasText: /^(逻辑对象|界面对象)$/ })).toHaveCount(0);
     await expect(row(ids.logic).getByRole('checkbox', { name: '启用对象 对白逻辑', exact: true })).toBeChecked();
     await expect(row(ids.logic).locator('[data-ui-hierarchy-state="visible"]')).toHaveCount(0);
     await expect(cards()).toHaveCount(0);
     await expect(layout).toHaveJSProperty('open', false);
     const controller = group('page-controller'), behavior = group(`script-behavior-${ids.behavior}`);
+    await expect(inspector().locator('[data-ui-builtin-fields="systemPresenter"] [aria-label="呈现用途"]')).toHaveValue('say');
+    await expect(controller.locator(':scope > summary .ui-group-title')).toHaveText('系统呈现接线');
     await expect(controller.locator(`[data-ui-page-controller="${ids.logic}"]`)).toBeVisible();
+    await expect(controller.locator('[data-ui-controller-route="text:dialogue"] select')).toHaveValue(ids.sayText);
     await expect(behavior.locator(`[data-ui-behavior-instance="${ids.behavior}"]`)).toBeVisible();
     const layoutBox = await box(layout);
     for (const section of [controller, behavior]) {
@@ -428,24 +492,24 @@ try {
     }
     await scroll().evaluate(element => { element.scrollTop = 0; });
     await capture('08-logic-only-object.png');
+    await controller.locator('[data-ui-controller-route="text:dialogue"]').scrollIntoViewIfNeeded();
+    await capture('08b-dialogue-wiring.png');
     await inspectGeometry('logicViewport');
   });
 
-  await check('6B · 旧版平面控件可编辑且不转换', async () => {
-    await selectObject('main', ids.legacy, '原版标题');
-    await expect(inspector().locator('.ui-object-attachment-scope')).toContainText('旧版控件');
-    await expect(inspector().locator('[data-ui-object-components]')).toHaveCount(0);
-    const before = read();
-    assert.deepEqual(component(before, ids.legacy), component(baseline, ids.legacy));
-    if (await layout.getAttribute('open') !== null) await openGroup('layout', false);
-    const content = await openGroup('content');
-    const input = content.getByRole('textbox', { name: '文字', exact: true });
+  await check('6B · 作品标题只改文字成员，位置和图层不变', async () => {
+    await selectObject('main', ids.heading, '作品标题');
+    await expect(cards()).toHaveCount(1);
+    const before = await read();
+    assert.deepEqual(component(before, ids.caption), component(baseline, ids.caption));
+    await openGroup(`member-${ids.caption}`);
+    const input = card(ids.caption).getByRole('textbox', { name: '文字', exact: true });
     await input.fill('灯塔来信 · 序章');
-    component(before, ids.legacy).text = '灯塔来信 · 序章';
-    assert.deepEqual((await save()).ui.components, before.ui.components, '只允许修改原控件的文字，不得包装、拆分或生成新成员');
+    component(before, ids.caption).text = '灯塔来信 · 序章';
+    assert.deepEqual((await save()).ui.components, before.ui.components, '只允许修改标题文字组件');
     await scroll().evaluate(element => { element.scrollTop = 0; });
-    await capture('09-legacy-control.png');
-    await inspectGeometry('legacyViewport');
+    await capture('09-heading-object.png');
+    await inspectGeometry('headingViewport');
   });
 
   await check('6C · 窄属性栏无水平溢出，卡片摘要与菜单不相撞', async () => {
@@ -460,7 +524,14 @@ try {
       assert.equal(narrow.cards.length, 3);
       await openGroup('layout');
       await inspectGeometry('narrowRectTransform');
-      await assertGrid(layout.locator('.ui-rect-transform-grid > .field'), 2, 2);
+      const grid = layout.locator('.ui-rect-transform-grid');
+      const columns = (await box(grid)).width >= 184 ? 2 : 1;
+      const fields = grid.locator(':scope > .field');
+      await expect(fields.locator('.field-label')).toHaveText(['X', 'Y', 'W', 'H']);
+      await assertGrid(fields, columns, 4 / columns);
+      const anchor = await box(layout.locator('.ui-anchor-grid'));
+      assert.ok((await box(grid)).y >= anchor.y + anchor.height - 1, '窄栏九宫格应排在尺寸框上方');
+      await scroll().evaluate(element => { element.scrollTop = 0; });
       await capture('10-narrow-inspector.png');
       await openGroup('layout', false);
     } finally {
@@ -469,9 +540,9 @@ try {
   });
 
   await check('6D · 通过控制器定位附属组件，保持所属对象并自动展开高亮内联卡片', async () => {
-    await selectObject('say', ids.sayBox, '发言框');
+    await selectObject(dialoguePage, ids.sayBox, '发言框');
     await openGroup(`member-${ids.sayText}`, false);
-    await selectObject('say', ids.logic, '对白逻辑');
+    await selectObject(dialoguePage, ids.logic, '对白逻辑');
     const locateButton = group('page-controller').locator('[data-ui-controller-route="text:dialogue"]').getByRole('button', { name: '定位目标', exact: true });
     await expect(locateButton).toBeVisible();
     await locateButton.click();
@@ -486,6 +557,19 @@ try {
     await expect(group(`member-${ids.sayText}`).locator(':scope > summary')).toBeInViewport();
     await capture('11-focused-attached-member.png');
     await inspectGeometry('focusedMemberViewport');
+    await button(card(ids.sayText), '定位对白逻辑').click();
+    const wiring = page.getByRole('dialog', { name: '页面接线', exact: true });
+    const route = wiring.locator(`[data-ui-page-controller="${ids.logic}"] [data-ui-controller-route="text:dialogue"]`);
+    await expect(route.getByRole('combobox')).toHaveValue(ids.sayText);
+    await expect(route.getByRole('combobox')).toBeFocused();
+    await button(route, '定位目标').click();
+    await expect(wiring).toBeHidden();
+    await expect(row(ids.sayBox)).toHaveAttribute('aria-selected', 'true');
+    await expect(card(ids.sayText)).toHaveAttribute('data-ui-member-focused', 'true');
+    await expectWorkbenchSaved(page);
+    const saved = await read();
+    assert.deepEqual(saved.ui.customPages, baseline.ui.customPages, '定位和折叠不得改写对白对象、行为或接线');
+    assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
   });
 } catch (error) {
   failures.push(reason(error));
@@ -497,6 +581,7 @@ try {
   }
   for (const target of [fixture, profile]) {
     try {
+      if (app || processes.some(item => item.exitCode === null && item.signal === null)) throw new Error('隔离编辑器仍在运行，不能删除本次临时目录。');
       assert.equal(fs.realpathSync(output).toLowerCase(), output.toLowerCase());
       assert.equal(path.dirname(target), output);
       if (!fs.existsSync(target)) { cleanup.absent.push(target); continue; }

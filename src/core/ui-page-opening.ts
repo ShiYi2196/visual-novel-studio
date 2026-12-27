@@ -19,11 +19,16 @@ export function uiPageOpeningDefaults(project: Project, pageId: string): Resolve
 export function resolveUiPageOpening(project: Project, pageId: string, overrides?: UiPageOpening): ResolvedUiPageOpening {
   return { ...uiPageOpeningDefaults(project, pageId), ...uiPageOpeningSchema.parse(overrides ?? {}) };
 }
-export function uiPageOpeningProblem(project: Project, pageId: string, value: UiPageOpening): string | undefined {
+export function uiPageOpeningProblem(project: Project, pageId: string, value: UiPageOpening, context: 'page' | 'startup' = 'page'): string | undefined {
   const parsed = uiPageOpeningSchema.safeParse(value);
   if (!parsed.success) return '页面打开设置无效，请检查显示方式、输入和自动关闭秒数。';
   const page = uiPage(project, pageId), settings = resolveUiPageOpening(project, pageId, value);
   if (!page) return '页面已不存在。';
+  // 开场步骤有独立的等待、计时、确认和跳过规则，由 startupPageProblem 校验。
+  if (context === 'page') {
+    if (!settings.wait && settings.presentation !== 'overlay') return '显示后继续需要使用覆盖层显示方式。';
+    if (settings.wait && settings.input === 'none' && settings.autoClose === 0) return '不接收输入的等待页需要设置自动关闭时间。';
+  }
   if (settings.wait && settings.lifetime !== 'owner') return '等待关闭的页面需跟随打开者；跨小章节保留请使用显示后继续。';
   if (page.template && (settings.presentation !== 'page' || !settings.wait || settings.input !== 'block' || settings.lifetime !== 'owner' || settings.autoClose > 0 || !settings.closeOnEscape)) return '这个内置页面使用系统菜单，等待关闭并接管输入；覆盖层请使用自定义界面。';
 }
@@ -42,10 +47,15 @@ export function setBlueprintPageOpening(node: BlueprintNode, opening?: UiPageOpe
   if (opening?.wait === undefined) delete node.properties.wait; else node.properties.wait = opening.wait;
   node.properties.modalMode = openingModalFromInput(opening?.input);
 }
-export function flowPageOpening(project: Project, step: Extract<GameFlowStep, { kind: 'page' }>): ResolvedUiPageOpening {
+type FlowPageOpening = Pick<Extract<GameFlowStep, { kind: 'page' }>, 'pageId' | 'opening' | 'wait' | 'modal'>;
+
+export function startupPageOpening(value?: UiPageOpening): UiPageOpening {
+  return { ...value, wait: true, lifetime: 'owner' };
+}
+export function flowPageOpening(project: Project, step: FlowPageOpening): ResolvedUiPageOpening {
   return resolveUiPageOpening(project, step.pageId, flowPageOpeningOverrides(step));
 }
-export function flowPageOpeningOverrides(step: Extract<GameFlowStep, { kind: 'page' }>): UiPageOpening {
+export function flowPageOpeningOverrides(step: FlowPageOpening): UiPageOpening {
   return step.opening ?? { wait: step.wait, ...(step.modal === undefined ? {} : { input: step.modal ? 'block' : 'controls' }) };
 }
 export function setFlowPageOpening(step: Extract<GameFlowStep, { kind: 'page' }>, value?: UiPageOpening) {

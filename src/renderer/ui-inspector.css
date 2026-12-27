@@ -3,12 +3,7 @@
 .ui-inspector-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 .ui-inspector-view { min-width: 0; }
 .ui-inspector-view[hidden] { display: none !important; }
-.ui-inspector .ui-template-font .field { margin-bottom: 3px; }
-.ui-template-font-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.ui-template-font small, .ui-template-scope { color: var(--editor-muted); font-size: 11px; line-height: 1.55; }
-.ui-template-scope { margin: 5px 0 10px; overflow-wrap: anywhere; }
-.ui-template-font .text-button, .ui-template-structure { font-size: 11px; }
-.ui-template-structure { display: inline-flex; align-items: center; gap: 4px; margin-top: 7px; }
+.ui-add-menu [aria-label="变量输入控件"] select { min-width: 0; width: 100%; margin: 4px 0; }
 .ui-inspector-region { min-width: 0; margin: 0 0 16px; }
 .ui-inspector-region-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 9px; margin: 0 0 8px; padding: 0 2px; font-size: 12px; line-height: 1.6; font-weight: 600; color: var(--editor-text); overflow-wrap: anywhere; }
 .ui-inspector-region-title > span { font-size: 11px; font-weight: 400; color: var(--editor-muted); }

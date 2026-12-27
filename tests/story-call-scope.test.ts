@@ -1,6 +1,5 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { connectNode, createProject, newNode, projectSchema, type Project, type StoryNode, type VariableValue } from '../src/core/model';
 import { createStoryCallFlow, storyCallMembers, storyCallScopeProblem } from '../src/core/story-call-scope';
@@ -9,9 +8,6 @@ import { previewStoryPath } from '../src/core/ui-story-preview';
 import { playerFlowCallAnalysis, projectPlayerFlow } from '../src/core/player-flow-projection';
 import { textUsesStructuredStory, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { setStoryConnectionTarget } from '../src/core/story-connection-edit';
-import { compileProject } from '../src/runtime/compiler';
-import { createStoryCallRuntime } from '../src/runtime/story-call-runtime';
-import { createPlayerFlowCallRuntime } from '../src/runtime/player-flow-call-runtime';
 
 type CallNode = Extract<StoryNode, { kind: 'call' }>;
 const base = (id: string, sceneId = 'main_scene') => ({ id, name: id, sceneId, x: 0, y: 0 });
@@ -178,110 +174,7 @@ test('编译只生成一次故事标签，越界检查早于转场写入，旧�
   assert.equal(jump.kind, 'jump');
   if (jump.kind !== 'jump') return;
   jump.sceneTransition = { mode: 'fade', duration: .3, color: '#000000' };
-  const result = compileProject(project);
-  assert.deepEqual(result.diagnostics.filter(item => item.severity === 'error'), []);
-  const source = result.files['game/story.rpy'];
-  assert.equal(source.match(/^label vn_node_outer:/gm)?.length, 1);
-  assert.match(source, /call vn_node_inner from vn_return_inner_call/);
-  const jumpSource = source.slice(source.indexOf('label vn_node_outgoing_jump:'), source.indexOf('label vn_node_inner:'));
-  assert.ok(jumpSource.indexOf('vn_scoped_story_boundary("outside")') < jumpSource.indexOf('$ vn_pending_scene_transition ='));
+  assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
   const legacy = fixture();
   legacy.nodes.forEach(node => { delete node.storyOwnerId; if (node.kind === 'call') delete node.callScope; });
-  assert.equal(createStoryCallRuntime(legacy), '');
-  assert.doesNotMatch(compileProject(legacy).files['game/story.rpy'], /vn_scoped_story_/);
-});
-
-test('实际生成的Python调用栈与TS规则一致，普通原生调用不侵占范围帧', () => {
-  const project = fixture();
-  project.nodes.push(call('manual_call', 'outside', 'outer_after'));
-  const generated = createStoryCallRuntime(project);
-  const runtime = generated.slice(generated.indexOf('init python:\n') + 'init python:\n'.length).split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-  const source = `
-import copy
-import json
-from types import SimpleNamespace
-native_returns = []
-renpy = SimpleNamespace(get_return_stack=lambda: list(native_returns))
-vn_scoped_story_frames = ()
-${runtime}
-vn_scoped_story_enter("outer_call")
-native_returns.append("vn_return_outer_call")
-assert vn_scoped_story_current()["call"] == "outer_call"
-assert not vn_scoped_story_boundary("inner_call")
-saved = copy.deepcopy((vn_scoped_story_frames, native_returns))
-vn_scoped_story_enter("inner_call")
-native_returns.append("vn_return_inner_call")
-assert not vn_scoped_story_boundary("inner_count")
-assert vn_scoped_story_boundary("outside")
-vn_scoped_story_return()
-native_returns.pop()
-assert vn_scoped_story_current()["call"] == "outer_call"
-native_returns.append("native_helper")
-assert vn_scoped_story_current() is None
-assert not vn_scoped_story_boundary("outside")
-native_returns.pop()
-assert vn_scoped_story_boundary("outside")
-vn_scoped_story_enter("manual_call")
-native_returns.append("vn_return_manual_call")
-assert not vn_scoped_story_boundary("outside")
-vn_scoped_story_return()
-native_returns.pop()
-assert vn_scoped_story_boundary("outside")
-vn_scoped_story_return()
-native_returns.pop()
-assert not vn_scoped_story_frames
-vn_scoped_story_frames, native_returns = copy.deepcopy(saved)
-assert vn_scoped_story_current()["call"] == "outer_call"
-assert json.loads(json.dumps(vn_scoped_story_frames))[0]["call"] == "outer_call"
-native_returns[-1] = "replaced_return"
-assert vn_scoped_story_current() is None and not vn_scoped_story_frames
-`;
-  const python = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(python, ['-I', '-B', '-'], { input: source, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.equal(result.error, undefined);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-});
-
-test('玩家流程图重放同步重建范围帧和真正的原生调用帧，旧手动运行时不新增调用', () => {
-  const project = fixture();
-  const helper = createPlayerFlowCallRuntime(project);
-  const replay = helper.split('label vn_flow_replay:\n    python hide:\n')[1].split('\n').map(line => line.startsWith('        ') ? line.slice(8) : line).join('\n');
-  const generated = createStoryCallRuntime(project);
-  const runtime = generated.slice(generated.indexOf('init python:\n') + 'init python:\n'.length).split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n');
-  const source = `
-from types import SimpleNamespace
-class Store:
-    def __setattr__(self, name, value):
-        globals()[name] = value
-store = Store()
-native_returns = ["stale_return"]
-visited = []
-destinations = []
-context = SimpleNamespace(get_return_stack=lambda: list(native_returns), pop_call=lambda: native_returns.pop(), goto_label=lambda label: destinations.append(label), call=lambda label, return_site: native_returns.append(return_site))
-renpy = SimpleNamespace(get_return_stack=lambda: list(native_returns), game=SimpleNamespace(context=lambda: context), jump=lambda label: destinations.append(label))
-vn_scoped_story_frames = ({"call":"outer_call", "depth":7, "return":"stale_return"},)
-vn_story_nodes = {identity: {"label":"vn_node_" + identity} for identity in ["outer_call", "outer", "inner_call", "inner"]}
-vn_story_call_targets = {"outer_call":"outer", "inner_call":"inner"}
-vn_flow_replay_take = lambda: {"calls":["outer_call", "inner_call"], "nodeId":"inner"}
-vn_mark_story_visit = lambda identity: visited.append(identity)
-${runtime}
-${replay}
-assert native_returns == ["vn_return_outer_call", "vn_return_inner_call"]
-assert visited == ["outer_call", "inner_call"]
-assert [frame["depth"] for frame in vn_scoped_story_frames] == [1, 2]
-assert [frame["call"] for frame in vn_scoped_story_frames] == visited
-assert not vn_scoped_story_boundary("inner_count")
-assert vn_scoped_story_boundary("outside")
-vn_scoped_story_return()
-native_returns.pop()
-assert vn_scoped_story_current()["call"] == "outer_call"
-assert not vn_scoped_story_boundary("outer_after")
-assert vn_scoped_story_boundary("outside")
-`;
-  const python = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(python, ['-I', '-B', '-'], { input: source, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.equal(result.error, undefined);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  project.nodes.forEach(node => { if (node.kind === 'call') delete node.callScope; });
-  assert.equal(createPlayerFlowCallRuntime(project), helper.replace('        store.vn_scoped_story_frames = ()\n', '').replace('            vn_scoped_story_enter(call_id)\n', ''));
 });

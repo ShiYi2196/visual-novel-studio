@@ -8,7 +8,7 @@ import { dialogueLayout } from './ui';
 
 export const mainButtonSlot = (action: string) => 'main:' + action;
 export function replacesMainButton(component: UiComponent, action: string) {
-  return component.page === 'main' && component.kind === 'button' && (component.nativeSlot ? component.nativeSlot === mainButtonSlot(action) : !component.template && !component.templatePart && component.action === action);
+  return component.page === 'main' && component.kind === 'button' && (component.nativeSlot ? component.nativeSlot === mainButtonSlot(action) : component.action === action);
 }
 
 /** The default menu and its editable replacements use the same identities and geometry. */

@@ -8,7 +8,7 @@ export function buttonEventFixture(){
  const project=createProject('按钮交互事件验收');project.ui.pages={...project.ui.pages,main:{layout:'custom'}};
  const buttons=['target','hide','disable','modal','release_modal','restore'];
  project.ui.components.push({id:'trace',kind:'text',page:'main',text:'',x:.1,y:.65,width:.8,height:.1},...buttons.map((id,index)=>({id,kind:'button' as const,page:'main' as const,name:id,text:id,x:.1+(index%3)*.3,y:index>=3?.4:.2,width:.25,height:.15})));
- project.ui.customPages.push({id:'button_overlay',name:'按钮覆盖页',modal:true,components:[{id:'overlay_close',kind:'button',page:'custom',text:'关闭覆盖页',action:'return',x:.4,y:.4,width:.2,height:.15}]});
+ project.ui.customPages.push({id:'button_overlay',name:'按钮覆盖页',modal:true,opening:{presentation:'overlay'},components:[{id:'overlay_close',kind:'button',page:'custom',text:'关闭覆盖页',action:'return',x:.4,y:.4,width:.2,height:.15}]});
  const graph=createUiEventGraph(project,'ui:main','按钮事件');
  const node=(type:BlueprintNode['type'],properties:BlueprintNode['properties']={})=>{const n=blueprintNodeDefaults(type);Object.assign(n.properties,properties);graph.nodes.push(n);return n;};
  const link=(from:BlueprintNode,output:string,to:BlueprintNode,input:string)=>assert.equal(connectBlueprintPins(graph,from.id,output,to.id,input),undefined);

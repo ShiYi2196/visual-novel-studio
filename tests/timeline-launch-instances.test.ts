@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema, type BlueprintGraph, type Project, type StageAction, type VisualObject } from '../src/core/model';
@@ -16,7 +17,6 @@ import { initialPreviewStage, linePlaybackPlan, sampleLinePlayback } from '../sr
 import { canLaunchTimeline } from '../src/core/timeline-launch';
 import { interleaveProjectTimelines, timelineInterleaveDiagnostics } from '../src/core/timeline-interleave';
 import { isolateTimelineLaunchInstances, timelineLaunchInstanceDiagnostics } from '../src/core/timeline-launch-instances';
-import { compileProject } from '../src/runtime/compiler';
 
 function arrange(project: Project, graph: BlueprintGraph, times: number[]) {
   const model = performanceTimeline(project, graph); assert.equal(model.reason, undefined);
@@ -145,13 +145,8 @@ test('launch instance calls retain local state, output defaults and callers outs
   const prepared = interleaveProjectTimelines(project), owner = projectGraphs(prepared).find(graph => graph.id === parent.id)!;
   const targetId = String(owner.nodes.find(node => node.id === call.id)!.properties.graphId), target = projectGraphs(prepared).find(graph => graph.id === targetId)!;
   assert.notEqual(targetId, child.id); assert.deepEqual(target.localVariables, child.localVariables); assert.deepEqual(target.exposedOutputs, child.exposedOutputs);
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy'].includes('call vn_blueprint_' + targetId));
-  assert.ok(compiled.files['game/story.rpy'].includes('vn_bp_launch_' + targetId + '=True'));
-  assert.ok(compiled.files['game/story.rpy'].includes('vn_bp_state_get(' + JSON.stringify(targetId)));
+ assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   const authoredNodes = new Set([...project.nodes.map(node => node.id), ...projectGraphs(project).flatMap(graph => graph.nodes.map(node => node.id))]);
-  assert.ok(Object.values(compiled.sourceMap).every(origin => authoredNodes.has(origin.nodeId)), 'runtime-private nodes must still locate authored code');
-  assert.ok(Object.values(compiled.sourceMap).some(origin => origin.nodeId === childVisual.id));
   assert.equal(projectGraphs(project).find(graph => graph.id === parent.id)!.nodes.find(node => node.id === call.id)!.properties.graphId, child.id);
 });
 
@@ -264,5 +259,5 @@ test('capacity diagnostics use the prepared graph when a zero-delay child become
   assert.deepEqual(unsupported, [caller.id]); assert.equal(canLaunchTimeline(prepared, projectGraphs(prepared).find(graph => graph.id === wrapper.id)!), true);
   assert.deepEqual(projectGraphs(prepared).find(graph => graph.id === caller.id), caller, 'a failed root publishes no partial call retargets');
   assert.equal(projectGraphs(prepared).length, projectGraphs(project).length); assert.deepEqual(project, before);
-  const compiled = compileProject(project); assert.deepEqual(compiled.files, {}); assert.ok(compiled.diagnostics.some(issue => issue.message.includes('超过65536')));
+ assert.ok(validateProject(project).some(issue => issue.message.includes('超过65536')));
 });

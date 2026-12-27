@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SharedColorInput } from './SharedColorPicker';
 import { ArrowRightLeft, ExternalLink, Pause, Play, RotateCcw, X } from 'lucide-react';
-import { targets, type PerformancePlayback, type Project, type StoryNode } from '../core/model';
-import { defaultFlowTransition, flowTransitionDuration, flowTransitionSecondsText, flowTransitionSummary, flowTransitionWithDuration, setStoryTransition, storyTransition, storyTransitionPorts, type FlowTransition } from '../core/flow-transitions';
+import { targets, type Project, type StoryNode } from '../core/model';
+import { defaultFlowTransition, flowTransitionDuration, flowTransitionSecondsText, flowTransitionSummary, flowTransitionWithDuration, performanceFlowTransition, sceneFlowTransition, setStoryTransition, storyTransition, storyTransitionPorts, type FlowTransition } from '../core/flow-transitions';
 import { storyPortLabel } from '../core/story-graph';
 import { findFlowStep, flowNodeIds, flowNodeName } from '../core/game-flow-graph';
 import { gameFlowTransition, gameFlowTransitionSupport, setGameFlowTransition } from '../core/game-flow-transitions';
@@ -12,6 +12,8 @@ import type { StudioEdge } from './SelectableEdge';
 import { Field, IconButton } from './components';
 import { NumberInput } from './NumberInput';
 import { StoryConnectionFields } from './StoryConnectionFields';
+import { useFlowTransitionScene } from './FlowTransitionScene';
+import type { AssetUrl } from './StageEditor';
 import './flow-transition.css';
 
 type TransitionPreset = 'inherit' | 'none' | 'dissolve' | 'color';
@@ -21,32 +23,30 @@ function transitionPreset(transition?: FlowTransition): TransitionPreset {
   return transition.mode;
 }
 
-function fromPerformance(transition: NonNullable<PerformancePlayback['transition']>): FlowTransition {
-  if (transition.mode === 'none') return { mode: 'none' };
-  if (transition.mode === 'dissolve') return { mode: 'dissolve', duration: transition.outDuration };
-  return { mode: 'color', outDuration: transition.outDuration, hold: transition.hold, inDuration: transition.inDuration, color: transition.color };
-}
-
 /** This is a local source summary, not a guess at the path's eventual winner. */
 export function originalStoryTransition(project: Project, node: StoryNode, port: string): { source: string; transition: FlowTransition } | undefined {
   if (node.kind === 'jump' && port === 'target' && node.sceneTransition) {
-    const original = node.sceneTransition;
-    const transition: FlowTransition = original.mode === 'fade'
-      ? { mode: 'color', outDuration: original.duration / 2, hold: 0, inDuration: original.duration / 2, color: original.color }
-      : original.mode === 'dissolve' ? { mode: 'dissolve', duration: original.duration } : { mode: 'none' };
-    return { source: '场景跳转', transition };
+    return { source: '场景跳转', transition: sceneFlowTransition(node.sceneTransition) };
   }
   const lastLine = node.kind === 'passage' ? node.lines.at(-1) : undefined;
   const settings = lastLine?.silent ? performancePlayback(project, lastLine) : node.kind === 'chapterTitle' ? node.playback : undefined;
   return port === 'next' && settings?.onComplete !== 'title' && settings?.transition
-    ? { source: '段落末尾的独立演出', transition: fromPerformance(settings.transition) } : undefined;
+    ? { source: '段落末尾的独立演出', transition: performanceFlowTransition(settings.transition) } : undefined;
 }
 
-function TransitionPreview({ transition }: { transition: FlowTransition }) {
+function TransitionPreview({ transition, scene }: { transition: FlowTransition; scene: ReturnType<typeof useFlowTransitionScene> }) {
+  const [example, setExample] = useState(false);
+  const reference = scene?.kind === 'reference' && !example ? scene : undefined;
   const [progress, setProgress] = useState(0), [playing, setPlaying] = useState(false);
   const position = useRef(0);
   const duration = flowTransitionDuration(transition);
   const seek = (next: number) => { position.current = next; setProgress(next); };
+  const settings = JSON.stringify(transition);
+  useLayoutEffect(() => {
+    position.current = 0;
+    setProgress(0);
+    setPlaying(false);
+  }, [settings]);
   useEffect(() => {
     if (!playing) return;
     let previous = performance.now();
@@ -76,19 +76,36 @@ function TransitionPreview({ transition }: { transition: FlowTransition }) {
     colorOpacity = elapsed < transition.outDuration ? elapsed / transition.outDuration
       : elapsed < revealAt ? 1 : transition.inDuration ? Math.max(0, 1 - (elapsed - revealAt) / transition.inDuration) : 0;
   }
-  return <section className="flow-transition-preview" data-flow-transition-preview data-progress={progress} data-playing={playing} aria-label="效果示意">
-    <div className="flow-transition-preview-heading"><h3>效果示意</h3><span>{duration ? `${flowTransitionSecondsText(duration)} 秒` : '直接切换'}</span></div>
-    <div className="flow-transition-samples" role="img" aria-label="从样例画面 A 到样例画面 B 的过渡效果">
-      <div className="flow-transition-sample before"><span>A · 上一画面</span></div>
-      <div className="flow-transition-sample after" style={{ opacity: after }}><span>B · 下一画面</span></div>
-      {transition.mode === 'color' && <div className="flow-transition-sample-color" style={{ background: transition.color, opacity: colorOpacity }} />}
+  const togglePlayback = () => { if (!playing && position.current >= 1) seek(0); setPlaying(!playing); };
+  const heading = reference ? '作品参考帧' : '效果示意';
+  return <section className="flow-transition-preview" data-flow-transition-preview data-progress={progress} data-playing={playing}
+    data-preview-mode={reference ? 'reference' : 'sample'} aria-label={heading}>
+    <div className="flow-transition-preview-heading">
+      <h3>{heading}</h3><span>{duration ? `${flowTransitionSecondsText(duration)} 秒` : '直接切换'}</span>
+      {scene?.kind === 'reference' && <button type="button" className="flow-transition-switch" onClick={() => setExample(!example)}>{reference ? '切换到样例' : '切回参考帧'}</button>}
+    </div>
+    <div className="flow-transition-screen">
+      <div className="flow-transition-samples" role="img" aria-label={reference ? '本段末句结束到下段首句开始的静态舞台参考帧' : '从样例画面 A 到样例画面 B 的过渡效果'}
+        style={reference ? { aspectRatio: reference.aspect, maxWidth: 190 * reference.aspect } : undefined}>
+        {reference ? <>{reference.before}<div className="flow-transition-incoming" style={{ opacity: after }}>{reference.after}</div></> : <>
+          <div className="flow-transition-sample before"><span>A · 上一画面</span></div>
+          <div className="flow-transition-sample after" style={{ opacity: after }}><span>B · 下一画面</span></div>
+        </>}
+        {transition.mode === 'color' && <div className="flow-transition-sample-color" style={{ background: transition.color, opacity: colorOpacity }} />}
+      </div>
     </div>
     <div className="flow-transition-preview-controls">
-      <IconButton title={playing ? '暂停效果示意' : '播放效果示意'} onClick={() => { if (!playing && position.current >= 1) seek(0); setPlaying(!playing); }}>{playing ? <Pause size={14} /> : <Play size={14} />}</IconButton>
-      <input aria-label="效果示意进度" aria-valuetext={`${Math.round(progress * 100)}%`} type="range" min={0} max={1000} step={1} value={Math.round(progress * 1000)} onPointerDown={() => setPlaying(false)} onChange={event => { setPlaying(false); seek(Number(event.target.value) / 1000); }} />
+      <IconButton title={playing ? '暂停效果示意' : '播放效果示意'} onClick={togglePlayback}>{playing ? <Pause size={14} /> : <Play size={14} />}</IconButton>
+      <input aria-label="效果示意进度" aria-valuetext={`${Math.round(progress * 100)}%`} type="range" min={0} max={1000} step={1} value={Math.round(progress * 1000)}
+        onKeyDown={event => {
+          if (event.code !== 'Space' || event.nativeEvent.isComposing) return;
+          event.preventDefault(); event.stopPropagation();
+          if (!event.repeat) togglePlayback();
+        }} onPointerDown={() => setPlaying(false)} onChange={event => { setPlaying(false); seek(Number(event.target.value) / 1000); }} />
       <IconButton title="重播效果示意" onClick={() => { seek(0); setPlaying(true); }}><RotateCcw size={14} /></IconButton>
     </div>
-    <p className="flow-transition-note">样例 A → 样例 B；实际剧情画面请试玩。</p>
+    <p className="flow-transition-note" role="status">{reference ? '本段末句结束 → 下段首句开始。仅作静态舞台参考，不含对白界面和声音。'
+      : scene?.kind === 'sample' ? `${scene.reason}已显示 A/B 样例。` : '样例 A → 样例 B；实际剧情画面请试玩。'}</p>
   </section>;
 }
 
@@ -109,9 +126,9 @@ function ReadonlyConnection({ edge, onInspectSource, onLocateStory }: { edge: St
   </div>;
 }
 
-export function FlowTransitionInspector({ project, edge, gameFlowSource, multiple = false, showConnection = true, commit, onLocateStory, onLocateGameFlow, onInspectSource, report }: {
+export function FlowTransitionInspector({ project, edge, gameFlowSource, multiple = false, showConnection = true, assetUrl, commit, onLocateStory, onLocateGameFlow, onInspectSource, report }: {
   project: Project; edge?: StudioEdge; gameFlowSource?: string; multiple?: boolean; commit: Commit;
-  showConnection?: boolean;
+  showConnection?: boolean; assetUrl?: AssetUrl;
   onLocateStory: (id: string) => void; onLocateGameFlow: (id: string) => void; onInspectSource: () => void; report: (error: string) => void;
 }) {
   const source = edge?.data?.storySource ? project.nodes.find(node => node.id === edge.data!.storySource) : undefined;
@@ -147,6 +164,7 @@ export function FlowTransitionInspector({ project, edge, gameFlowSource, multipl
     update(colorTransition, '设置连线过渡方式', true);
   };
   const sample = transition ?? original?.transition;
+  const scene = useFlowTransitionScene(project, !multiple && storyEditable && storySupported && sample ? sourceId : undefined, port, assetUrl);
   return <aside className="inspector flow-transition-inspector" aria-label="连线过渡属性" data-flow-transition-inspector data-flow-transition-kind={flowSource ? 'game' : 'story'} data-flow-transition-source={sourceId} data-flow-transition-port={port} data-flow-transition-target={targetId}>
     <div className="panel-heading"><ArrowRightLeft size={15} /><h2>{!showConnection ? '画面过渡' : flowSource ? '连线过渡' : '跳转与过渡'}</h2></div>
     <div className="inspector-scroll">
@@ -177,7 +195,7 @@ export function FlowTransitionInspector({ project, edge, gameFlowSource, multipl
             {transition && <small>{transition.mode === 'none' ? '此出口已指定直接切换。' : '此出口已指定上方的过渡。'}选择“不单独设置”可移除此处的覆盖。</small>}
             {original && !transition && <small>这里只显示此出口原有的过渡；实际路径上最后一个明确设置生效。</small>}
           </div>}
-          {sample ? <TransitionPreview key={JSON.stringify(sample)} transition={sample} /> : <div className="flow-transition-preview-empty"><h3>效果示意</h3><p className="flow-transition-note">选择具体过渡后，可用样例画面查看效果。</p></div>}
+          {sample ? <TransitionPreview key={JSON.stringify([project.id, sourceId, port, targetId])} transition={sample} scene={scene} /> : <div className="flow-transition-preview-empty"><h3>效果示意</h3><p className="flow-transition-note">选择具体过渡后，可播放或拖动查看效果。</p></div>}
           <details className="flow-transition-details flow-transition-rules"><summary>生效规则</summary>{flowSupported ? <><p>沿当前模块的继续出口，衔接下一处实际画面，包括页面、视频、动画演出、标题菜单或故事入口。过渡作用于整个画面；开场动画到游戏菜单就在这条线上设置。</p><p>只有逻辑而没有画面的模块会继续执行，以到达画面前最后一个明确设置为准。页面自动循环的 Spine 和视频在进入画面时开始播放；页面停留计时、初次进入事件和一次性媒体从入场完成后开始。不等待关闭的覆盖层呈现后立即继续。</p><p>标题菜单音乐从进入标题画面时开始；开场音乐由开场自身设置。取消后直接进入标题、读取存档和标题菜单按钮使用各自的行为。</p><p>改接目标会保留源出口的设置。在线上插入模块后，原过渡用于来源到新模块；删除模块时仅移除该模块自己的过渡。</p></> : <><p>过渡在从此出口到达下一处剧情画面或交互时执行。经过条件判断、参数赋值等节点时，以这段路径上最后一个明确设置为准。</p><p>改接目标会保留此出口的设置；改换源出口时，设置仍留在原出口。打组和解组不会改变设置。</p><p>音乐按原规则继续播放。这里的设置控制剧情画面，页面和覆盖层使用自己的打开与关闭行为。</p></>}</details></>
             : <p className="flow-transition-note">此出口暂不支持单独设置画面过渡；可在上方修改跳转目标。</p>}
         </>}

@@ -11,7 +11,7 @@ import { projectReferences, type ReferencePath } from './project-references';
 import { projectGraphs } from './project-resources';
 import { createUiComponent, uiComponentCatalog, uiComponentKinds } from './ui-component-catalog';
 import { uiComponentPageProblems } from './ui-component-page';
-import { assertUnlocked, editTarget, templatePage, type TemplatePage } from './ui-component-templates';
+import { assertUnlocked, editTarget, templatePage, type TemplatePage } from './ui-object-authoring';
 import { uiHierarchyDepthLimit, uiAncestors, uiPaintOrder, uiSubtreeIds } from './ui-hierarchy';
 import { uiLayoutObservationProperties, uiLayoutProblem, uiLayoutPropertyFields } from './ui-layout';
 import { componentName, uiStageDisplayName } from './ui-names';
@@ -143,9 +143,6 @@ function makeMember(source: UiComponent, objectId: string): UiComponent {
   delete member.objectRoot;
   delete member.parentId;
   delete member.layout;
-  delete member.template;
-  delete member.templatePart;
-  delete member.templateFontSize;
   delete member.repeat;
   for (const key of Object.keys(member) as (keyof UiComponent)[]) if (member[key] === undefined) delete member[key];
   return member;
@@ -203,7 +200,9 @@ export function insertUiObject(project: Project, pageId: string, kind?: Componen
   const problem = kind ? componentProblem(project, page, kind, undefined, patch) : roomProblem(page, 1);
   if (problem) throw new Error(problem);
   if (kind) assertSchemeComponentCompatibility(project, page, kind, patch.binding);
-  const source = kind ? memberDefaults(project, page, kind, patch, false) : undefined;
+  const defaults = kind === 'button' && project.gameRuntime?.pageId === pageId
+    ? { text: '按钮', action: undefined, ...patch } : patch;
+  const source = kind ? memberDefaults(project, page, kind, defaults, false) : undefined;
   const root = makeRoot(page.page, source ?? patch, source ? componentName(source) : undefined);
   assertPlacement(page, root, !!source);
   const member = source && makeMember(source, root.id);
@@ -405,9 +404,8 @@ export function uiObjectsRemovalProblem(project: Project, ids: readonly string[]
       collect(effectiveUiComponents({ ...theme, activeInstanceId: scheme.id }), standardRoots);
     }
   }
-  const protectsObjects = [...affected].some(component => component.objectRoot || component.objectId);
-  if (!scoped.size || !protectsObjects && project.schemaVersion < uiControllerProjectFormat) return;
-  if (protectsObjects && standardRoots.length) for (const instanceId of [project.ui.activeInstanceId, ...affectedSchemes(project).map(instance => instance.id)]) {
+  if (!scoped.size) return;
+  if (standardRoots.length) for (const instanceId of [project.ui.activeInstanceId, ...affectedSchemes(project).map(instance => instance.id)]) {
     const theme = { ...project.ui, activeInstanceId: instanceId };
     const targetId = effectiveUiTheme(theme).pages?.say?.stageViewport?.objectId;
     const target = targetId && scoped.get(targetId);
@@ -416,17 +414,17 @@ export function uiObjectsRemovalProblem(project: Project, ids: readonly string[]
       return `方案“${name}”的演出区域仍引用“${componentName(target)}”。请先在对话页的页面设置中更换目标或解除引用，再删除。`;
     }
   }
-  const owned = protectsObjects && [...scoped.values()].find(component => prefabOwns(project, component.id));
+  const owned = [...scoped.values()].find(component => prefabOwns(project, component.id));
   if (owned) return `“${componentName(owned)}”属于关联的预制体实例，请先解除关联。`;
   for (const found of projectReferences(project)) {
     if (found.kind !== 'component' || found.role !== 'use') continue;
     const referenced = scoped.get(found.id);
     if (!referenced) continue;
     const { path } = found;
-    if (!protectsObjects && !path.includes('controller') && !path.includes('confirmBeforeClick')) continue;
     if (path[0] === 'contentBrowser' || path[0] === 'extensions' && path[1] === 'credits' || path[0] === 'ui' && path[1] === 'instances' && path[3] === 'hiddenComponentIds') continue;
     const owner = componentAt(project, path);
     if (owner && affected.has(owner)) continue;
+    if (owner && scoped.has(owner.id) && path.at(-3) === 'components' && (path.at(-1) === 'parentId' || path.at(-1) === 'objectId')) continue;
     return `${referenceName(project, path)}仍引用“${componentName(referenced)}”。请先更换或清除引用，再删除。`;
   }
 }

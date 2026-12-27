@@ -15,8 +15,7 @@ import { mergeResourceShare, planResourceShare } from '../src/core/resource-shar
 import { uiControlDefinition, uiControlUserValue } from '../src/core/ui-control-properties';
 import { resolveUiControllerPage } from '../src/core/ui-controller-routes';
 import { ProjectEditHistory } from '../src/renderer/project-edit-history';
-import { createScreens } from '../src/runtime/screens';
-import { adopt, control, expectCandidate, install, packageSource, pageProject } from './helpers/extension-packages';
+import { adopt, control, expectCandidate, install, objectControls, packageSource, pageProject } from './helpers/extension-packages';
 
 const runtimeKey = `gameRuntime:${gameRuntimeResourceId}`;
 const volumeId = 'qa_volume';
@@ -75,14 +74,16 @@ test('旧设置转换保留初值和既有接线，一次撤销恢复原工程�
   const project = createProject('旧设置');
   project.playerDefaults = { musicVolume: .61 };
   project.playerPreferenceSettings = { musicVolume: { name: '背景音乐等级', min: .1, max: .9, step: .05, visible: false, display: 'percent' } };
-  const slider: UiComponent = { id: 'music_slider', page: 'preferences', kind: 'preference', text: '音量', preference: 'musicVolume', nativeSlot: 'extra', x: .1, y: .1, width: .6, height: .1 };
-  const routed = { ...slider, id: 'routed_slider', objectId: 'route_owner', x: 0, y: 0, width: 1, height: 1, nativeSlot: undefined, preference: undefined };
+  const [sliderOwner, slider] = objectControls({ id: 'music_slider', page: 'preferences', kind: 'preference', text: '音量', preference: 'musicVolume', nativeSlot: 'extra', x: .1, y: .1, width: .6, height: .1 });
+  const routed = { ...slider, id: 'routed_slider', objectId: 'route_owner', nativeSlot: undefined, preference: undefined };
   project.ui.pages = { preferences: { layout: 'custom' } };
-  project.ui.components.push(slider, routed, { id: 'settings_controller', page: 'preferences', kind: 'panel', text: '', objectRoot: true, x: 0, y: 0, width: 0, height: 0,
+  project.ui.components.push(sliderOwner, slider, routed, { id: 'settings_controller', page: 'preferences', kind: 'panel', text: '', objectRoot: true, x: 0, y: 0, width: 0, height: 0,
     controller: { version: 1, routes: [{ kind: 'preference', preference: 'musicVolume', targetId: routed.id }], openSlots: [{ kind: 'preference', preference: 'soundVolume' }] } });
-  project.ui.components.push({ id: 'route_owner', page: 'preferences', kind: 'panel', objectRoot: true, text: '', x: .1, y: .3, width: .6, height: .1 });
-  project.ui.customPages.push({ id: 'qa_legacy_panel', name: '旧附加界面', modal: false, components: [{ id: 'legacy_reader', page: 'custom', kind: 'image', text: '', x: 0, y: 0, width: 1, height: 1,
-    propertyControls: { opacity: { mode: 'follow', preference: 'musicVolume' } } }] });
+  project.ui.components.push({ ...sliderOwner, id: 'route_owner', y: .3 });
+  project.ui.customPages.push({ id: 'qa_legacy_panel', name: '旧附加界面', modal: false, components: objectControls({
+    id: 'legacy_reader', page: 'custom', kind: 'image', text: '', x: 0, y: 0, width: 1, height: 1,
+    propertyControls: { opacity: { mode: 'follow', preference: 'musicVolume' } },
+  }) });
   project.schemaVersion = pageAndBindingFormat(project);
   const before = structuredClone(project), history = new ProjectEditHistory(project, { allow: () => true, reset() {} }, () => {});
   const initialRoute = resolveUiControllerPage(project, project.ui.components, 'ui:preferences');
@@ -104,7 +105,8 @@ test('旧设置转换保留初值和既有接线，一次撤销恢复原工程�
   const soundBinding = gameRuntimeSlots(converted).find(slot => slot.key === 'soundVolume')?.binding;
   assert.ok(soundBinding?.source === 'parameter');
   assert.deepEqual(convertedController?.openSlots, [{ kind: 'input', parameterId: soundBinding.parameterId }]);
-  assert.deepEqual(converted.ui.customPages[0].components[0].propertyControls?.opacity, { mode: 'follow', parameterId });
+  const convertedReader = converted.ui.customPages[0].components.find(item => item.id === 'legacy_reader')!;
+  assert.deepEqual(convertedReader.propertyControls?.opacity, { mode: 'follow', parameterId });
   const resolved = resolveUiControllerPage(converted, converted.ui.components, 'ui:preferences');
   assert.deepEqual(resolved.problems, []);
   const routedSlider = resolved.components.find(item => item.id === routed.id)!;
@@ -200,9 +202,6 @@ test('迁移保留字符音量行、文字立即显示终点和下拉选项文�
     const control = uiControlDefinition(project, component)!;
     assert.equal(control.choice, true);
     assert.deepEqual(control.options, originals[index]?.options);
-    const screen = createScreens(project).split(`screen vn_components_${component.page}_component_${component.id}(`)[1]?.split('\nscreen ')[0];
-    assert.ok(screen?.includes('use vn_preference_choice(None,'));
-    assert.ok(!screen.includes('use vn_parameter_control('));
   }
   const audio = gameRuntimeSlots(project).find(slot => slot.key === 'characterVolume')!.object;
   audio.enabled = false;

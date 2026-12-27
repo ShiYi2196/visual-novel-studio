@@ -21,6 +21,6 @@
 ## 统一验收
 
 - 单测优先覆盖 `tests/project-save-boundaries.test.ts`、`tests/project-first-save.test.ts`、`tests/project-location.test.ts`、`tests/project-recovery.test.ts`、`tests/resource-layout.test.ts`。
-- P03：`corepack pnpm exec tsx scripts/profile-project-recovery.ts`。保留 `artifacts/code-review-fixes-2026-11-29/autosave-profile/run-*/report.json`，脚本清理其中独立的 `isolated` 目录。对照回放 `39f621d` IPC 与存储层的重复解析；区分解析、序列化和落盘，当前写入计入发布后记录归属，未计入 Electron IPC、位置探测、发布前的归属探测或渲染延迟。正常归属检查只比较文件元数据标记，不重新解析或计算整份工程与恢复稿的哈希。
+- P03 的恢复性能采样脚本已退役。当时保留 `artifacts/code-review-fixes-2026-11-29/autosave-profile/run-*/report.json`，脚本清理其中独立的 `isolated` 目录。对照回放 `39f621d` IPC 与存储层的重复解析，区分解析、序列化和落盘。写入耗时计入发布后记录归属，未计入 Electron IPC、位置探测、发布前的归属探测或渲染延迟。正常归属检查只比较文件元数据标记，不重新解析或计算整份工程与恢复稿的哈希。
 - 普通 Windows 文件系统不提供按预期版本原子替换的接口。提交前和锁定重试时重验原始摘要可缩小竞态，但无法消除最后一次核对与 `rename` 之间由外部程序造成的极窄窗口。比较超限旧主文件时使用固定大小缓冲流式计算摘要，不解码为工程。
 - 历史 `profile-resource-save.ts` 同步新版分离的素材规划与实际复制入口，仅在测量用隔离 bundle 内适配旧基线；本轮不要求重复运行该历史脚本。

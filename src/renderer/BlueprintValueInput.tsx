@@ -4,7 +4,7 @@ import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibilit
 import { uiComponentTargetLabels, uiScriptTextTargetIds } from '../core/ui-component-targets';
 import type { UiAuthoringIndex } from '../core/authoring-index';
 import { NumberInput } from './NumberInput';
-import type { Asset, AssetCategory, Project, BlueprintValue, VariableValue, UiComponent } from '../core/model';
+import type { Asset, AssetCategory, Project, BlueprintValue, VariableValue } from '../core/model';
 import { isUiTransform } from '../core/ui-transform-value';
 import { UiTransformInput } from './UiTransformInput';
 import { blueprintScreens, defaultBlueprintValue, type BlueprintDataType } from '../core/blueprint';
@@ -16,7 +16,7 @@ import { StoryPassagePicker, StoryPassageReference } from './StoryPlaybackFields
 const componentLabels = new WeakMap<UiAuthoringIndex, ReturnType<typeof uiComponentTargetLabels>>();
 const textTargets = new WeakMap<Project, ReadonlySet<string>>();
 
-function blueprintComponentChoices(project: Project, index: UiAuthoringIndex, value: BlueprintValue | undefined, kind: UiComponent['kind'] | undefined, ids: string[] | undefined, writesText: boolean) {
+function blueprintComponentChoices(project: Project, index: UiAuthoringIndex, value: BlueprintValue | undefined, ids: string[] | undefined, writesText: boolean) {
   let labels = componentLabels.get(index);
   if (!labels) {
     labels = uiComponentTargetLabels(index.all, { scopeLabel: item => item.page === 'custom' ? index.customPageByComponentId.get(item.id)?.name ?? uiPageNames.custom : uiPageNames[item.page] });
@@ -30,8 +30,8 @@ function blueprintComponentChoices(project: Project, index: UiAuthoringIndex, va
   const allowed = ids && new Set(ids);
   return labels.flatMap(({ component, label }) => {
     const { id } = component;
-    const eligible = (!kind || component.kind === kind) && (!allowed || allowed.has(id)) && (!writesText || compatible?.has(id));
-    if (!eligible && (id !== value || !writesText && !!kind && component.kind !== kind)) return [];
+    const eligible = (!allowed || allowed.has(id)) && (!writesText || compatible?.has(id));
+    if (!eligible && id !== value) return [];
     const unavailable = writesText && !eligible;
     return [{ id, name: unavailable ? `${label}（原目标当前不可写文字）` : label, unavailable }];
   });
@@ -39,16 +39,16 @@ function blueprintComponentChoices(project: Project, index: UiAuthoringIndex, va
 
 type ValueInputProps = {
   project: Project; type: BlueprintDataType; value?: BlueprintValue;
-  label: string; assetKind?: Asset['kind'] | 'all'; assetCategory?: AssetCategory | 'all'; componentKind?: UiComponent['kind']; componentIds?: string[]; writesText?: boolean; unit?: string; min?: number; max?: number; step?: number | 'any'; disabled?: boolean; compact?: boolean;
+  label: string; assetKind?: Asset['kind'] | 'all'; assetCategory?: AssetCategory | 'all'; componentIds?: string[]; writesText?: boolean; unit?: string; min?: number; max?: number; step?: number | 'any'; disabled?: boolean; compact?: boolean;
 };
 export function BlueprintValueInput(props: ValueInputProps & { type: Exclude<BlueprintDataType, 'uiTransform' | 'any'>; onChange: (value: VariableValue | undefined) => void }): React.JSX.Element;
 export function BlueprintValueInput(props: ValueInputProps & { onChange: (value: BlueprintValue | undefined) => void }): React.JSX.Element;
-export function BlueprintValueInput({ project, type, value, onChange, label, assetKind, assetCategory, componentKind, componentIds, writesText = false, unit, min, max, step = 'any', disabled = false, compact = false }: ValueInputProps & { onChange(value: BlueprintValue | undefined): void }) {
+export function BlueprintValueInput({ project, type, value, onChange, label, assetKind, assetCategory, componentIds, writesText = false, unit, min, max, step = 'any', disabled = false, compact = false }: ValueInputProps & { onChange(value: BlueprintValue | undefined): void }) {
   const actualType = type === 'any' ? value === undefined ? 'string' : typeof value === 'object' ? 'uiTransform' : typeof value as 'number' | 'string' | 'boolean' : type;
   const invalidType = value !== undefined && (actualType === 'uiTransform' ? !isUiTransform(value) : actualType === 'number' ? typeof value !== 'number' || !Number.isFinite(value) : actualType === 'boolean' ? typeof value !== 'boolean' : typeof value !== 'string');
   const uiIndex = actualType === 'component' ? immutableAuthoringIndex.ui(project) : undefined;
   const choices: readonly { id: string; name: string; unavailable?: boolean }[] | undefined = actualType === 'character' ? project.characters : actualType === 'scene' ? project.scenes
-      : actualType === 'ui' ? [...uiPages(project).filter(page => !page.disabled || page.id === value).map(page => ({ id: page.id, name: page.name })), ...(typeof value === 'string' && Object.hasOwn(blueprintScreens, value) ? [{ id: value, name: blueprintScreens[value] + '（旧名称兼容）' }] : [])] : uiIndex ? blueprintComponentChoices(project, uiIndex, value, componentKind, componentIds, writesText) : undefined;
+      : actualType === 'ui' ? [...uiPages(project).filter(page => !page.disabled || page.id === value).map(page => ({ id: page.id, name: page.name })), ...(typeof value === 'string' && Object.hasOwn(blueprintScreens, value) ? [{ id: value, name: blueprintScreens[value] + '（旧名称兼容）' }] : [])] : uiIndex ? blueprintComponentChoices(project, uiIndex, value, componentIds, writesText) : undefined;
   const control = actualType === 'uiTransform' ? <UiTransformInput label={label} value={isUiTransform(value) ? value : undefined} disabled={disabled} onChange={onChange} /> : actualType === 'asset' ? <AssetReferenceInput compact={compact} project={project} kind={assetKind} category={assetCategory} value={typeof value === 'string' ? value : undefined} onChange={onChange} label={label} disabled={disabled} /> : choices ? <select aria-label={label} disabled={disabled} value={String(value ?? '')} onChange={event => onChange(event.target.value || undefined)}>
     <option value="">{actualType === 'component' && writesText ? choices.some(item => !item.unavailable) ? '请选择可写文字组件' : '没有可写文字组件' : '请选择' + (actualType === 'character' ? '角色' : actualType === 'scene' ? '场景' : actualType === 'component' ? '组件' : '界面')}</option>
     {value && !choices.some(item => item.id === value) ? <option value={String(value)}>原选择已不存在，请重新选择</option> : null}

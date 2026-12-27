@@ -35,7 +35,7 @@ export function stepForAction(project: Project, action: Action, id = makeId('ste
 }
 
 export function clickStepBlueprints(project: Project): BlueprintGraph[] {
-  return blueprintResources(project).filter(graph => !graph.uiPageId && !graph.componentDefinition && !graph.script && !isUiActionModule(graph)
+  return blueprintResources(project).filter(graph => !graph.native && !graph.uiPageId && !graph.componentDefinition && !graph.script && !isUiActionModule(graph)
     && (graph.kind !== 'ui' || graph.nodes.some(node => node.type === 'event')));
 }
 
@@ -129,7 +129,7 @@ export function UiClickStepsMenu({ project, component, pageId, quickConfirm = fa
     }} onKeyDownCapture={dismissOnEscape} onKeyDown={navigateChoiceMenu}>
       {picked ? <div className="ui-click-steps-menu-pick">
         <button type="button" className="text-button" onClick={() => { setPicker(''); requestAnimationFrame(() => search.current?.focus({ preventScroll: true })); }}>返回步骤列表</button>
-        {picked.storyPicker ? <StoryEntryFields project={project} value={storyTarget} onChange={setStoryTarget} /> : <label>{picked.name}<select aria-label="选择步骤目标" autoFocus value={target} onChange={event => setTarget(event.currentTarget.value)}>
+        {picked.storyPicker ? <StoryEntryFields project={project} value={storyTarget} onChange={setStoryTarget} inlinePicker /> : <label>{picked.name}<select aria-label="选择步骤目标" autoFocus value={target} onChange={event => setTarget(event.currentTarget.value)}>
           <option value="" disabled>请选择</option>{picked.choices?.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
         </select></label>}
         {selected?.description && <small>{selected.description}</small>}

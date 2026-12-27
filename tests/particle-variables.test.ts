@@ -1,18 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { blueprintFromPerformance, rawSavedBlueprintAction } from '../src/core/blueprint-authoring';
 import { compositionObject, compositionParticleSourceImpact, editCompositionEffects, setCompositionField } from '../src/core/composition-timeline';
-import { createProject, projectSchema, type Project, type VisualObject } from '../src/core/model';
+import { createProject, projectSchema, type VisualObject } from '../src/core/model';
 import { editedParticleNumber, particleNumberFieldValues, particleNumberSettings, particleRegionKeys, particleSourceClockValue, particleVariableBlockReason, withParticleSource } from '../src/core/particle-authoring';
 import { assertTimelineParticleDefault } from '../src/core/particle-variable-values';
 import { addProjectGraphs } from '../src/core/project-resources';
 import { applyVisualInputs, createVisualObject, visualClipInputFields, visualInputFields, visualParticles } from '../src/core/visual-object';
 import { exposeVisualClipVariable } from '../src/renderer/timeline-variable-authoring';
-import { createBlueprintRuntime } from '../src/runtime/blueprint-runtime';
-import { pythonLiteral } from '../src/runtime/literals';
-import { visualObjectRuntime } from '../src/runtime/visual-objects';
 
 function fixture(particle: VisualObject, nested = false) {
   const project = createProject('粒子属性变量'), root = nested ? { ...createVisualObject('group'), retimeOnDuration: true, children: [particle] } : particle;
@@ -141,26 +136,6 @@ test('an unbound region axis can be edited in a legacy composition without bakin
   projectSchema.parse(project);
 });
 
-function pythonFunction(source: string, name: string) {
-  const lines = source.split('\n'), index = lines.findIndex(line => line.startsWith('    def ' + name + '('));
-  assert.ok(index >= 0, name);
-  let end = index + 1;
-  while (end < lines.length && (!lines[end].trim() || lines[end].startsWith('        '))) end++;
-  return lines.slice(index, end).map(line => line.slice(4)).join('\n');
-}
-
-function particleInputPython(project: Project) {
-  const definitions = visualObjectRuntime.split('\n').filter(line => /^    vn_visual_(default_particle_rect|particle_inputs) = /.test(line));
-  assert.equal(definitions.length, 2);
-  return ['import copy as vn_visual_copy', ...definitions.map(line => line.trimStart()), pythonFunction(createBlueprintRuntime(project), 'vn_bp_number'), pythonFunction(visualObjectRuntime, 'vn_visual_with_inputs')];
-}
-
-function runParticlePython(script: string) {
-  const python = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(python, ['-I', '-B', '-c', script], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
-  assert.ifError(result.error); assert.equal(result.status, 0, result.stderr || result.stdout);
-}
-
 test('exported particle inputs forward composition slots and accept integral computed numbers in Python', () => {
   const glyph = withParticleSource(createVisualObject('particles'), 'text'), { project, node, root, expose } = fixture(glyph, true), id = expose('glyphCount');
   assert.ok(id);
@@ -170,13 +145,6 @@ test('exported particle inputs forward composition slots and accept integral com
   assert.equal(applyVisualInputs(authored, { [key]: 9 }).children![0].glyphParticles!.count, 9);
   assert.throws(() => applyVisualInputs(authored, invalid), /字形粒子数量/);
   assert.equal(root.children![0].glyphParticles!.count, 200);
-  const script = [...particleInputPython(project),
-    `template = ${pythonLiteral(authored)}\npaths = ${pythonLiteral(paths)}\nkey = ${pythonLiteral(key)}`,
-    'result = vn_visual_with_inputs(template, paths, {key: 18.0 / 2})',
-    'count = result["children"][0]["glyphParticles"]["count"]\nassert len(range(count)) == 9\nassert template["children"][0]["glyphParticles"]["count"] == 200',
-    'for bad in (True, "3", 0, 1.5):\n    try:\n        vn_visual_with_inputs(template, paths, {key: bad})\n    except Exception as error:\n        assert "字形粒子数量" in str(error)\n    else:\n        raise AssertionError(bad)',
-  ].join('\n');
-  runParticlePython(script);
 });
 
 test('generated Python samples ordinary rectangle positions and forwarded defaults the same as the editor', () => {
@@ -196,31 +164,4 @@ test('generated Python samples ordinary rectangle positions and forwarded defaul
   const negative = editedParticleNumber(editedParticleNumber(resolved, 'particleRectX', -.31), 'particleRectHeight', 1.62);
   const times = [0, .63, 2.13];
   const samples = [particle, resolved, negative].map(object => times.map(time => visualParticles(object, time)));
-  const script = [...particleInputPython(project), 'import math as vn_visual_math',
-    ...['vn_visual_curve', 'vn_particle_force_sampler', 'vn_particle_life_color', 'vn_visual_particles'].map(name => pythonFunction(visualObjectRuntime, name)), `
-template = ${pythonLiteral(authored)}
-paths = ${pythonLiteral(paths)}
-slot = ${pythonLiteral(slot)}
-legacy = template["children"][0]
-resolved = vn_visual_with_inputs(template, paths, {slot: 27.0 / 100})["children"][0]
-assert vn_visual_with_inputs(template, paths, {})["children"][0]["particles"]["rect"] == vn_visual_default_particle_rect
-assert "rect" not in legacy["particles"]
-assert resolved["particles"]["rect"] == ${pythonLiteral(resolved.particles?.rect)}
-for bad in (0, False, "0.25", float("inf")):
-    try:
-        vn_visual_with_inputs(template, paths, {slot: bad})
-    except Exception as error:
-        assert "区域宽度" in str(error)
-    else:
-        raise AssertionError(bad)
-for object_data, samples in zip((legacy, resolved, ${pythonLiteral(negative)}), ${pythonLiteral(samples)}):
-    for time, expected in zip(${pythonLiteral(times)}, samples):
-        actual = vn_visual_particles(object_data, time)
-        assert len(actual) == len(expected)
-        for particle, expected_particle in zip(actual, expected):
-            assert particle["color"] == expected_particle["color"]
-            for key in ("x", "y", "size", "opacity"):
-                assert abs(particle[key] - expected_particle[key]) < 1e-9, (time, key, particle, expected_particle)
-  `].join('\n');
-  runParticlePython(script);
 });

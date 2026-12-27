@@ -8,7 +8,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
 import { projectSchema } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { applyTextScript } from '../src/core/text-script';
 import { cleanVerificationDirectories, type VerificationCleanup } from './lib/verification-cleanup';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
@@ -29,7 +29,7 @@ const dialog = () => page!.getByRole('dialog', { name: '确认接口修改', exa
 const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
 const record = (text: string) => { checks.push(text); console.log('PASS ' + checks.length + ': ' + text); };
 async function launch() {
-  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl });
   page = await app.firstWindow(); page.setDefaultTimeout(14000); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 }); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000));
   if (builtRenderer) expect(fileURLToPath(page.url())).toBe(path.join(root, 'dist/index.html'));
@@ -217,7 +217,7 @@ try {
   expect(changedCaller.links).toEqual(caller.links); expect(changedCaller.nodes.find(n => n.id === other.id)?.properties.arg_amount).toBe(0);
   expect(changedCaller.nodes.find(n => n.id === call.id)?.pins.find(p => p.id === 'arg_amount')?.dataType).toBe('boolean');
   expect(saved.scriptText?.content).toBe(project.scriptText?.content);
-  expect(compileProject(saved).diagnostics.some(d => d.severity === 'error')).toBe(true);
+  expect(validateProject(saved).some(issue => issue.severity === 'error')).toBe(true);
   await page!.getByRole('button', { name: '撤销', exact: true }).click(); saved = await save(); expect(saved.blueprints).toEqual(described.blueprints);
   await page!.getByRole('button', { name: '重做', exact: true }).click(); saved = await save(); expect(saved.blueprints.find(g => g.id === module.id)?.exposedInputs[0].dataType).toBe('boolean');
   await page!.getByRole('button', { name: '撤销', exact: true }).click(); await save();
@@ -266,7 +266,7 @@ try {
   await page!.getByLabel('模块说明', { exact: true }).fill('读取数量并返回结果；允许零值。');
   await page!.locator('.blueprint-graph-settings > summary').focus(); saved = await save();
   expect(saved.blueprints).toEqual(described.blueprints); expect(saved.scriptText).toEqual(described.scriptText);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   record('带失效接口与文本调用的工程可保存重开并继续编辑；修复类型后原数值实参和连线恢复有效，未改写作者文本。');
 
   phase = 'reopen'; const persisted = await fs.readFile(projectFile, 'utf8'); await close(); await launch(); await openGraph(module.id); await iface();
@@ -274,9 +274,9 @@ try {
   await expect(page!.getByLabel('数量的说明', { exact: true })).toHaveValue('次数，单位为个。');
   await expect(page!.getByRole('heading', { name: '调用与绑定 · 4', exact: true })).toBeVisible();
   expect(await fs.readFile(projectFile, 'utf8')).toBe(persisted); expect(errors).toEqual([]);
-  expect(compileProject(await read()).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  expect(validateProject(await read()).filter(issue => issue.severity === 'error')).toEqual([]);
   await page!.screenshot({ path: path.join(output, 'module-interface-reopened.png') });
-  record('保存重开保留说明、调用列表和合法接口；查看不制造脏状态，无脚本错误，最终工程编译无错误。');
+  record('保存重开保留说明、调用列表和合法接口；查看不制造脏状态，无脚本错误，最终工程校验无错误。');
 } catch (error) { failure = String(error); console.error(phase, error); await page?.screenshot({ path: path.join(output, 'failure.png') }).catch(() => undefined); }
 finally {
   try { await close(); } catch (error) { failure ??= String(error); }

@@ -3,7 +3,7 @@ import { pageAndBindingFormat, requireProjectFormat, uiConfirmationProjectFormat
 import { sameProjectValue } from './project-history';
 import { mutateProject, projectReadSnapshot } from './project-mutation';
 import { editableUiPages } from './ui';
-import { assertUnlocked, templatePage, type TemplatePage } from './ui-component-templates';
+import { assertUnlocked, templatePage, type TemplatePage } from './ui-object-authoring';
 import { resolveUiControllerPage } from './ui-controller-routes';
 import { uiControllerOwnerProblem, uiControllerRouteLimit, uiControllerSchema, type UiController, type UiControllerSlotSource } from './ui-controller-schema';
 import { bindingNames } from './ui-names';
@@ -51,7 +51,7 @@ function controllerOwner(project: Project, page: TemplatePage, route: NativeText
     ...(project.ui.instances ?? []).filter(instance => instance.id !== instanceId).flatMap(instance => instance.components),
   ].map(component => component.id));
   const eligible = (owner: UiComponent) => {
-    if (localCounts.get(owner.id) !== 1 || otherOwners.has(owner.id) || prefabIds.has(owner.id) || owner.editor?.hidden || owner.template || owner.templatePart
+    if (localCounts.get(owner.id) !== 1 || otherOwners.has(owner.id) || prefabIds.has(owner.id) || owner.editor?.hidden
       || uiControllerOwnerProblem(owner) || owner.controller?.version !== 1 || owner.controller.enabled === false || uiRepeatRow(page.components, owner)
       || descendants.some(descendant => !descendant.components.some(component => component.id === owner.id))) return false;
     try { assertUnlocked(page, owner); return true; }

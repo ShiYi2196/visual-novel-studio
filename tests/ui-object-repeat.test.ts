@@ -1,16 +1,11 @@
+import { uiRepeatSpec } from '../src/core/ui-repeat-spec';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
 import { addGameDataParameter } from '../src/core/game-data';
 import { createProject, type UiComponent } from '../src/core/model';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { uiPropertyDefaults } from '../src/core/ui-properties';
 import { uiRepeatExtent, uiRepeatParts, uiRepeatProblem } from '../src/core/ui-repeat';
 import { uiRepeatPreviewRows, uiRepeatRecordCanActivate, type UiRepeatPreviewRecord } from '../src/core/ui-repeat-preview';
-import { createUiComponentStateRuntime } from '../src/runtime/ui-component-state-runtime';
-import { createUiLayoutRuntime } from '../src/runtime/ui-layout-runtime';
-import { createUiRepeatRuntime, uiRepeatSpec } from '../src/runtime/ui-repeat-runtime';
 
 const component = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({ id, page: 'choice', kind: 'panel', text: '', x: 0, y: 0, width: 1, height: 1, ...patch });
 const near = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-7 * Math.max(1, Math.abs(expected)), `${actual} != ${expected}`);
@@ -140,43 +135,4 @@ test('page preview requests state images through a private object projection', (
   assert.deepEqual(project, before);
   button.disabled = true;
   assert.equal(sample().imageRequests[picture.id].assetId, 'disabled');
-});
-
-test('generated Python repeat fitting matches object preview without attachment geometry reads', () => {
-  for (const nested of [false, true]) {
-    const { project, components, row } = fixture(nested), natural = nested ? 150 : 180;
-    const runtime = createUiRepeatRuntime(project), layout = createUiLayoutRuntime(project);
-    const resolve = runtime.slice(runtime.indexOf('    def vn_ui_repeat_resolve('), runtime.indexOf('    def vn_ui_repeat_text_height('));
-    const fit = runtime.slice(runtime.indexOf('    def vn_ui_repeat_fit('), runtime.indexOf('    def vn_ui_repeat_row('));
-    const source = [createUiComponentStateRuntime(project), layout, resolve, fit].map(part => part.split('\n').map(line => line.startsWith('    ') ? line.slice(4) : line).join('\n')).join('\n');
-    const defaults = uiPropertyDefaults(project, components), spec = uiRepeatSpec(project, components, row);
-    const code = `import json
-${source}
-values = json.loads(${JSON.stringify(JSON.stringify(defaults))})
-vn_ui_allowed_properties = {identity: frozenset(fields) for identity, fields in values.items()}
-def vn_ui_get(identity, prop, fallback=None, raw_layout=False):
-    return values[identity][prop]
-run = dict(spec=json.loads(${JSON.stringify(JSON.stringify(spec))}), x=0, row_width=800, row_height=100)
-base = vn_ui_repeat_resolve(run)
-rows = vn_ui_repeat_fit(run, base, ${natural})
-assert all(part["visible"] for part in rows.values())
-for field in ("active", "visible"):
-    values["area"][field] = False
-    assert not any(part["visible"] for part in vn_ui_repeat_resolve(run).values()), field
-    values["area"][field] = True
-print(json.dumps({identity: dict(width=part["width"], height=part["height"], matrix=part["matrix"]) for identity, part in rows.items()}))
-`;
-    const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-    const result = spawnSync(executable, ['-I', '-B', '-'], { input: code, encoding: 'utf8', windowsHide: true, timeout: 15000 });
-    assert.equal(result.status, 0, result.stderr || result.error?.message);
-    const actual = JSON.parse(result.stdout) as Record<string, { width: number; height: number; matrix: number[] }>;
-    const plan = uiRepeatPreviewRows(project, components, row, records.slice(0, 1), {}, 800, 800, 100, () => natural);
-    assert.deepEqual(Object.keys(actual).sort(), spec.parts.slice().sort());
-    for (const part of plan.rows[0].components) {
-      const geometry = part.geometry!, found = actual[part.component.id];
-      near(found.width, geometry.width);
-      near(found.height, geometry.height);
-      found.matrix.forEach((value, index) => near(value, geometry.matrix[index]));
-    }
-  }
 });

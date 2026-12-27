@@ -1,35 +1,31 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Edit3, Film, Gauge, Image as ImageIcon, Layers, List, MousePointer2, Music, Scan, SlidersHorizontal, Sparkles, Square, Trash2, Type, X } from 'lucide-react';
 import type { BlueprintGraph, Project, UiButtonState, UiComponent } from '../core/model';
-import { uiPartParameterCandidates } from '../core/ui-component-parts';
+import { uiParameterCandidates } from '../core/ui-parameter-object-authoring';
 import { isUiPageMedia, uiPageMediaFields, uiPageMediaNames } from '../core/ui-page-media';
-import { uiControlKindName } from '../core/ui-control-authoring';
+import { uiBuiltinAdapter } from '../core/ui-builtin-components';
 import { hasUiPresenterWiring } from '../core/ui-system-presenters';
 import { resolveUiControllerPage } from '../core/ui-controller-routes';
-import { uiControllerPageOutput } from '../core/ui-controller-page-ports';
-import { uiInspectorSearchLabels, uiObjectMemberSearchLabels } from '../core/ui-inspector-search';
-import { uiInspectorStyleSection } from '../core/ui-inspector-appearance';
-import { uiInspectorUsesTextSection } from '../core/ui-inspector-content';
-import { uiClickComponentHasOwnAppearance } from '../core/ui-click-component';
-import { uiPropertyControlFor, uiPropertyControlSourceName } from '../core/ui-property-control';
-import { collectionComponentAtSize } from '../core/ui-collection-layout';
-import { resolveUiLayout } from '../core/ui-layout';
+import { uiInspectorMemberSearch } from '../core/ui-inspector-search';
+import { uiInspectorMemberDescription, type UiInspectorEditor } from '../core/ui-inspector-sections';
+import { uiInspectorViewComponent } from '../core/ui-inspector-collection';
+import { collectionSupports } from '../core/ui-collection-layout';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import { addUiObjectComponent, addUiObjectInputReceiver, addUiObjectPageMedia, addUiObjectStageDisplay, moveUiObjectComponent, removeUiObjectComponent, setUiObjectStageDisplayFit, uiObjectComponentOptions, uiObjectInputReceiverProblem, uiObjectMembers, uiObjectRemovalProblem, uiObjectStageDisplayProblem } from '../core/ui-objects';
 import { projectUiObjectComponents } from '../core/ui-object-projection';
 import { uiInstalledComponentType, type UiObjectInventory } from '../core/ui-object-inventory';
 import { uiComponentCatalog } from '../core/ui-component-catalog';
-import { isUiStageDisplayActive } from '../core/ui-stage-display';
+import { uiPlaybackComponent, uiPlaybackGuidance, uiPlaybackPlacementHint, uiPlaybackRowProblem } from '../core/ui-player-capabilities';
 import { componentName, componentNames, uiStageDisplayName } from '../core/ui-names';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { UiPropertyControlProvider, UiPropertyControlRepairs } from './UiPropertyControl';
-import { UiInspectorContent, inspectorCollectionKinds, uiInspectorContentSummary } from './UiInspectorContent';
+import { UiInspectorContent } from './UiInspectorContent';
 import { UiCommonAppearance } from './UiCommonAppearance';
 import { UiComponentRegionFields } from './UiComponentRegionFields';
 import { UiTextStyleFields } from './UiTextStyleFields';
 import { UiInspectorOpacity } from './UiInspectorVisibility';
-import { UiInspectorInteraction, UiInspectorVisibilityRule, uiInspectorInteractionSummary } from './UiInspectorInteraction';
+import { UiInspectorInteraction, UiInspectorVisibilityRule } from './UiInspectorInteraction';
 import { UiCollectionInspector } from './UiCollectionInspector';
 import { UiPreferenceFields } from './PlayerPreferences';
 import { UiFlowInspector } from './UiFlowInspector';
@@ -38,13 +34,13 @@ import { UiAudioSourceFields } from './UiAudioSourceFields';
 import { addUiAudioSource } from '../core/ui-audio-source';
 import { UiPropertyCapabilities } from './UiPropertyCapabilities';
 import { UiObjectButtonBehaviors, UiObjectInteractionImages, type uiInspectorMemberLabels } from './UiObjectComponents';
-import { UiPageControllerInspector, UiPageControllerLinkNotice, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, type UiInspectorSelectSource, type UiPageControllerLink } from './UiPageControllerInspector';
+import { UiPageControllerInspector, UiPageControllerLinkNotice, uiPageControllerLinks, uiPageControllerProperties, uiPageControllerTextLink, type UiInspectorSelectSource } from './UiPageControllerInspector';
 import { UiScriptBehaviors } from './UiScriptBehaviors';
 import { UiComponentCardList, type UiInspectorCard } from './UiComponentCardList';
 import { UiComponentMenu, type UiBuiltinMenuItem } from './UiComponentMenu';
 import { gameRuntimeObjectCards } from './GameRuntimeObjectCards';
 import { uiBuiltinMenuItemsForHost } from './ui-builtin-authoring';
-import { useUiInspectorGroupPreference } from './UiInspectorContext';
+import { useUiInspectorContext, useUiInspectorGroupPreference } from './UiInspectorContext';
 import { Field } from './components';
 import { UiComponentActiveToggle, uiInspectorInactiveSource } from './UiActiveCheckbox';
 import type { FlowInspectorTarget } from './UiFlowEditing';
@@ -105,39 +101,6 @@ function memberIcon(member: UiComponent): ReactNode {
   }
 }
 
-function memberCardSummary(project: Project, member: UiComponent, display: UiComponent, pageId: string, controllerLinks: readonly UiPageControllerLink[], waiting: boolean): string {
-  if (member.stageDisplay) return `${member.stageDisplay.source === 'story' ? '当前剧情' : isUiStageDisplayActive(display) ? '原接线' : '尚未关联'} · ${member.stageDisplay.fit === 'contain' ? '完整显示' : '填充裁切'}`;
-  if (member.audioSource) return member.audioSource.assetId ? project.assets.find(item => item.id === member.audioSource?.assetId)?.name ?? '已选音频' : '未选音频';
-  if (member.dialogueIndicator) {
-    const parameterId = member.dialogueIndicator.parameterId;
-    if (parameterId) return project.variables.find(parameter => parameter.id === parameterId)?.name ?? '图片参数已丢失';
-    return member.dialogueIndicator.assetId ? project.assets.find(item => item.id === member.dialogueIndicator?.assetId)?.name ?? '已选图标' : '未设图标';
-  }
-  if (waiting) return '尚未关联';
-  const linkedText = uiPageControllerTextLink(controllerLinks);
-  if (linkedText) return linkedText.label;
-  if (member.kind === 'button') {
-    const actionLink = controllerLinks.find(({ route }) => route.kind === 'action');
-    const summary = actionLink?.label ?? uiInspectorInteractionSummary(project, display, pageId, false);
-    return member.confirmBeforeClick ? `${summary} · 二次确认` : summary;
-  }
-  if (member.kind === 'panel') return '不绘制外观';
-  const controlled = controllerLinks.find(({ route }) => route.kind !== 'action' && route.kind !== 'stage' && !((route.kind === 'display' || route.kind === 'pageInput') && route.property === 'visible'));
-  if (controlled) return controlled.label;
-  return uiInspectorContentSummary(project, display);
-}
-
-const componentDescriptions: Partial<Record<UiComponent['kind'], string>> = {
-  text: '显示固定文字，或接收页面逻辑写入的文字。',
-  image: '显示纯色或图片，设置边框、圆角和交互状态；也可由页面逻辑赋值。',
-  button: '接收点击、悬停和键盘操作，不绘制图文外观。',
-  progress: '显示进度条或数值占比。',
-  video: '播放视频并设置循环和封面。',
-  spine: '播放骨骼动画并设置皮肤。',
-  preference: '用滑块、开关或文字输入调整玩家设置或作品参数。',
-  preferenceChoice: '用选项菜单切换玩家设置或作品参数。',
-};
-
 interface InlineCardsProps {
   project: Project;
   root: UiComponent;
@@ -159,6 +122,7 @@ interface InlineCardsProps {
   sourceActions?: (target: UiComponent) => UiMenuItem[];
   onOpenGraph?: (graphId: string) => void;
   onOpenDefinition?: (graphId: string) => void;
+  onReveal?: (groupId: string) => void;
   onParameter?: (id: string) => void;
   onCapabilities?: (target: UiComponent) => void;
   scriptOptions?: BlueprintGraph[];
@@ -181,7 +145,7 @@ interface InlineCardsProps {
 
 export function UiInlineObjectCards({
   project, root, peers, pageId, memberLabels, focusedMemberId, focusSequence = 0, query, commit,
-  makeMemberCommit, makeMemberEdit, disabled, assetUrl, state, onStateChange, onSelect, onOpenGraph, onOpenDefinition, sourceActions,
+  makeMemberCommit, makeMemberEdit, disabled, assetUrl, state, onStateChange, onSelect, onOpenGraph, onOpenDefinition, onReveal, sourceActions,
   onParameter, onCapabilities, scriptOptions, describedBuiltins, onAddScript, onCreateScript, arrangeEnabled, scrollEnabled, repeatEnabled,
   onEnableArrange, onEnableScroll, onEnableRepeat, controllerProjection, controllerTitle, previewComponent, previewSceneRows,
   navigateFlow, active = true,
@@ -200,7 +164,7 @@ export function UiInlineObjectCards({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState('');
 
-  const parameters = useMemo(() => uiPartParameterCandidates(project), [project]);
+  const parameters = useMemo(() => uiParameterCandidates(project), [project]);
   const stageProblem = useMemo(() => uiObjectStageDisplayProblem(project, pageId, root.id), [project, pageId, root.id]);
   const addMember = (create: (draft: Project) => UiComponent) => {
     let createdId: string | undefined;
@@ -228,9 +192,14 @@ export function UiInlineObjectCards({
     } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
   };
 
+  const rowProblem = useMemo(() => uiPlaybackRowProblem(project, peers, root), [project, peers, root]);
+  const playbackHint = useMemo(() => rowProblem ?? uiPlaybackPlacementHint(project, root.page, pageId), [rowProblem, project, root.page, pageId]);
   const builtins = options.flatMap<UiBuiltinMenuItem>(({ kind, name, problem: optionProblem }) => {
-    const description = componentDescriptions[kind] ?? `显示本页的${name}。`;
-    const base = { id: kind, name, description, keywords: [kind, kind === 'image' ? '图片 底图 底板 地板 色块 背景' : ''].join(' '), ariaLabel: `添加${name}组件`, problem: optionProblem };
+    const media = uiPlaybackComponent(kind);
+    const hint = media && !rowProblem ? playbackHint : undefined;
+    const description = uiBuiltinAdapter(kind).description;
+    const keywords = [kind, hint ? description : '', kind === 'image' ? '图片 底图 底板 地板 色块 背景' : ''].join(' ');
+    const base = { id: kind, name, description: hint ?? description, keywords, ariaLabel: `添加${name}组件`, problem: media && rowProblem ? rowProblem : optionProblem };
     if (kind !== 'preference' && kind !== 'preferenceChoice') return [{ ...base, select: () => addOption(kind) }];
     const receiverProblem = uiObjectInputReceiverProblem(project, pageId, root.id, kind);
     const receiver = { ...base, icon: SlidersHorizontal, ariaLabel: `添加未连接的${name}`, problem: receiverProblem, select: () => addOption(kind, undefined, true) };
@@ -273,12 +242,12 @@ export function UiInlineObjectCards({
       select: value => candidates.find(candidate => candidate.member.id === value)?.item.select(''),
     });
   }
-  const runtime = gameRuntimeObjectCards(project, pageId, root, commit, onParameter, onOpenDefinition);
+  const runtime = gameRuntimeObjectCards(project, pageId, root, commit, onParameter, onOpenDefinition, onReveal);
   const scriptChoices = runtime ? [...new Map([...(scriptOptions ?? []), ...runtime.definitions].map(graph => [graph.id, graph])).values()] : scriptOptions;
-  const addButton = <UiComponentMenu key={root.id} context="object" project={project} builtins={[...rootDescribedBuiltins.values(), ...builtins, ...(runtime?.builtins ?? [])]} options={scriptChoices} onAdd={runtime ? id => {
+  const addButton = <UiComponentMenu key={root.id} project={project} builtins={[...rootDescribedBuiltins.values(), ...builtins, ...(runtime?.builtins ?? [])]} options={scriptChoices} onAdd={runtime ? id => {
     const definition = runtime.definitions.find(graph => graph.id === id);
     return definition ? runtime.attach(definition) : onAddScript?.(id);
-  } : onAddScript} onCreate={onCreateScript} disabled={disabled} triggerRef={triggerRef} />;
+  } : onAddScript} onCreate={onCreateScript} runtimeCanvas={!!runtime} disabled={disabled} triggerRef={triggerRef} />;
   const modernRoot = uiComponentWithModernBehaviors(root);
   const presenterWiring = hasUiPresenterWiring(root, peers);
 
@@ -300,6 +269,7 @@ export function UiInlineObjectCards({
         peers={peers}
         presentationPeers={presentationPeers}
         pageId={pageId}
+        playbackHint={uiPlaybackComponent(member.kind) ? playbackHint : undefined}
         displayName={displayName}
         paintOrder={fixedHost ? undefined : paintIndex + 1}
         focused={focusedMemberId === member.id}
@@ -347,7 +317,7 @@ export function UiInlineObjectCards({
 }
 
 function UiInlineMemberCard({
-  project, member, display, peers, presentationPeers, pageId, displayName, paintOrder, focused, focusReveal, defaultOpen,
+  project, member, display, peers, presentationPeers, pageId, playbackHint, displayName, paintOrder, focused, focusReveal, defaultOpen,
   disabled, commit, edit, assetUrl, state, onStateChange, onSelect, onOpenGraph, onOpenDefinition, onParameter, sourceActions,
   onCapabilities, controllerProjection, controllerTitle, previewComponent, previewSceneRows, navigateFlow, active,
   removalProblem, canMove, aheadProblem, behindProblem, onMove, onRemove, handle,
@@ -358,6 +328,7 @@ function UiInlineMemberCard({
   peers: UiComponent[];
   presentationPeers: UiComponent[];
   pageId: string;
+  playbackHint?: string;
   displayName: string;
   paintOrder?: number;
   handle?: ReactNode;
@@ -406,39 +377,25 @@ function UiInlineMemberCard({
   const controllerProperties = useMemo(() => uiPageControllerProperties(member, controllerLinks), [member, controllerLinks]);
   const viewDriven = controllerLinks.some(({ route }) => route.kind === 'view');
   const sourceView = viewDriven ? display : member;
-  const isCollection = inspectorCollectionKinds.has(sourceView.kind);
-  const viewMember = useMemo(() => {
-    if (!isCollection) return sourceView;
-    const size = previewSceneRows?.find(row => row.component.id === sourceView.id)?.geometry
-      ?? resolveUiLayout(peers, project).get(sourceView.id);
-    return collectionComponentAtSize(project, sourceView, size);
-  }, [isCollection, sourceView, previewSceneRows, peers, project]);
-  const presentationMember = viewDriven || isCollection ? viewMember : presentationPeers.find(item => item.id === member.id) ?? member;
-  const waiting = (member.kind === 'preference' || member.kind === 'preferenceChoice') && !display.parameterId && !display.preference && !uiControllerPageOutput(display);
+  const viewMember = useMemo(() => uiInspectorViewComponent(project, sourceView, peers, previewSceneRows), [project, sourceView, peers, previewSceneRows]);
   const inputDriven = controllerLinks.some(({ route }) => route.kind === 'input' || route.kind === 'preference');
   const controlledInput = inputDriven ? display : undefined;
-  const visibilityDriven = controllerLinks.some(({ route }) => (route.kind === 'display' || route.kind === 'pageInput') && route.property === 'visible');
-  const visibleControl = uiPropertyControlFor(project, member, 'visible');
-  const visibleSummary = visibilityDriven ? `来自${controllerTitle}` : visibleControl ? `${visibleControl.control.mode === 'sync' ? '同步' : '跟随'}：${uiPropertyControlSourceName(project, visibleControl.control)}` : member.visible === false ? '默认隐藏' : member.visibleWhen ? '按条件显示' : '始终显示';
+  const presentationMember = controlledInput ?? (viewDriven || collectionSupports(viewMember) ? viewMember : presentationPeers.find(item => item.id === member.id) ?? member);
   const stageDisplay = member.stageDisplay;
   const pageMedia = isUiPageMedia(member) || !!member.audioSource;
-  const clickReceiver = member.kind === 'button';
-  const inputOnly = clickReceiver && !uiClickComponentHasOwnAppearance(member);
-  const hasTextSection = uiInspectorUsesTextSection(member);
-  const isControl = member.kind === 'preference' || member.kind === 'preferenceChoice';
-  const styleSection = !stageDisplay && !pageMedia && !inputOnly ? uiInspectorStyleSection(project, controlledInput ?? viewMember) : undefined;
-  const summary = memberCardSummary(project, member, display, pageId, controllerLinks, waiting);
-  const searchKeywords = useMemo(() => [
-    displayName,
-    member.name ?? '',
-    uiControlKindName(project, display) || uiInstalledComponentType(display),
-    ...uiObjectMemberSearchLabels(project, presentationMember),
-    '启用组件 停用组件',
-    ...(!inputOnly && (!pageMedia || member.dialogueIndicator) ? ['游戏中显示 运行时显示 显示状态'] : []),
-    ...(presentationMember.kind === 'button' ? ['执行前二次确认 确认框 提示文字 界面变换'] : []),
-    ...(stageDisplay ? [uiStageDisplayName, '完整显示 填充裁切'] : []),
-    ...(pageMedia ? ['页面音乐 对白继续提示 页面交互音效 界面音效 悬停 点击'] : []),
-  ], [displayName, member.name, member.dialogueIndicator, project, display, presentationMember, stageDisplay, pageMedia, inputOnly]);
+  const panel = useMemo(() => {
+    const source = uiPageControllerTextLink(controllerLinks) ?? controllerLinks.find(({ route }) => {
+      if (member.kind === 'button') return route.kind === 'action';
+      return route.kind !== 'stage' && route.kind !== 'action' && !((route.kind === 'display' || route.kind === 'pageInput') && route.property === 'visible');
+    });
+    return uiInspectorMemberDescription(project, presentationMember, {
+      display, peers, pageId, source: source?.label, driven: controllerProperties,
+      visibilitySource: controllerProperties.includes('visible') ? '来自' + controllerTitle : undefined,
+    });
+  }, [project, presentationMember, display, peers, pageId, controllerLinks, controllerProperties, controllerTitle, member.kind]);
+  const { summary, click: clickReceiver, collection } = panel;
+  const searching = !!useUiInspectorContext()?.query.trim();
+  const search = useMemo(() => searching ? uiInspectorMemberSearch(project, presentationMember, panel) : undefined, [searching, project, presentationMember, panel]);
 
   const menuItems: UiMenuItem[] = [
     ...definitionActions(),
@@ -456,15 +413,49 @@ function UiInlineMemberCard({
     { key: 'remove', label: `移除${displayName}组件`, icon: <Trash2 size={13} aria-hidden="true" />, danger: true, dividerBefore: true, disabled: cardDisabled || !!removalProblem, title: memberLocked ? '请先解锁此组件' : removalProblem ?? `移除${displayName}组件`, disabledReason: memberLocked ? '请先解锁此组件。' : removalProblem, onSelect: onRemove },
   ];
 
-  const visibilityGroup = !inputOnly && (!pageMedia || !!member.dialogueIndicator) && <UiPropertyGroup id={`member-${member.id}-visibility`} title={pageMedia ? '显示' : '显示与透明度'} summary={pageMedia ? visibleSummary : `${visibleSummary} · ${Math.round((member.style?.opacity ?? 1) * 100)}%`} searchKeywords={[...uiInspectorSearchLabels(project, member, 'visibility'), '游戏中显示 运行时显示 显示状态']}>
-    {!pageMedia && <UiInspectorOpacity project={project} component={member} edit={edit} />}
-    {!visibilityDriven && <UiInspectorVisibilityRule project={project} component={member} edit={edit} />}
-  </UiPropertyGroup>;
   const modernMember = uiComponentWithModernBehaviors(member);
+  const renderEditor = (editor: UiInspectorEditor) => {
+    switch (editor) {
+      case 'region': return <UiComponentRegionFields project={project} component={member} edit={edit} />;
+      case 'audio': return <UiAudioSourceFields project={project} component={member} pageId={pageId} edit={edit} assetUrl={assetUrl} />;
+      case 'stage': return stageDisplay && <>
+        <p className="ui-object-help">{stageDisplay.source === 'story' ? '来源：当前剧情' : controllerLinks.some(({ route }) => route.kind === 'stageDisplay') ? '沿用原演出接线' : '原演出接线尚未连接'}</p>
+        <Field label="显示方式"><select aria-label="演出显示方式" value={stageDisplay.fit} onChange={event => {
+          const fit = event.currentTarget.value === 'cover' ? 'cover' : 'contain';
+          try {
+            if (commit('演出显示方式', draft => setUiObjectStageDisplayFit(draft, pageId, member.id, fit), { separate: true }) !== false) setMemberNotice('');
+          } catch (error) { setMemberNotice(error instanceof Error ? error.message : String(error)); }
+        }}><option value="contain">完整显示</option><option value="cover">填充裁切</option></select></Field>
+      </>;
+      case 'indicator': return <UiPageMediaFields project={project} component={member} peers={peers} pageId={pageId} edit={edit} assetUrl={assetUrl} embedded />;
+      case 'flow': return <UiFlowInspector project={project} component={member} previewComponent={previewComponent} commit={commit} edit={edit} assetUrl={assetUrl} target={{ kind: 'map' }} active={active} onNavigate={target => navigateFlow?.(target, member.id)} />;
+      case 'container': return <p className="ui-object-help">此容器不绘制外观。需要颜色、边框或图片时，请添加图像组件。</p>;
+      case 'content': return <UiInspectorContent project={project} component={member.kind === 'image' ? member : presentationMember} peers={peers}
+        previewRows={previewSceneRows} state={state} edit={edit} assetUrl={assetUrl} onParameter={onParameter} fields={panel.fields} controlledInput={controlledInput} />;
+      case 'image-icons': return <UiObjectInteractionImages project={project} component={member} peers={peers} assetUrl={assetUrl} edit={edit} />;
+      case 'text-style': return <UiTextStyleFields project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} />;
+      case 'collection-content':
+      case 'collection-layout':
+      case 'collection-parts':
+      case 'collection-interaction': {
+        const sections = { 'collection-content': 'content', 'collection-layout': 'layout', 'collection-parts': 'appearance', 'collection-interaction': 'interaction' } as const;
+        return collection && <UiCollectionInspector project={project} component={viewMember} edit={edit} assetUrl={assetUrl} description={collection} section={sections[editor]} />;
+      }
+      case 'appearance': return <UiCommonAppearance project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />;
+      case 'input-appearance': return <UiPreferenceFields project={project} component={controlledInput ?? member} edit={edit} assetUrl={assetUrl} section="appearance" onParameter={onParameter} />;
+      case 'interaction': return <UiInspectorInteraction project={project} component={viewMember} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl}
+        onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false}
+        controllerLinks={controllerLinks} controlledInput={controlledInput} compact
+        extraSecondary={clickReceiver && <UiObjectButtonBehaviors project={project} component={member} pageId={pageId} edit={edit} />} />;
+      case 'opacity': return <UiInspectorOpacity project={project} component={member} edit={edit} />;
+      case 'visibility': return <UiInspectorVisibilityRule project={project} component={member} edit={edit} />;
+    }
+  };
 
   return <UiPropertyControlProvider project={project} component={member} pageId={pageId} commit={commit} disabled={cardDisabled} onOpenGraph={onOpenGraph} onParameter={onParameter} externallyDriven={controllerProperties}>
     <div ref={shell} className={`ui-card-shell${focused ? ' focused' : ''}`} data-ui-object-component={member.id} data-ui-object-paint-order={paintOrder} data-ui-member-focused={focused || undefined}>
-    <UiPropertyGroup id={`member-${member.id}`} title={displayName} icon={handle ?? memberIcon(member)} summary={memberLocked ? `已锁定 · ${summary}` : inactiveSource ? `${inactiveSource} · ${summary}` : summary} defaultOpen={defaultOpen} revealOn={focusReveal} searchKeywords={searchKeywords} className={`ui-inline-component-card${clickReceiver && !memberLocked && !inactiveSource ? ' ui-click-component-card' : ''}${memberLocked || inactiveSource ? ' ui-component-state-notice' : ''}`}>
+    <UiPropertyGroup id={`member-${member.id}`} title={displayName} icon={handle ?? memberIcon(member)} summary={memberLocked ? `已锁定 · ${summary}` : inactiveSource ? `${inactiveSource} · ${summary}` : summary} defaultOpen={defaultOpen} revealOn={focusReveal}
+      memoryScope={member.id} searchKeywords={search?.labels} searchGroupNames={search?.names} searchChildren="title" className={`ui-inline-component-card${clickReceiver && !memberLocked && !inactiveSource ? ' ui-click-component-card' : ''}${memberLocked || inactiveSource ? ' ui-component-state-notice' : ''}`}>
         <fieldset className="ui-inline-card-fieldset" disabled={cardDisabled}>
           {memberLocked && <p className="ui-object-help" role="status">此组件已锁定，属性仅供查看。</p>}
           <UiPropertyControlRepairs />
@@ -478,64 +469,13 @@ function UiInlineMemberCard({
             <button type="button" className="text-button" onClick={() => finishRename(true)}>完成</button>
           </div>}
             <UiPageControllerLinkNotice links={controllerLinks} title={controllerTitle} onSelect={onSelect} omitActions={clickReceiver} />
-            <UiComponentRegionFields project={project} component={member} edit={edit} />
-            {member.audioSource ? <UiAudioSourceFields project={project} component={member} pageId={pageId} edit={edit} assetUrl={assetUrl} /> : stageDisplay ? <>
-              <p className="ui-object-help">{stageDisplay.source === 'story' ? '来源：当前剧情' : controllerLinks.some(({ route }) => route.kind === 'stageDisplay') ? '沿用原演出接线' : '原演出接线尚未连接'}</p>
-              <Field label="显示方式"><select aria-label="演出显示方式" value={stageDisplay.fit} onChange={event => {
-                const fit = event.currentTarget.value === 'cover' ? 'cover' : 'contain';
-                try {
-                  if (commit('演出显示方式', draft => setUiObjectStageDisplayFit(draft, pageId, member.id, fit), { separate: true }) !== false) setMemberNotice('');
-                } catch (error) { setMemberNotice(error instanceof Error ? error.message : String(error)); }
-              }}><option value="contain">完整显示</option><option value="cover">填充裁切</option></select></Field>
-              {visibilityGroup}
-            </> : pageMedia ? (
-              <><UiPageMediaFields project={project} component={member} peers={peers} pageId={pageId} edit={edit} assetUrl={assetUrl} embedded />{visibilityGroup}</>
-            ) : member.kind === 'flowchart' ? (
-              <><UiFlowInspector project={project} component={member} previewComponent={previewComponent} commit={commit} edit={edit} assetUrl={assetUrl} target={{ kind: 'map' }} active={active} onNavigate={target => navigateFlow?.(target, member.id)} />{visibilityGroup}</>
-            ) : member.kind === 'panel' ? <>
-              <p className="ui-object-help">此容器不绘制外观。需要颜色、边框或图片时，请添加图像组件。</p>
-              {visibilityGroup}
-            </> : clickReceiver ? <>
-              {!inputOnly && <p className="ui-object-help" role="note">此点击组件保留了旧式按钮的内置外观；新外观使用独立的文字和图像组件。</p>}
-              {!inputOnly && styleSection && <UiPropertyGroup id={`member-${member.id}-legacy-appearance`} title={styleSection.title} searchKeywords={uiInspectorSearchLabels(project, presentationMember, 'appearance')}>
-                <UiCommonAppearance project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />
-              </UiPropertyGroup>}
-              <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact extraSecondary={<>
-                <UiObjectButtonBehaviors project={project} component={member} pageId={pageId} edit={edit} />
-                {visibilityGroup}
-              </>} />
-            </> : <>
-              <UiInspectorContent project={project} component={member.kind === 'image' ? member : presentationMember} peers={member.kind === 'image' ? peers : presentationPeers} previewRows={previewSceneRows} state={state} edit={edit} commit={commit} assetUrl={assetUrl} pageId={pageId} onOpenGraph={onOpenGraph} onParameter={onParameter} includeBindings={false} controllerLinks={controllerLinks} controlledInput={controlledInput} />
-              {member.kind === 'image' && <UiObjectInteractionImages project={project} component={member} peers={peers} assetUrl={assetUrl} edit={edit} />}
-              {hasTextSection && <UiTextStyleFields project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} />}
-              {isCollection && <>
-                <UiPropertyGroup id={`member-${member.id}-collection-layout`} title="列表排列" summary="行列、间距与浏览方式" searchKeywords={uiInspectorSearchLabels(project, presentationMember, 'collection-layout')}>
-                  <UiCollectionInspector project={project} component={viewMember} edit={edit} assetUrl={assetUrl} section="layout" />
-                </UiPropertyGroup>
-                <UiPropertyGroup id={`member-${member.id}-collection-appearance`} title={styleSection?.title ?? '条目与部件样式'} searchKeywords={uiInspectorSearchLabels(project, presentationMember, 'appearance')}>
-                  <UiCollectionInspector project={project} component={viewMember} edit={edit} assetUrl={assetUrl} section="appearance" />
-                  <UiPropertyGroup id={`member-${member.id}-collection-common`} title="条目默认外观" summary="列表共用基础值" searchKeywords="基础 字体 字号 颜色 背景 底图">
-                    <UiCommonAppearance project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />
-                  </UiPropertyGroup>
-                </UiPropertyGroup>
-                <UiPropertyGroup id={`member-${member.id}-collection-interaction`} title="列表交互" searchKeywords={uiInspectorSearchLabels(project, presentationMember, 'interaction')}>
-                  <UiCollectionInspector project={project} component={viewMember} edit={edit} assetUrl={assetUrl} section="interaction" />
-                  <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact />
-                </UiPropertyGroup>
-              </>}
-              {isControl && <>
-                <UiPreferenceFields project={project} component={controlledInput ?? member} edit={edit} assetUrl={assetUrl} section="appearance" onParameter={onParameter} />
-                <UiInspectorInteraction project={project} component={member} pageId={pageId} edit={edit} commit={commit} assetUrl={assetUrl} onOpenGraph={onOpenGraph} onOpenDefinition={onOpenDefinition} onSelectComponent={onSelect} onParameter={onParameter} includeVisibility={false} controllerLinks={controllerLinks} controlledInput={controlledInput} compact />
-              </>}
-              {!isCollection && !isControl && styleSection && (member.kind === 'progress' || member.kind === 'image' ? (
-                <UiCommonAppearance project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />
-              ) : (
-                <UiPropertyGroup id={`member-${member.id}-appearance`} title={styleSection.title} searchKeywords={uiInspectorSearchLabels(project, presentationMember, 'appearance')}>
-                  <UiCommonAppearance project={project} component={presentationMember} edit={edit} assetUrl={assetUrl} state={state} onStateChange={onStateChange} includeVisibility={false} compact />
-                </UiPropertyGroup>
-              ))}
-              {visibilityGroup}
-            </>}
+            {playbackHint && <p className="ui-object-help" role="note" title={uiPlaybackGuidance} aria-description={uiPlaybackGuidance}>{playbackHint}。</p>}
+            {clickReceiver && panel.visual && <p className="ui-object-help" role="note">此点击组件保留了旧式按钮的内置外观；新外观使用独立的文字和图像组件。</p>}
+            {panel.sections.map(section => <UiPropertyGroup key={section.id} id={`member-${member.id}-${section.id}`} title={section.title} className="ui-member-section"
+              summary={section.summary} defaultOpen={section.defaultOpen} inline={section.inline} searchKeywords={search?.sections.get(section.id)}
+              searchChildren={section.searchChildren}>
+              {section.editors.map(editor => <Fragment key={editor}>{renderEditor(editor)}</Fragment>)}
+            </UiPropertyGroup>)}
             {!!modernMember.scriptBehaviors?.length && <UiScriptBehaviors project={project} component={modernMember} peers={peers} pageId={pageId} commit={commit} disabled={cardDisabled} onOpenGraph={onOpenDefinition} />}
             {memberNotice && <p className="ui-inspector-notice" role="alert">{memberNotice}</p>}
         </fieldset>

@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createProject, type Project } from '../src/core/model';
 import { applyTextScript } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { saveProject } from '../src/desktop/project-store';
 import { openStoryMode } from './lib/story-workspace';
 
@@ -130,13 +130,19 @@ try {
   expect(await input.inputValue()).not.toContain('天快亮了。');
   stored = await save();
   const beforeReload = await input.inputValue();
-  const runtime = compileProject(applyTextScript(stored, stored.scriptText!.content).project).files;
+  const beforeReopen = applyTextScript(stored, stored.scriptText!.content);
+  expect(beforeReopen.issues).toEqual([]);
+  expect(validateProject(beforeReopen.project).filter(issue => issue.severity === 'error')).toEqual([]);
   await page.reload(); await openStoryMode(page, 'text');
   await expect(input).toHaveValue(beforeReload);
   const reloaded = await save();
-  expect(compileProject(applyTextScript(reloaded, reloaded.scriptText!.content).project).files).toEqual(runtime);
+  const afterReopen = applyTextScript(reloaded, reloaded.scriptText!.content);
+  expect(afterReopen.issues).toEqual([]);
+  expect(afterReopen.project.entryId).toBe(beforeReopen.project.entryId);
+  expect(afterReopen.project.nodes).toEqual(beforeReopen.project.nodes);
+  expect(validateProject(afterReopen.project).filter(issue => issue.severity === 'error')).toEqual([]);
   await expect(page.locator('.text-issue.error')).toHaveCount(0);
-  checks.push('目录选择定位真实对白，模块与文本共用预览和撤销；保存、重新打开后连接和运行脚本保持一致。');
+  checks.push('目录选择定位真实对白，模块与文本共用预览和撤销；保存重开后，文本解析结果、故事入口和连接保持一致。');
 
   phase = 'unlabeled operation navigation';
   const newSource = beforeReload.replace('旁白：终于抵达了归城的渡口。', '旁白：终于抵达了归城的渡口。\n@设置：谨慎 += 1');

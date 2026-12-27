@@ -10,7 +10,6 @@ import { chapterBlueprintPair, createChapterPerformance } from '../src/core/chap
 import { textCommandAction } from '../src/core/text-script';
 import { projectContent, contentRemovalSelection, removeContentSelection, renameContent } from '../src/core/content-browser';
 import { queryContent } from '../src/core/content-query';
-import { compileProject } from '../src/runtime/compiler';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { parseProject } from '../src/desktop/project-store';
 
@@ -57,9 +56,6 @@ test('separated timeline calls retain defaults in editor preview, transient over
   const preview = withProjectGraphs(project, projectGraphs(project).map(graph => graph.id === timeline.id ? { ...graph, name: '临时预览' } : graph));
   assert.equal(preview.timelinePresets?.[0].name, '临时预览');
   assert.equal(project.timelinePresets?.[0].name, timeline.name);
-  const compiled = compileProject(project).files['game/story.rpy'];
-  assert.ok(compiled.includes('label vn_blueprint_' + timeline.id));
-  assert.ok(compiled.includes('call vn_blueprint_' + timeline.id));
 });
 
 test('an authored image chapter alias wins over built-in defaults after separate-resource reload', () => {

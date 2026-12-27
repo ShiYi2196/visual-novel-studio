@@ -1,11 +1,11 @@
 import { RotateCcw } from 'lucide-react';
 import type { Project, UiButtonState, UiComponent, UiSkin } from '../core/model';
 import { uiFitNames } from '../core/ui';
-import { uiImageAuthoringMode } from '../core/ui-image';
-import { uiInspectorAppearanceStates, uiInspectorSkinApplies, uiInspectorStateNames as stateLabels } from '../core/ui-inspector-appearance';
+import { editableTextStyleProperties, uiInspectorBackgrounds as backgroundProperties, uiInspectorStyleCapabilities, uiInspectorStateImages as imageProperties, uiInspectorStateNames as stateLabels } from '../core/ui-inspector-appearance';
 import { uiInspectorUsesTextSection } from '../core/ui-inspector-content';
+import { uiInspectorSkinFitLabels, uiInspectorSkinSearchLabels, uiInspectorTextSearchLabels, uiInspectorStyleTextLabels } from '../core/ui-inspector-search';
 import { uiAssetBinding, uiBoundAssetId } from '../core/ui-asset-binding';
-import { applyUiDesignProperty, resetUiDesignProperty, uiDesignPropertyApplies } from '../core/ui-design-properties';
+import { applyUiDesignProperty, resetUiDesignProperty } from '../core/ui-design-properties';
 import type { UiProperty } from '../core/ui-properties';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
@@ -13,16 +13,14 @@ import { UiAssetSelect } from './AssetPicker';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { UiImageEffectsFields } from './UiImageEffectsFields';
 import { UiInspectorOpacity } from './UiInspectorVisibility';
-import { editableTextStyleProperties, UiTextStyleFields } from './UiTextStyleFields';
+import { UiInspectorTextField } from './UiInspectorContent';
+import { UiTextStyleFields } from './UiTextStyleFields';
 import { uiDesignFieldEditors, type UiComponentEdit } from './ui-design-field-editors';
 import type { AssetUrl } from './StageEditor';
 import './ui-common-appearance.css';
 
 export { UiDesignColorField } from './UiDesignColorField';
 
-const backgroundProperties: Record<UiButtonState, UiProperty> = { idle: 'background', hover: 'hoverBackground', pressed: 'pressedBackground', selected: 'selectedBackground', disabled: 'disabledBackground' };
-const imageProperties: Record<UiButtonState, UiProperty> = { idle: 'idleImage', hover: 'hoverImage', pressed: 'pressedImage', selected: 'selectedImage', disabled: 'disabledImage' };
-const repeatedKinds: ReadonlySet<UiComponent['kind']> = new Set(['choiceList', 'saveSlots', 'historyList', 'galleryGrid', 'musicTrackList', 'voiceCollection', 'chapterList', 'pauseMenu']);
 const imageEffectProperties: readonly UiProperty[] = ['imageCropX', 'imageCropY', 'imageCropWidth', 'imageCropHeight', 'imageFlipX', 'imageFlipY', 'imageTint'];
 
 function skinSource(project: Project, component: UiComponent, state: UiButtonState) {
@@ -41,16 +39,11 @@ export function UiCommonAppearance({ project, component, edit, assetUrl, state =
   state?: UiButtonState; onStateChange?: (state: UiButtonState) => void; includeVisibility?: boolean;
   compact?: boolean;
 }) {
-  const availableStates = uiInspectorAppearanceStates(project, component);
+  const { states: availableStates, imageMode, repeated, skin, textInAppearance, hasBorder, hasFill, supportedStateColor } = uiInspectorStyleCapabilities(project, component);
   const activeState = availableStates.includes(state) ? state : 'idle';
-  const imageMode = component.kind === 'image' ? uiImageAuthoringMode(component) : undefined;
-  const repeated = repeatedKinds.has(component.kind), skin = uiInspectorSkinApplies(project, component), hasBrightness = component.kind !== 'image' && skin;
-  const textInAppearance = !uiInspectorUsesTextSection(component) && component.kind !== 'button' && uiDesignPropertyApplies(component, 'textColor', project);
-  const hasBorder = uiDesignPropertyApplies(component, 'borderWidth', project);
+  const hasBrightness = component.kind !== 'image' && skin;
   const { read, number, color } = uiDesignFieldEditors(project, component, edit);
-  const supportedStateColor = !repeated && (component.kind === 'button' || component.kind === 'text' || component.kind === 'image');
   const backgroundProperty = supportedStateColor ? backgroundProperties[activeState] : 'background';
-  const hasFill = imageMode !== 'image' && uiDesignPropertyApplies(component, 'background', project);
   const image = skinSource(project, component, activeState);
   const hasImageControl = !!component.propertyControls?.image || availableStates.some(key => !!component.propertyControls?.[imageProperties[key]]);
   const skinFit = component.skin?.fit ?? 'stretch';
@@ -85,7 +78,7 @@ export function UiCommonAppearance({ project, component, edit, assetUrl, state =
         {component.skin?.brightness?.[activeState] !== undefined && <button type="button" className="ui-design-reset" aria-label="恢复图片亮度" title="恢复图片亮度" onClick={() => edit(c => { if (c.skin?.brightness) delete c.skin.brightness[activeState]; }, { separate: true })}><RotateCcw size={12} aria-hidden="true" /></button>}
       </div><small className="ui-design-source" data-ui-design-source={`brightness.${activeState}`}>{component.skin?.brightness?.[activeState] === undefined ? '原图亮度' : '本控件'}{activeState === 'disabled' && !component.skin?.disabled ? ' · 未指定不可用图片时，还会自动降低图片不透明度' : ''}</small>
     </div>}
-    {skin && component.kind !== 'image' && <UiPropertyGroup id="appearance-skin-fit" title="图片缩放" summary={uiFitNames[skinFit]} searchKeywords="图片 缩放 拉伸 完整显示 裁切 九宫格 边距">
+    {skin && component.kind !== 'image' && <UiPropertyGroup id="appearance-skin-fit" title="图片缩放" summary={uiFitNames[skinFit]} searchKeywords={uiInspectorSkinFitLabels}>
       <p className="ui-appearance-note">全部状态共用这组图片缩放设置。</p>
       <Field label="图片缩放方式"><select aria-label="图片缩放方式" value={skinFit} onChange={event => edit(c => { c.skin = { ...c.skin, fit: event.target.value as UiSkin['fit'] }; })}>{Object.entries(uiFitNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
       {skinFit === 'nineSlice' && <><p className="ui-appearance-note">保持四角大小，拉伸边缘与中间。边距使用原图片像素。</p><div className="ui-appearance-columns">{(['left', 'top', 'right', 'bottom'] as const).map(edge => {
@@ -110,11 +103,15 @@ export function UiCommonAppearance({ project, component, edit, assetUrl, state =
 
     {compact && hasBorder && <div className="ui-appearance-columns">{number('borderWidth', '边框宽度')}{number('radius', '圆角半径')}</div>}
     {compact && hasBorder && Number(read('borderWidth').value) > 0 && color('borderColor', '边框颜色')}
-    {compact && skin && component.kind !== 'image' && <UiPropertyGroup id="appearance-skin" title="贴图与状态图" summary={skinConfigured ? '已设置贴图' : '使用纯色'} defaultOpen={skinConfigured} searchKeywords="普通图片 鼠标经过图片 按住图片 开启图片 不可用图片 图片缩放 九宫格 图片亮度">
+    {compact && skin && component.kind !== 'image' && <UiPropertyGroup id="appearance-skin" title="贴图与状态图" summary={skinConfigured ? '已设置贴图' : '使用纯色'} defaultOpen={skinConfigured} searchKeywords={uiInspectorSkinSearchLabels(project, component)}>
       {skinFields}
     </UiPropertyGroup>}
 
-    {textInAppearance && <UiPropertyGroup id="appearance-text" title="文字" summary={`${read('fontSize').value}px`} searchKeywords="字体 字号 文字颜色 文字对齐 左对齐 居中 右对齐 描边 阴影" defaultOpen>
+    {component.objectId && component.kind === 'button' && uiInspectorUsesTextSection(component) && <UiPropertyGroup id="button-text" title="文字" searchKeywords={uiInspectorTextSearchLabels(project, component)} defaultOpen>
+      <UiInspectorTextField project={project} component={component} edit={edit} />
+      <UiTextStyleFields project={project} component={component} edit={edit} assetUrl={assetUrl} state={activeState} />
+    </UiPropertyGroup>}
+    {textInAppearance && <UiPropertyGroup id="appearance-text" title="文字" summary={`${read('fontSize').value}px`} searchKeywords={uiInspectorStyleTextLabels(project, component)} defaultOpen>
         <UiTextStyleFields project={project} component={component} edit={edit} assetUrl={assetUrl} state={activeState} withinAppearance />
         {repeated && <p className="ui-appearance-note">这是条目的默认文字；内部单独设置的文字继续使用自己的样式。</p>}
     </UiPropertyGroup>}

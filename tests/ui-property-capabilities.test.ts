@@ -6,7 +6,6 @@ import { createUiEventGraph, ensureUiClickEvent } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
 import { uiProperties, uiPropertyApplies, uiPropertyValueProblem } from '../src/core/ui-properties';
 import { validateBlueprints } from '../src/core/blueprint-validation';
-import { compileProject } from '../src/runtime/compiler';
 import { blueprintNodeAssetFilter } from '../src/core/blueprint-assets';
 
 function fixture() {
@@ -53,9 +52,6 @@ test('per-field reset restores only its design value while preserving other over
   append('resetUiProperty', { componentId: 'picture', property: 'image' }, opacity);
   const result = sample(), picture = result.components.find(c => c.component.id === 'picture')!.component;
   assert.equal(picture.assetId, 'first'); assert.equal(picture.style?.opacity, .3); assert.equal(result.incomplete, false);
-  const code = Object.values(compileProject(p).files).join('\n');
-  assert.match(code, /vn_ui_reset_property\("picture", "image"\)/);
-  assert.match(code, /vn_ui_skin\("picture", .*True\)/);
 });
 
 test('every exposed property has consistent validation and only supported primitive targets', () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Copy, Film, Plus, Trash2 } from 'lucide-react';
 import { actorMotionPhaseLabels, characterActorMotions, motionBlendLabels, parseActorMotionSelection, type ActorMotionPhase, type ActorMotionSelection, type PlayActorMotion } from '../core/actor-motion';
+import { actorMotionStarters, createActorMotionStarter } from '../core/actor-motion-starters';
 import { effectiveCharacter, makeId, type ActorMotionDefinition, type Character, type Project } from '../core/model';
 import { ActorMotionTimeline } from './ActorMotionTimeline';
 import { CharacterAnimationComposition } from './CharacterAnimationComposition';
@@ -66,18 +67,33 @@ export function CharacterMotions({ project, character, assetUrl, onChange }: {
     setSelectedId(id);
   };
   const cannotAdd = (character.actorMotions?.length ?? 0) >= 64;
+  const addStarter = (id: string) => {
+    if (cannotAdd || !id) return;
+    const motion = createActorMotionStarter(effective, id);
+    update(motion, true);
+    setSelectedId(motion.id);
+  };
   const used = selected && projectReferences(project).some(ref => ref.kind === 'actorMotion' && ref.role === 'use' && ref.id === selected.id);
   const legacyAutomatic = Object.values(effective.defaultActorMotions ?? {}).some(Boolean);
   return <section className="character-setting-card actor-motion-library compact-parameters" aria-label="角色动画">
     <header className="actor-motion-library-toolbar"><Film size={17}/><strong>动画</strong>
       {selected && <select aria-label="编辑角色动画" value={selected.id} onChange={event => setSelectedId(event.target.value)}>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
+      {selected && <select className="actor-motion-starter" aria-label="从常用动作新建动画" title={cannotAdd ? '此角色已有 64 段动画' : '新建可编辑的动作，不覆盖当前动画'} disabled={cannotAdd} value="" onChange={event => addStarter(event.target.value)}>
+        <option value="" disabled>常用动作…</option>
+        {actorMotionStarters.map(item => <option key={item.id} value={item.id}>{item.name} · {item.duration} 秒</option>)}
+      </select>}
       <button type="button" className="small-button" aria-label="新建动画" disabled={cannotAdd} onClick={() => create()}><Plus size={14}/>新建</button>
       {selected && <><IconButton title="复制为新动画" disabled={cannotAdd} onClick={() => create(selected)}><Copy size={14}/></IconButton><IconButton title="删除所选动画" disabled={!owned || !!used} aria-description={used ? '动画仍被引用，先解除引用才能删除' : undefined} onClick={() => {
         const next = character.actorMotions?.filter(item => item.id !== selected.id);
         onChange({ actorMotions: next?.length ? next : undefined }, true); setSelectedId('');
       }}><Trash2 size={14}/></IconButton></>}
     </header>
-    {!selected && <div className="actor-motion-library-empty"><Film size={32}/><strong>给角色创建一段动画</strong><span>移动、转身、跳跃……在剧本中按需调用。</span></div>}
+    {!selected && <div className="actor-motion-library-empty"><Film size={32}/><strong>给角色创建一段动画</strong>
+      <span>选一个常用动作开始，或点「新建」自己打关键帧。</span>
+      <div className="actor-motion-starters" role="group" aria-label="常用动作">
+        {actorMotionStarters.map(item => <button type="button" className="small-button" key={item.id} disabled={cannotAdd} onClick={() => addStarter(item.id)}>{item.name}<span>{item.duration} 秒</span></button>)}
+      </div>
+    </div>}
     {selected && <>
       <div className="actor-motion-definition-fields"><Field label="名称"><input aria-label="动画名称" disabled={!owned} maxLength={80} value={selected.name} onChange={event => { if (event.target.value.trim()) update({ ...selected, name: event.target.value }); }}/></Field><Field label="时长"><NumberInput aria-label="动画时长（秒）" type="number" disabled={!owned} min={0} step={.1} value={selected.duration} onChange={event => { if (Number.isFinite(event.target.valueAsNumber) && event.target.valueAsNumber >= 0) update(resizeCharacterMotion(selected, event.target.valueAsNumber)); }}/><span className="actor-motion-unit">秒</span></Field><Field label="默认幅度"><NumberInput type="number" aria-label="动画默认幅度" disabled={!owned} step={.1} value={selected.amount} onChange={event => { if (Number.isFinite(event.target.valueAsNumber)) update({ ...selected, amount: event.target.valueAsNumber }); }}/></Field></div>
       {!owned && <p className="muted">这是旧关联角色的动画；可复制为本角色的动画后编辑。</p>}

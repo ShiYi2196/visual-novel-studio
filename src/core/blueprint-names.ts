@@ -1,14 +1,29 @@
 import { projectGraphs } from './project-resources';
 import type { BlueprintGraph, Project } from './model';
+import { scanTextComments } from './text-comments';
 
 /** The invocation is a human name; the serialized ID keeps existing calls bound. */
 export const blueprintCallName = (graph: Pick<BlueprintGraph, 'name' | 'callName'>) => graph.callName?.trim() || graph.name;
 const normalize = (name: string) => name.trim().normalize('NFKC').toLocaleLowerCase();
 const referenceId = (name: string) => name.match(/【([a-z][a-z0-9_]{0,63})】\s*$/)?.[1];
+export function blueprintMemberNameProblem(name: string, members: readonly { id: string; name: string }[], id?: string) {
+  const value = name.trim();
+  if (!value) return '请输入名称。';
+  if (value.length > 120) return '名称最多 120 字。';
+  if (/[\r\n\u0000]/.test(value)) return '名称不能包含换行或空字符。';
+  if (members.some(member => member.id !== id && member.name.trim() === value)) return '已有同名项，请换一个名称。';
+}
+
 export function resolveBlueprintCall(graphs: BlueprintGraph[], name: string) {
   const id = referenceId(name);
   if (id) return graphs.find(graph => graph.id === id);
   return graphs.find(graph => normalize(blueprintCallName(graph)) === normalize(name) || normalize(graph.name) === normalize(name));
+}
+
+export function blueprintCallTarget(body: string) {
+  const quoted = body.match(/^"(?:[^"\\]|\\.)*"(?:【[a-z][a-z0-9_]{0,63}】)?\s*(?=[，,；;：:]|$)/);
+  if (quoted) return quoted[0];
+  return body.split(/[，,；;：:]/, 1)[0];
 }
 
 /** Resolve executable text references for destructive resource operations.
@@ -20,13 +35,18 @@ export function blueprintCommandReference(graphs: BlueprintGraph[], line: string
   if (!command) return;
   const head = command[1].trim(), body = command[2] ?? '';
   if (head === '动作') return blueprintCommandReference(graphs, body, depth + 1);
-  if (head === '场景交互') return;
-  const target = ['蓝图', '通用蓝图'].includes(head) ? body.split(/[，,]/, 1)[0] : head === '场景蓝图' ? body : head;
+  if (head === '场景交互' || head === '自由探索' || head === '探索出口') return;
+  const target = ['蓝图', '通用蓝图', '对象事件'].includes(head) ? blueprintCallTarget(scanTextComments(body).masked) : head === '场景蓝图' ? body : head;
   return resolveBlueprintCall(graphs, target.trim().replace(/^(["'])(.*)\1$/, '$2'));
 }
 
 // Engine syntax must remain unambiguous when a blueprint becomes a command.
 const reserved = new Set('独立演出 开始台词演出 播放台词演出 背景音乐 复用节点 显示角色 隐藏 隐藏角色 背景 切换背景 bgm 音乐 播放音乐 音效 播放音效 配音 停止音乐 等待 暂停 震动 镜头 效果 蓝图 通用蓝图 角色功能 角色-功能 章节演出 章节标题 章节背景 章节题图 章节音效 章节动效 入口 开始 返回 选择 选项 选项标记 连线过渡 结局 跳转 调用 实例 节点实例 互动实例 小游戏实例 玩法预设 玩法结果 玩法成功 玩法失败 玩法取消 设置 条件 满足 不满足 场景基础 场景模板 场景参数 场景蓝图 场景交互 界面实例 ui实例 演出实例 对白标记 节点标记 效果定义 动作 效果结束'.split(' '));
+reserved.add('对象事件');
+reserved.add('传入参数');
+reserved.add('接收结果');
+reserved.add('自由探索');
+reserved.add('探索出口');
 export function availableBlueprintName(project: Project, base: string): string {
   const used = new Set([...reserved, ...projectGraphs(project).flatMap(graph => [normalize(graph.name), normalize(blueprintCallName(graph))])]);
   let name = base, index = reserved.has(normalize(base)) ? 1 : 2;
@@ -60,12 +80,16 @@ export function renameBlueprint(project: Project, graphId: string, change: { nam
     const command = line.match(/^(\s*[@/／]\s*)([^:：]+?)(?:([:：])\s*(.*))?$/);
     if (!command) return line;
     const [, prefix, head, colon, body = ''] = command;
-    if (['独立演出', '场景交互'].includes(head.trim())) return line;
+    if (['独立演出', '场景交互', '自由探索', '探索出口'].includes(head.trim())) return line;
     if (head.trim() === '动作') return `${prefix}${head}${colon ?? '：'}${rewrite(body)}`;
     if (matches(head)) return `${prefix}${call}${ref}${colon ? `${colon}${body}` : ''}`;
+    if (head.trim() === '对象事件') {
+      const target = blueprintCallTarget(scanTextComments(body).masked).trimEnd();
+      if (matches(target)) return `${line.slice(0, line.length - body.length)}${name}${ref}${body.slice(target.length)}`;
+    }
     if (['蓝图', '通用蓝图'].includes(head.trim())) {
-      const separator = body.search(/[，,]/), target = separator < 0 ? body : body.slice(0, separator);
-      if (matches(target)) return `${prefix}${call}${ref}${separator < 0 ? '' : `：${body.slice(separator + 1).trimStart()}`}`;
+      const target = blueprintCallTarget(body);
+      if (matches(target)) return `${prefix}${call}${ref}${target.length === body.length ? '' : `：${body.slice(target.length + 1).trimStart()}`}`;
     }
     if (head.trim() === '场景蓝图' && matches(body)) return `${prefix}${head}${colon}${name}${ref}`;
     return line;

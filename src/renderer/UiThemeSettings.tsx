@@ -1,6 +1,6 @@
 import { Paintbrush, Settings2 } from 'lucide-react';
 import type { Project } from '../core/model';
-import { uiActionAvailable, uiMenuShortcut } from '../core/ui-availability';
+import { uiMenuShortcut, uiMenuShortcutOptions } from '../core/ui-availability';
 import type { Commit } from './editor';
 import type { AssetUrl } from './StageEditor';
 import { Field } from './components';
@@ -14,12 +14,24 @@ import './ui-page-settings.css';
 import './compact-parameters.css';
 
 export function UiThemeSettings({ project, commit, assetUrl }: { project: Project; commit: Commit; assetUrl: AssetUrl }) {
+  const shortcut = project.ui.menuShortcutPage && uiMenuShortcut(project.ui);
   return <div className="ui-global-theme-settings compact-parameters">
     <p className="ui-page-help">背景、音乐和对白继续提示在页面对象的组件中配置；悬停和点击音效在按钮上设置。</p>
     <UiSystemPageDefaults project={project} commit={commit} />
     <UiPropertyGroup title="玩家与菜单默认设置" icon={<Settings2 size={15} />} defaultOpen>
       <PlayerDefaultsFields project={project} commit={commit} />
-      <Field label="菜单快捷键打开" hint="游戏中按 Esc 或鼠标右键时打开的页面，再按一次返回剧情。"><select aria-label="菜单快捷键打开" value={uiMenuShortcut(project.ui) ?? ''} onChange={event => commit('菜单快捷键页面', draft => { draft.ui.menuShortcutPage = event.target.value as NonNullable<Project['ui']['menuShortcutPage']>; })}>{!uiMenuShortcut(project.ui) && <option value="">没有可用菜单</option>}{([['preferences', '设置'], ['save', '存档'], ['load', '读档'], ['pause', '暂停菜单']] as const).filter(([action]) => uiActionAvailable(project.ui, action)).map(([action, name]) => <option key={action} value={action}>{name}</option>)}</select></Field>
+      <Field label="菜单快捷键打开" hint="对白或选项中按 Esc 或右键打开指定页面，子页面逐层返回。试玩时可按 Shift+Esc 返回编辑。">
+        <select aria-label="菜单快捷键打开" value={shortcut ?? ''} onChange={event => {
+          const action = event.currentTarget.value as Project['ui']['menuShortcutPage'] | '';
+          commit('菜单快捷键页面', draft => {
+            if (action) draft.ui.menuShortcutPage = action;
+            else delete draft.ui.menuShortcutPage;
+          });
+        }}>
+          <option value="">默认（试玩返回编辑，成品打开存读档）</option>
+          {uiMenuShortcutOptions(project.ui).map(([action, name]) => <option key={action} value={action}>{name}</option>)}
+        </select>
+      </Field>
       <UiSystemConfirmationSettings project={project} commit={commit} />
     </UiPropertyGroup>
     <UiPropertyGroup title="主题默认配色与字体" icon={<Paintbrush size={15} />}>

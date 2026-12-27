@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
@@ -7,7 +8,6 @@ import { arrangePerformanceTimeline, insertTimelineAction, performanceTimeline, 
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { initialPreviewStage, linePlaybackPlan, linePlaybackAudio } from '../src/core/line-preview';
 import { carryPreviewAudio, previewAudioAt, previewAudioGain, previewClipGain } from '../src/core/preview-audio';
-import { compileProject } from '../src/runtime/compiler';
 import { canLaunchTimeline } from '../src/core/timeline-launch';
 
 test('audio clips retain finite lengths, find same-track gaps and survive saving as callable timelines', () => {
@@ -40,8 +40,7 @@ test('audio input overrides preserve source limits, choose audio assets and cont
   assert.equal(context.incomplete, false); const resolved = actions.find(a => a.kind === 'audioClip')!;
   assert.equal(resolved.assetId, 'two'); assert.equal(resolved.duration, 7); assert.equal(resolved.bus, 'music');
   const plan = linePlaybackPlan(initialPreviewStage(), actions); assert.equal(plan.until, 7000);
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /vn_audio_clip_play\(vn_audio_clip_inputs/);
+ assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });
 
 test('parallel audio, including repeated sources, survives seeking/carry and ends at the clip boundary', () => {
@@ -79,7 +78,7 @@ test('editing audio with bound sources and offsets retains input identity and us
   asset.defaultValue='short';offset.defaultValue=3;
   assert.equal(audioClipDurationLimit(resolve()),1);assert.equal(resolve().duration,1);
   const saved=projectSchema.parse(JSON.parse(JSON.stringify(project))),resolved=timelineNodeActions(saved,saved.blueprints[0],saved.blueprints[0].nodes.find(n=>n.id===node.id)!).find(a=>a.kind==='audioClip')!;
-  assert.equal(resolved.duration,1);assert.equal(resolved.offset,3);assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);
+  assert.equal(resolved.duration,1);assert.equal(resolved.offset,3);assert.deepEqual(validateProject(saved).filter(d=>d.severity==='error'),[]);
 });
 
 test('audio field patches preserve unrelated literals and reject invalid edits without changing the node', () => {

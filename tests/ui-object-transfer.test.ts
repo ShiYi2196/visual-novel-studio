@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintNodeValuePins } from '../src/core/blueprint';
 import { createProject, projectSchema, type BlueprintGraph, type Project, type UiAnimationClip, type UiComponent } from '../src/core/model';
+import { uiComponentRegionFormat, uiControllerProjectFormat } from '../src/core/project-format';
 import { addUiAnimationTrack, createUiAnimationClip } from '../src/core/ui-animation-clips';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
 import { uiPageComponents } from '../src/core/ui-logic';
@@ -23,8 +24,9 @@ function objectFixture({ standard = false, logic = true } = {}) {
   const button: UiComponent = { ...sharedRect, id: 'card_button', kind: 'button', objectId: root.id, page, name: '确认按钮', text: '确认' };
   const label: UiComponent = { ...sharedRect, id: 'card_label', kind: 'text', objectId: root.id, page, name: '卡片标题', text: '原标题' };
   const title: UiComponent = { ...sharedRect, id: 'child_title', kind: 'text', objectId: child.id, page, name: '子标题', text: '子对象文字', style: { fontSize: 24 } };
-  const outside: UiComponent = { id: 'outside_label', kind: 'text', page, name: '其他对象', text: '保留', x: .8, y: .8, width: .1, height: .1 };
-  const components = [root, icon, button, label, child, title, outside];
+  const outsideRoot: UiComponent = { id: 'outside_object', kind: 'panel', objectRoot: true, page, name: '其他对象', text: '', x: .8, y: .8, width: .1, height: .1 };
+  const outside: UiComponent = { ...sharedRect, id: 'outside_label', kind: 'text', objectId: outsideRoot.id, page, text: '保留' };
+  const components = [root, icon, button, label, child, title, outsideRoot, outside];
   project.schemaVersion = 13;
   project.assets = [{ id: 'icon_asset', kind: 'image', name: '图标素材', path: 'icon.png' }];
   if (standard) {
@@ -48,12 +50,19 @@ function objectFixture({ standard = false, logic = true } = {}) {
     synchronizeBlueprintNodeValuePins(project, graph, write);
     clip = createUiAnimationClip(project, pageId); addUiAnimationTrack(clip, title, 'opacity');
   }
-  return { project, pageId, targetId, root, child, icon, button, label, title, outside, graph, clip };
+  return { project, pageId, targetId, root, child, icon, button, label, title, outsideRoot, outside, graph, clip };
 }
 
 function assertObjectOwners(components: readonly UiComponent[]) {
   const byId = new Map(components.map(component => [component.id, component]));
-  for (const component of components) if (component.objectId) {
+  for (const component of components) {
+    if (component.objectRoot) {
+      assert.equal(component.kind, 'panel');
+      assert.equal(component.objectId, undefined);
+      if (component.parentId) assert.equal(byId.get(component.parentId)?.objectRoot, true);
+      continue;
+    }
+    assert.ok(component.objectId, component.id);
     assert.equal(byId.get(component.objectId)?.objectRoot, true);
     assert.equal(byId.get(component.objectId)?.page, component.page);
     assert.equal(component.parentId, undefined);
@@ -101,11 +110,12 @@ test('selecting an attachment copies its whole object with authored layout and i
 });
 
 test('cross-page cut from an attachment moves its owner, nested objects and references without changing identities', () => {
-  const { project, pageId, targetId, root, button, title, outside, clip } = objectFixture();
+  const { project, pageId, targetId, root, button, title, outsideRoot, outside, clip } = objectFixture();
+  const remaining = structuredClone([outsideRoot, outside]);
   const captured = captureUiSelection(project, pageId, [button.id], { cut: true });
   const ids = new Set(captured.components.map(component => component.id));
   assert.deepEqual(pasteUiSelection(project, captured, targetId), [root.id]);
-  assert.deepEqual(uiPageComponents(project, pageId).map(component => component.id), [outside.id]);
+  assert.deepEqual(uiPageComponents(project, pageId), remaining);
   const moved = uiPageComponents(project, targetId);
   assert.deepEqual(new Set(moved.map(component => component.id)), ids); assertObjectOwners(moved);
   assert.equal(project.ui.animations!.find(animation => animation.id === clip!.id)!.pageId, targetId);
@@ -169,101 +179,139 @@ test('source updates add attachments to their mapped owner and retain the other 
   assertObjectOwners(uiPageComponents(project, pageId)); projectSchema.parse(project);
 });
 
-function legacyOwnershipFixture(exposeTitle = false) {
-  const project = createProject('旧预制体');
-  const root: UiComponent = { id: 'legacy_root', kind: 'panel', page: 'main', text: '', x: .1, y: .2, width: .5, height: .3 };
-  const title: UiComponent = { id: 'legacy_title', kind: 'text', parentId: root.id, page: 'main', text: '旧文字', x: .1, y: .1, width: .8, height: .4 };
-  project.ui.components = [root, title];
-  const prefab = createUiPrefab(project, 'ui:main', [root.id], '旧卡片'), titleId = prefab.components.find(component => component.kind === 'text')!.id;
+function ownershipFixture(exposeTitle = false) {
+  const { project, pageId, root } = objectFixture({ standard: true, logic: false });
+  const prefab = createUiPrefab(project, pageId, [root.id], '标题卡片');
+  const titleId = prefab.components.find(component => component.kind === 'text' && component.objectId !== prefab.rootId)!.id;
   if (exposeTitle) setUiPrefabExposedField(project, prefab.id, titleId, 'text', '标题');
-  const owner = prefab.components.find(component => component.id === prefab.rootId)!, attachment = prefab.components.find(component => component.id === titleId)!;
-  const rootId = instantiateUiPrefab(project, prefab.id, 'ui:main', {}), instance = instanceFor(project, rootId);
+  const attachment = prefab.components.find(component => component.id === titleId)!;
+  const child = prefab.components.find(component => component.id === attachment.objectId)!;
+  const rootId = instantiateUiPrefab(project, prefab.id, pageId, {}), instance = instanceFor(project, rootId);
   const localOwner = project.ui.components.find(component => component.id === rootId)!;
-  const localTitle = project.ui.components.find(component => component.id === instance.ids[attachment.id])!;
-  return { project, prefab, instance, rootId, owner, attachment, localOwner, localTitle };
+  const localChild = project.ui.components.find(component => component.id === instance.ids[child.id])!;
+  const localTitle = project.ui.components.find(component => component.id === instance.ids[titleId])!;
+  return { project, prefab, instance, rootId, child, attachment, localOwner, localChild, localTitle };
 }
 
-test('upgrading a legacy prefab to object attachments upgrades the receiving project format', () => {
-  const { project, prefab, instance, rootId, owner, attachment, localOwner, localTitle } = legacyOwnershipFixture();
-  assert.equal(project.schemaVersion, 11);
-  localOwner.x = .37; localTitle.text = '本地标题'; localTitle.style = { fontSize: 29 };
-  owner.objectRoot = true; Object.assign(attachment, sharedRect, { objectId: owner.id, parentId: undefined }); prefab.revision++;
-  updateUiPrefabInstance(project, instance.id);
+test('moving a child title onto its parent with a custom region upgrades the receiving project format', () => {
+  const { project, prefab, instance, rootId, child, attachment, localOwner, localTitle } = ownershipFixture();
   assert.equal(project.schemaVersion, 13);
+  localOwner.x = .37; localTitle.text = '本地标题'; localTitle.style = { fontSize: 29 };
+  attachment.objectId = prefab.rootId;
+  attachment.region = { mode: 'custom', x: child.x, y: child.y, width: child.width, height: child.height };
+  prefab.components = prefab.components.filter(component => component.id !== child.id);
+  prefab.revision++;
+  updateUiPrefabInstance(project, instance.id);
+  assert.equal(project.schemaVersion, uiComponentRegionFormat);
   const next = instanceFor(project, rootId);
-  assert.equal(project.ui.components.find(component => component.id === next.ids[attachment.id])!.objectId, rootId);
+  assert.equal(next.ids[attachment.id], localTitle.id);
+  assert.equal(next.ids[child.id], undefined);
+  assert.ok(!project.ui.components.some(component => component.id === instance.ids[child.id]));
   const title = project.ui.components.find(component => component.id === localTitle.id)!;
+  assert.equal(title.objectId, rootId); assert.deepEqual(title.region, attachment.region);
   assert.equal(title.text, '本地标题'); assert.equal(title.style?.fontSize, 29);
   assert.equal(project.ui.components.find(component => component.id === rootId)!.x, .37);
   assert.equal(new Set(project.ui.components.map(component => component.id)).size, project.ui.components.length);
   assertObjectOwners(project.ui.components); projectSchema.parse(project);
 });
 
-test('a retained object identity sends local text or surface styles to the new function component, independently of layout', () => {
-  for (const kind of ['panel', 'text'] as const) {
-    const { project, prefab, instance, owner, attachment, localOwner, localTitle } = legacyOwnershipFixture();
-    const source = kind === 'panel' ? owner : attachment, local = kind === 'panel' ? localOwner : localTitle;
-    prefab.components.push({ id: 'new_content', kind, objectId: source.id, page: 'main', name: '新版内容', text: '来源文字', ...sharedRect, style: { background: '#334455', fontSize: 21 } });
-    Object.assign(source, { kind: 'panel', objectRoot: true, text: '' });
-    Object.assign(local, { x: .46, width: .61, name: '作者名称', style: { opacity: .65, ...(kind === 'panel' ? { background: '#885511' } : { fontSize: 32 }) } });
-    if (kind === 'text') local.text = '自定义标题';
+test('local text and surface styles follow moved components independently of their new owner’s layout', () => {
+  for (const kind of ['image', 'text'] as const) {
+    const { project, prefab, instance, child, attachment, localOwner, localChild } = ownershipFixture();
+    const source = kind === 'image' ? prefab.components.find(item => item.kind === 'image')! : attachment;
+    const local = project.ui.components.find(item => item.id === instance.ids[source.id])!;
+    const receiver = kind === 'image' ? localChild : localOwner;
+    Object.assign(receiver, { x: .46, width: .61, name: '作者名称', style: { opacity: .65 } });
+    source.objectId = kind === 'image' ? child.id : prefab.rootId;
+    source.name = '新版内容';
+    if (kind === 'text') {
+      source.style = { fontSize: 21 };
+      local.text = '自定义标题'; local.style = { fontSize: 32 };
+    } else {
+      source.style = { background: '#334455' };
+      local.style = { background: '#885511' };
+    }
     prefab.revision++;
     updateUiPrefabInstance(project, instance.id);
-    const updated = instanceFor(project, instance.rootId), object = project.ui.components.find(component => component.id === local.id)!;
-    const content = project.ui.components.find(component => component.id === updated.ids.new_content)!;
+    const updated = instanceFor(project, instance.rootId), object = project.ui.components.find(component => component.id === receiver.id)!;
+    const content = project.ui.components.find(component => component.id === updated.ids[source.id])!;
     assert.equal(object.objectRoot, true); assert.equal(object.name, '作者名称'); assert.equal(object.x, .46); assert.equal(object.width, .61);
-    assert.deepEqual(object.style, { opacity: .65 }); assert.equal(object.text, ''); assert.equal(content.objectId, local.id); assert.equal(content.name, '新版内容');
+    assert.deepEqual(object.style, { opacity: .65 }); assert.equal(object.text, ''); assert.equal(content.objectId, receiver.id); assert.equal(content.name, '新版内容');
+    assert.equal(content.id, local.id);
     if (kind === 'text') { assert.equal(content.text, '自定义标题'); assert.equal(content.style?.fontSize, 32); }
     else { assert.equal(content.style?.background, '#885511'); restoreUiPrefabField(project, updated.id, content.id, 'style.background'); assert.equal(content.style?.background, '#334455'); }
     assertObjectOwners(project.ui.components); projectSchema.parse(project);
   }
 });
 
-test('merging a legacy child with its existing parent refuses independent layout overrides, while explicit reset keeps the root placement', () => {
-  const { project, prefab, instance, owner, attachment, localOwner, localTitle } = legacyOwnershipFixture();
-  localOwner.x = .63; localTitle.y = .77; localTitle.text = '本地标题';
-  owner.objectRoot = true; Object.assign(attachment, sharedRect, { objectId: owner.id, parentId: undefined }); prefab.revision++;
+test('merging a child into its parent protects independent layout edits and reset keeps the root placement', () => {
+  const { project, prefab, instance, child, attachment, localOwner, localChild, localTitle } = ownershipFixture();
+  localOwner.x = .63; localChild.y = .77; localTitle.text = '本地标题';
+  attachment.objectId = prefab.rootId;
+  prefab.components = prefab.components.filter(component => component.id !== child.id);
+  prefab.revision++;
   const before = structuredClone(project);
-  assert.throws(() => updateUiPrefabInstance(project, instance.id), /独立布局.*y.*共用布局.*原实例没有被修改/);
+  assert.throws(() => updateUiPrefabInstance(project, instance.id), /来源删除了已在实例中修改的控件.*子对象/);
   assert.deepEqual(project, before);
+  restoreUiPrefabField(project, instance.id, localChild.id, 'y');
+  assert.equal(localChild.y, child.y);
   updateUiPrefabInstance(project, instance.id, undefined, true);
   assert.equal(project.ui.components.find(component => component.id === localOwner.id)?.x, .63);
+  assert.ok(!project.ui.components.some(component => component.id === localChild.id));
   const title = project.ui.components.find(component => component.id === localTitle.id)!;
-  assert.equal(title.text, '旧文字'); assert.equal(title.y, 0); assert.equal(title.objectId, localOwner.id); projectSchema.parse(project);
+  assert.equal(title.text, '子对象文字'); assert.equal(title.y, 0); assert.equal(title.objectId, localOwner.id); projectSchema.parse(project);
 });
 
-test('missing or ambiguous new receivers and external controller wires never silently retarget a retained root', () => {
-  const { project, prefab, instance, owner, localOwner } = legacyOwnershipFixture();
-  owner.objectRoot = true; prefab.revision++; localOwner.style = { background: '#224466' };
+test('missing or ambiguous replacement components and external controller wires prevent silent retargeting', () => {
+  const { project, prefab, instance, child, attachment, localTitle } = ownershipFixture();
+  prefab.components = prefab.components.filter(component => component.id !== attachment.id);
+  prefab.revision++;
+  localTitle.style = { fontSize: 32 };
   const reject = (message: RegExp) => {
+    projectSchema.parse(project);
     const snapshot = structuredClone(project), plan = planUiPrefabUpdate(project, instance.id);
-    assert.equal(plan.candidate, undefined); assert.match(plan.problems.join('\n'), message); assert.deepEqual(project, snapshot);
+    assert.equal(plan.candidate, undefined); assert.match(plan.problems.join('\n'), message);
+    assert.throws(() => updateUiPrefabInstance(project, instance.id), message);
+    assert.deepEqual(project, snapshot);
   };
-  reject(/style.background.*没有对应的功能组件.*原实例没有被修改/);
-  const surface: UiComponent = { ...sharedRect, id: 'surface_one', kind: 'panel', page: 'main', text: '', objectId: owner.id };
-  prefab.components.push(surface, { ...surface, id: 'surface_two' });
-  reject(/没有唯一对应的新增同类组件.*原实例没有被修改/);
+  reject(/来源删除了已在实例中修改的控件.*子标题/);
+  prefab.components.push({ ...attachment, id: 'title_one' }, { ...attachment, id: 'title_two' });
+  reject(/来源删除了已在实例中修改的控件.*子标题/);
   prefab.components.pop();
-  project.schemaVersion = 14;
-  project.variables.push({ id: 'visibility', name: '是否显示', type: 'boolean', initial: true, persistent: false });
+  restoreUiPrefabField(project, instance.id, localTitle.id, 'style.fontSize');
+  project.schemaVersion = uiControllerProjectFormat;
+  project.variables.push({ id: 'caption', name: '标题', type: 'string', initial: '显示文字', persistent: false });
   project.ui.components.push({ ...sharedRect, id: 'elsewhere', page: 'main', kind: 'panel', text: '', objectRoot: true,
-    controller: { version: 1, routes: [{ kind: 'display', parameterId: 'visibility', property: 'visible', targetId: localOwner.id }] } });
-  reject(/外部仍引用.*controller.routes.*原实例没有被修改/);
+    controller: { version: 1, routes: [{ kind: 'display', parameterId: 'caption', property: 'text', targetId: localTitle.id }] } });
+  reject(/将移除的对象仍被引用.*controller\.routes.*targetId/);
+  project.ui.components.pop();
+  updateUiPrefabInstance(project, instance.id);
+  const updated = instanceFor(project, instance.rootId);
+  assert.equal(project.ui.components.find(item => item.id === updated.ids.title_one)?.objectId, updated.ids[child.id]);
+  assert.ok(!project.ui.components.some(item => item.id === localTitle.id));
 });
 
 test('a retained identity cannot silently apply local content to a different receiver than its published field', () => {
-  const { project, prefab, instance, owner, attachment, localTitle } = legacyOwnershipFixture(true);
-  const member: UiComponent = { ...sharedRect, id: 'original_caption', page: 'main', kind: 'text', text: '新版正文', objectId: attachment.id };
-  const replacement: UiComponent = { ...sharedRect, id: 'sidebar_caption', page: 'main', kind: 'text', text: '新版标题', parentId: owner.id };
-  Object.assign(attachment, { kind: 'panel', objectRoot: true, text: '' }); prefab.components.push(member, replacement);
-  prefab.exposed[0].componentId = replacement.id; prefab.revision++; localTitle.text = '本地改稿';
+  const { project, prefab, instance, attachment, localTitle } = ownershipFixture(true);
+  const field = prefab.exposed[0];
+  const replacement: UiComponent = { ...sharedRect, id: 'sidebar_caption', page: 'main', kind: 'text', text: '新版标题', objectId: prefab.rootId };
+  attachment.text = '新版正文';
+  prefab.components.push(replacement);
+  prefab.exposed[0] = { ...field, id: 'replacement_field', componentId: replacement.id };
+  prefab.revision++; localTitle.text = '本地改稿';
   const snapshot = structuredClone(project);
-  assert.throws(() => updateUiPrefabInstance(project, instance.id), /公开字段“标题”.*转交其他组件.*原实例没有被修改/);
+  assert.throws(() => updateUiPrefabInstance(project, instance.id), /来源移除了公开字段.*标题/);
   assert.deepEqual(project, snapshot);
+  prefab.exposed[0].id = field.id;
+  updateUiPrefabInstance(project, instance.id);
+  const retained = instanceFor(project, instance.rootId);
+  assert.equal(project.ui.components.find(item => item.id === localTitle.id)?.text, '本地改稿');
+  assert.equal(project.ui.components.find(item => item.id === retained.ids[replacement.id])?.text, '新版标题');
   updateUiPrefabInstance(project, instance.id, undefined, true);
   const updated = instanceFor(project, instance.rootId);
-  assert.equal(project.ui.components.find(component => component.id === updated.ids[member.id])?.text, '新版正文');
+  assert.equal(project.ui.components.find(component => component.id === updated.ids[attachment.id])?.text, '新版正文');
   assert.equal(project.ui.components.find(component => component.id === updated.ids[updated.baseline.exposed[0].componentId])?.text, '新版标题');
+  projectSchema.parse(project);
 });
 
 test('a local attachment ownership override blocks a source update that removes its object', () => {
@@ -393,14 +441,20 @@ for (const includePage of [false, true]) test(`format 13 ${includePage ? 'page w
   assertObjectOwners(uiPageComponents(applied, 'ui:main')); projectSchema.parse(applied);
 });
 
-test('legacy clipboard transfers retain ordinary parent hierarchy and do not add object metadata', () => {
-  const project = createProject('旧控件复制'), version = project.schemaVersion;
-  const root: UiComponent = { id: 'ordinary_root', kind: 'panel', page: 'custom', text: '', x: .1, y: .1, width: .5, height: .3 };
-  const title: UiComponent = { id: 'ordinary_title', kind: 'text', parentId: root.id, page: 'custom', text: '标题', x: .1, y: .2, width: .8, height: .5 };
-  project.ui.customPages = [{ id: 'legacy_page', name: '旧页面', modal: true, components: [root, title] }];
-  const [rootId] = pasteUiSelection(project, captureUiSelection(project, 'legacy_page', [root.id]), 'legacy_page');
-  const copied = uiPageComponents(project, 'legacy_page').find(component => component.id !== title.id && component.parentId === rootId)!;
-  assert.equal(copied.x, title.x); assert.equal(copied.width, title.width);
-  assert.equal(copied.objectId, undefined); assert.equal(uiPageComponents(project, 'legacy_page').find(component => component.id === rootId)!.objectRoot, undefined);
+test('clipboard transfers preserve child object layout and member ownership without changing the project format', () => {
+  const { project, pageId, root, child, title } = objectFixture({ logic: false });
+  const version = project.schemaVersion;
+  const [rootId] = pasteUiSelection(project, captureUiSelection(project, pageId, [root.id]), pageId);
+  const components = uiPageComponents(project, pageId);
+  const copied = components.find(component => component.parentId === rootId)!;
+  assert.notEqual(copied.id, child.id);
+  assert.equal(copied.objectRoot, true);
+  assert.deepEqual([copied.x, copied.y, copied.width, copied.height], [child.x, child.y, child.width, child.height]);
+  const member = components.find(component => component.objectId === copied.id)!;
+  assert.notEqual(member.id, title.id);
+  assert.equal(member.kind, 'text');
+  assert.equal(member.text, title.text);
+  assert.deepEqual(member.style, title.style);
+  assertObjectOwners(components);
   assert.equal(project.schemaVersion, version); projectSchema.parse(project);
 });

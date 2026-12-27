@@ -4,7 +4,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { gameDataStack } from '../src/core/game-data';
 import { createProject, type Project, type UiComponent } from '../src/core/model';
+import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
 import { sameProjectValue } from '../src/core/project-history';
 import type { UiTextFormat } from '../src/core/ui-text-format';
 import { validateProject } from '../src/core/validate';
@@ -15,6 +17,7 @@ import {
   closeGeneralizationEditorNormally, generalizationBuildIdentity, launchGeneralizationEditor,
   readGeneralizationProject, stopGeneralizationEditor, type GeneralizationEditor, type GeneralizationRun,
 } from './lib/package-generalization-fixture';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
 import { openUiPreviewWindow, showUiPreviewTestData } from './lib/ui-preview-window';
 
@@ -22,7 +25,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const parent = path.join(root, 'artifacts', 'local-generalization-2026-11-26', 'editor');
 const harnessFiles = [
   'scripts/verify-local-generalization-editor.ts', 'scripts/lib/desktop-fixture.ts', 'scripts/lib/extension-storage-fixture.ts',
-  'scripts/lib/package-generalization-fixture.ts', 'scripts/lib/ui-disclosures.ts', 'scripts/lib/ui-preview-window.ts',
+  'scripts/lib/package-generalization-fixture.ts', 'scripts/lib/ui-design-controls.ts', 'scripts/lib/ui-disclosures.ts', 'scripts/lib/ui-preview-window.ts',
 ];
 const ids = {
   page: 'qa_local_display_page', inputHost: 'qa_local_input_host',
@@ -48,6 +51,8 @@ const view = (page: Page) => page.locator('.ui-inspector .ui-inspector-view:not(
 const canvas = (page: Page, id: string) => page.locator(`.ui-canvas [data-component-id="${id}"]`);
 const previewItem = (page: Page, id: string) => page.locator(`[data-preview-component="${id}"]`);
 const hierarchy = (page: Page, id: string) => page.locator(`[data-hierarchy-id="${id}"]`);
+const cards = (page: Page, owner: string) => view(page).locator(`[data-ui-object-components="${owner}"]`);
+const displayOwner = (id: string) => `${id}_object`;
 
 async function ordinaryDirectory(directory: string) {
   assert.ok(path.isAbsolute(directory));
@@ -137,23 +142,32 @@ async function createFixture(run: Run) {
     { id: ids.flag, name: names.flag, type: 'boolean', initial: false, persistent: false },
     { id: ids.caption, name: names.caption, type: 'string', initial: '初始说明', persistent: false },
   );
-  const control = (id: string, kind: UiComponent['kind'], page: UiComponent['page'], name: string, x: number, y: number, width: number, height: number) => ({
-    id, kind, page, name, text: '', x, y, width, height,
-  } satisfies UiComponent);
+  const object = (id: string, page: UiComponent['page'], name: string, x: number, y: number, width: number, height: number): UiComponent => ({
+    id, kind: 'panel', objectRoot: true, page, name, text: '', x, y, width, height,
+  });
+  const bounds = { x: 0, y: 0, width: 1, height: 1 };
+  const withBackground = (owner: UiComponent): UiComponent[] => [owner, {
+    id: `${owner.id}_background`, objectId: owner.id, page: owner.page, kind: 'image', imageMode: 'color', name: '底色', text: '',
+    ...bounds, style: { background: '#24313a' },
+  }];
   project.ui.customPages.push({ id: ids.page, name: names.page, modal: true, background: '#151e29', components: [
-    { ...control(ids.inputHost, 'panel', 'custom', '变量输入组件容器', .08, .27, .36, .13), style: { background: '#24313a' } },
-    { ...control(ids.flagHost, 'panel', 'custom', '开关组件容器', .08, .44, .36, .09), style: { background: '#24313a' } },
-    { ...control(ids.captionHost, 'panel', 'custom', '文字输入组件容器', .08, .58, .36, .10), style: { background: '#24313a' } },
+    ...withBackground(object(ids.inputHost, 'custom', '变量输入对象', .08, .27, .36, .13)),
+    ...withBackground(object(ids.flagHost, 'custom', '开关对象', .08, .44, .36, .09)),
+    ...withBackground(object(ids.captionHost, 'custom', '文字输入对象', .08, .58, .36, .10)),
     ...[
       { id: ids.percent, name: '百分比读数', base: '原百分比', top: .09 }, { id: ids.decimal, name: '数值读数', base: '原数值', top: .23 },
       { id: ids.status, name: '开关读数', base: '原状态', top: .40 }, { id: ids.words, name: '文字读数', base: '原说明', top: .57 },
-    ].map(item => ({ ...control(item.id, 'text', 'custom', item.name, .52, item.top, .43, .10), text: item.base, style: { fontSize: 32, textColor: '#ffffff' } })),
+    ].flatMap((item): UiComponent[] => [
+      object(displayOwner(item.id), 'custom', item.name, .52, item.top, .43, .10),
+      { id: item.id, objectId: displayOwner(item.id), kind: 'text', page: 'custom', name: '文字', text: item.base, ...bounds, style: { fontSize: 32, textColor: '#ffffff' } },
+    ]),
   ] });
   project.ui.pages = { choice: { layout: 'custom' } };
   project.ui.components.push(
-    { ...control(ids.area, 'panel', 'choice', '选项列表容器', .12, .12, .75, .43), style: { background: '#24313a' } },
-    { ...control(ids.row, 'panel', 'choice', '要重复的选项行', 0, 0, 1, .28), parentId: ids.area, childLayer: 'foreground' },
+    ...withBackground(object(ids.area, 'choice', '选项列表容器', .12, .12, .75, .43)),
+    { ...object(ids.row, 'choice', '要重复的选项行', 0, 0, 1, .28), parentId: ids.area, childLayer: 'foreground' },
   );
+  requireProjectFormat(project, pageAndBindingFormat(project));
   const file = containedStoragePath(run.scratch, path.join(run.scratch, 'project', 'project.vns.json'));
   const content = containedStoragePath(run.scratch, path.join(run.scratch, 'content'));
   const temporary = containedStoragePath(run.scratch, path.join(run.scratch, 'temp'));
@@ -204,19 +218,31 @@ async function design(page: Page, id: string) {
   await expect(picker).toHaveValue(id);
 }
 
-async function selectComponent(page: Page, id: string) {
+async function selectObject(page: Page, id: string) {
   await page.bringToFront();
   const item = hierarchy(page, id);
   await item.locator('.ui-hierarchy-caption').click();
   await expect(item).toHaveAttribute('aria-selected', 'true');
+  await expect(cards(page, id)).toBeVisible();
 }
 
-async function group(page: Page, id: string) {
-  const disclosure = view(page).locator(`details[data-ui-inspector-group="${id}"]`);
+async function openGroup(disclosure: Locator) {
   await openDisclosureAncestors(disclosure);
   if (await disclosure.getAttribute('open') === null) await disclosure.locator(':scope > summary').click();
   await expect(disclosure).toHaveJSProperty('open', true);
   return disclosure;
+}
+
+const memberCard = (page: Page, owner: string, id: string) =>
+  openGroup(cards(page, owner).locator(`[data-ui-object-component="${id}"] > details.ui-inline-component-card`));
+const repeatGroup = (page: Page) => openGroup(view(page).locator('details[data-ui-inspector-group="repeat"]'));
+
+async function chooseComponent(page: Page, owner: string, option: 'repeat' | 'preference:source') {
+  const list = cards(page, owner);
+  await button(list, '为当前对象添加组件').click();
+  const menu = list.getByRole('group', { name: '可添加的对象组件', exact: true });
+  await menu.locator(`[data-ui-add-option="${option}"]`).click();
+  return menu;
 }
 
 async function draft(preview: Page): Promise<Project> {
@@ -241,11 +267,9 @@ async function closePreview(preview: Page) {
 async function saveUi(harness: Harness) {
   const { editor, preview, run, fixture } = harness;
   await editor.main.bringToFront();
-  const saveButton = button(editor.main, '保存界面');
-  await expect(saveButton).toBeEnabled();
+  await expect(workbenchSaveState(editor.main)).toHaveAttribute('data-unsaved', 'true');
   const expected = await draft(preview);
-  await saveButton.click();
-  await expect(editor.main.locator('.ui-save-status')).toHaveText('已保存', { timeout: 30_000 });
+  await saveWorkbenchProject(editor.main, 30_000);
   const saved = await readGeneralizationProject(run, fixture.file);
   const normalized = parseProject(JSON.parse(JSON.stringify(expected))).project;
   assert.ok(sameProjectValue(saved, normalized), '磁盘数据必须保留当前界面草稿。');
@@ -277,7 +301,10 @@ async function previewFor(harness: Harness, name: string) {
 function verifyDisplayData(project: Project) {
   for (const item of displayCases) {
     const current = component(project, item.id);
-    assert.equal(current?.text, item.base, '关联不能改写文字控件的原设计值。');
+    assert.equal(component(project, displayOwner(item.id))?.objectRoot, true);
+    assert.equal(current?.objectId, displayOwner(item.id));
+    assert.equal(current?.kind, 'text');
+    assert.equal(current?.text, item.base, '关联不能改写文字组件的原设计值。');
     assert.ok(sameProjectValue(current?.propertyControls?.text, {
       mode: 'follow', parameterId: item.source, ...(item.format ? { format: item.format } : {}),
     }), `显示绑定没有按预期保存：${item.id}`);
@@ -287,8 +314,9 @@ function verifyDisplayData(project: Project) {
 async function verifyDisplay(harness: Harness, evidence: Record<string, unknown>) {
   const { editor: { main }, preview, run, fixture } = harness;
   for (const item of displayCases) {
-    await selectComponent(main, item.id);
-    const content = await group(main, 'content');
+    const owner = displayOwner(item.id);
+    await selectObject(main, owner);
+    const content = await memberCard(main, owner, item.id);
     const label = content.locator('.field[data-ui-property="text"] .field-label');
     await label.scrollIntoViewIfNeeded();
     await label.click({ button: 'right' });
@@ -357,8 +385,9 @@ async function listMetrics(list: Locator, record: Locator) {
 async function verifyRepeat(harness: Harness, evidence: Record<string, unknown>) {
   const { editor: { main }, preview, run } = harness;
   await design(main, 'choice');
-  await selectComponent(main, ids.row);
-  const repeat = await group(main, 'repeat');
+  await selectObject(main, ids.row);
+  await chooseComponent(main, ids.row, 'repeat');
+  const repeat = await repeatGroup(main);
   const source = repeat.getByLabel('按数据重复的数据来源', { exact: true });
   await expect(source).toHaveValue('');
   await source.selectOption('choices');
@@ -373,8 +402,8 @@ async function verifyRepeat(harness: Harness, evidence: Record<string, unknown>)
   assert.equal(action.action, undefined);
   const label = project.ui.components.find(component => component.objectId === action.objectId && component.kind === 'text');
   assert.ok(label && action.skin?.hideText && !action.propertyControls?.text);
-  assert.equal(project.variables.find(variable => variable.id === label.propertyControls?.text?.parameterId)?.source, 'choiceText');
-  assert.equal(project.variables.find(variable => variable.id === action.propertyControls?.enabled?.parameterId)?.source, 'choiceEnabled');
+  assert.deepEqual(label.propertyControls?.text, { mode: 'follow', stack: gameDataStack('choiceText') });
+  assert.deepEqual(action.propertyControls?.enabled, { mode: 'follow', stack: gameDataStack('choiceEnabled') });
   const optionsPageName = await main.getByLabel('设计页面', { exact: true }).locator('option:checked').innerText();
   await previewFor(harness, optionsPageName.trim());
   await showUiPreviewTestData(preview);
@@ -427,40 +456,31 @@ async function verifyRepeat(harness: Harness, evidence: Record<string, unknown>)
   evidence.choice = { componentId: action.id, first: `${ids.choice}:${choiceOptions[0].id}`, second: `${ids.choice}:${choiceOptions[1].id}`, target: `${choiceOptions[1].id}_target`, long, short, scrolled };
 }
 
-const inputPart = (project: Project, host: string) =>
-  project.ui.customPages.find(page => page.id === ids.page)?.components.find(item => item.parentId === host && item.templatePart === 'parameterControl');
-const shelf = (main: Page) => view(main).locator('[data-ui-inspector-group="attached-components"]');
+const inputMember = (project: Project, host: string) =>
+  project.ui.customPages.find(page => page.id === ids.page)?.components.find(item => item.objectId === host && item.kind === 'preference');
 const inputCases = [
-  { host: ids.inputHost, source: ids.ratio, label: `${names.ratio} · 滑条` },
+  { host: ids.inputHost, source: ids.ratio, label: `${names.ratio} · 数值` },
   { host: ids.flagHost, source: ids.flag, label: `${names.flag} · 开关` },
-  { host: ids.captionHost, source: ids.caption, label: `${names.caption} · 文字输入` },
+  { host: ids.captionHost, source: ids.caption, label: `${names.caption} · 文字` },
 ] as const;
-
-async function openParts(main: Page) {
-  await button(shelf(main), '为当前控件添加组件').click();
-  const menu = main.getByRole('group', { name: '可添加的组件', exact: true });
-  await expect(menu).toBeVisible();
-  return menu;
-}
 
 async function verifyInputBindings(harness: Harness, evidence: Record<string, unknown>) {
   const { editor: { main }, preview, run, fixture } = harness;
   await design(main, ids.page);
   const inputs: UiComponent[] = [];
   for (const item of inputCases) {
-    await selectComponent(main, item.host);
-    const menu = await openParts(main);
-    await button(menu, '添加变量输入组件').click();
-    const source = menu.getByLabel('变量输入来源', { exact: true });
-    await expect(source).toBeVisible();
-    await expect(source.locator(`option[value="${item.source}"]`)).toHaveText(item.label);
-    await source.selectOption(item.source);
-    await button(menu, '确认添加变量输入').click();
-    const configured = await draftWhere(preview, current => inputPart(current, item.host)?.parameterId === item.source, '预演收到具有指定变量来源的新组件。');
-    const added = inputPart(configured, item.host);
+    await selectObject(main, item.host);
+    const menu = await chooseComponent(main, item.host, 'preference:source');
+    const source = menu.getByLabel('对象组件输入来源', { exact: true });
+    const value = `parameter:${item.source}`;
+    await expect(source.locator(`option[value="${value}"]`)).toHaveText(item.label);
+    await source.selectOption(value);
+    await button(menu, '添加输入组件').click();
+    const configured = await draftWhere(preview, current => inputMember(current, item.host)?.parameterId === item.source, '预演收到具有指定变量来源的新组件。');
+    const added = inputMember(configured, item.host);
     assert.ok(added);
-    assert.equal(added.kind, 'preference');
-    assert.equal(added.parameterId, item.source);
+    const card = await memberCard(main, item.host, added.id);
+    await expect(card.getByLabel('玩家设置', { exact: true })).toHaveValue(value);
     inputs.push(added);
   }
   await previewFor(harness, names.page);
@@ -483,31 +503,34 @@ async function verifyInputBindings(harness: Harness, evidence: Record<string, un
   for (const item of displayCases) await expect(canvas(main, item.id)).toHaveText(item.initial);
   assert.equal(await storageDigest(fixture.file), fixture.hash, '保存之前不能改写隔离工程。');
   evidence.preview = await screenshot(run, preview, '05-inputs-and-formatted-values');
-  evidence.inputs = inputs.map(item => ({ id: item.id, parameterId: item.parameterId }));
+  evidence.inputs = inputs.map(item => ({ id: item.id, objectId: item.objectId, parameterId: item.parameterId }));
 }
 
 async function verifyReopened(harness: Harness, saved: Project, hash: string, evidence: Record<string, unknown>) {
   const { editor: { main }, preview, run, fixture } = harness;
   assert.equal(await storageDigest(fixture.file), hash, '重开不得改写工程。');
-  await expect(main.locator('.ui-save-status')).toHaveText('已保存');
+  await expectWorkbenchSaved(main);
   const restored = await draft(preview);
   verifyDisplayData(restored);
   for (const item of displayCases) {
     await expect(canvas(main, item.id)).toHaveText(item.initial);
     await expect(previewItem(preview, item.id)).toHaveText(item.initial);
   }
-  for (const { host } of inputCases) {
-    await selectComponent(main, host);
-    await expect(button(shelf(main), '配置变量输入组件')).toBeVisible();
-    assert.deepEqual(inputPart(restored, host), inputPart(saved, host));
+  for (const { host, source } of inputCases) {
+    const member = inputMember(saved, host);
+    assert.ok(member && member.parameterId === source);
+    assert.deepEqual(inputMember(restored, host), member);
+    await selectObject(main, host);
+    const card = await memberCard(main, host, member.id);
+    await expect(card.getByLabel('玩家设置', { exact: true })).toHaveValue(`parameter:${source}`);
   }
   evidence.components = await screenshot(run, main, '06-inputs-reopened');
   const savedAction = rowButton(saved);
   assert.ok(savedAction);
   assert.deepEqual(rowButton(restored), savedAction);
   await design(main, 'choice');
-  await selectComponent(main, ids.row);
-  const repeat = await group(main, 'repeat');
+  await selectObject(main, ids.row);
+  const repeat = await repeatGroup(main);
   await expect(repeat.getByLabel('按数据重复的数据来源', { exact: true })).toHaveValue('choices');
   await expect(repeat.getByLabel('显示滚动条', { exact: true })).toBeChecked();
   await expect(button(previewChoice(repeatList(preview), ids.choice, choiceOptions[1].id), choiceOptions[1].text)).toHaveAttribute('data-repeat-component', savedAction.id);
@@ -542,7 +565,7 @@ async function main() {
     let saved: Project | undefined, savedHash: string | undefined;
     await check(author, 'save', '保存界面并正常关闭第一个隔离实例', async evidence => {
       saved = await saveUi(author);
-      assert.equal(saved.schemaVersion, 13);
+      assert.equal(saved.schemaVersion, pageAndBindingFormat(saved));
       verifyDisplayData(saved);
       assert.deepEqual(component(saved, ids.row)?.repeat, { source: 'choices', scrollbar: true });
       assert.equal(rowButton(saved)?.recordAction, 'activate');
@@ -584,7 +607,7 @@ async function main() {
     }
     const cleanup = await cleanupScratch(run, editors);
     if (cleanup.errors.length) error ??= new Error('清理未完成，保留隔离目录并不重试：' + cleanup.errors.join('\n'));
-    const report = { passed: !error, error: error ? failure(error) : undefined, scope: 'Electron 源码开发版的显示绑定和交互列表联合验收。组件装卸和缺素材见 scripts/verify-ui-component-registry-editor.ts；真实 Ren’Py 游戏由本轮原生专项验证。', checks };
+    const report = { passed: !error, error: error ? failure(error) : undefined, scope: 'Electron 源码开发版的显示绑定和交互列表联合验收。组件装卸和缺素材见 scripts/verify-ui-component-registry-editor.ts。', checks };
     await writeJson(run, 'report.json', report);
     await writeJson(run, 'final-audit.json', { ...report, buildBefore: identity, buildAfter: finalIdentity, processes: editors.map(editor => editor.record), cleanup });
     console.log(JSON.stringify({ output: run.output, passed: !error, checks: checks.map(({ id, status }) => ({ id, status })), cleanup }, null, 2));

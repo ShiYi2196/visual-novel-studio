@@ -8,7 +8,6 @@ import { blueprintNodeDefaults, synchronizeBlueprintSignatures } from '../src/co
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { validateProject } from '../src/core/validate';
 import { projectSchema, type UiComponent } from '../src/core/model';
-import { compileProject } from '../src/runtime/compiler';
 import { blueprintTaskProblems } from '../src/core/blueprint-tasks';
 
 const click=(action:string):UiPreviewEvent=>({kind:'click',componentId:'act_'+action});
@@ -125,19 +124,6 @@ test('background execution uses the same range and focus operations',()=>{
   const f=createUiControlInteractionFixture();assert.deepEqual(blueprintTaskProblems(f.project,f.background.id),[]);
   const result=sample(f,[click('background'),advance()]);assert.equal(result.incomplete,false);assert.equal(result.variables.job_done,true);
   assert.deepEqual(renderedRange(result),{min:25,max:45,step:5});assert.equal(result.focusedComponentId,'focus_a_input');assert.equal(result.variables.committed_count,0);
-});
-
-test('range/focus nodes compile in front and background, and accepted has an invocation-local default',()=>{
-  const f=createUiControlInteractionFixture(),original=structuredClone(f.project),compiled=compileProject(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue=>issue.severity==='error'),[]);assert.deepEqual(f.project,original);
-  const source=Object.values(compiled.files).join('\n');
-  assert.ok(source.includes('vn_ui_control_set_range("range_slider", 100, 200, 25)'));
-  assert.ok(source.includes('vn_input_request_focus("focus_a_input", True)'));
-  assert.match(source,/layers = vn_ui_visible_page_order\(\)\n        if page in vn_ui_open_pages and \(page not in layers or vn_ui_page_sessions.get\(page, \{\}\).get\("opening", \{\}\).get\("input"\) == "none"\):\n            return False/);
-  assert.match(source,/vn_bp_focus_accepted_/);assert.match(source,/class VnInputFocusRequests/);assert.match(source,/config.start_callbacks.append\(vn_input_after_load\)/);
-  assert.equal(f.editorFocus.pins.find(pin=>pin.id==='accepted')!.dataType,'boolean');
-  const invalid=blueprintNodeDefaults('focusUiComponent');invalid.id='invalid_focus';invalid.properties.componentId='range_slider';f.editGraph.nodes.push(invalid);synchronizeBlueprintSignatures(f.project);
-  assert.ok(validateBlueprints(f.project).some(issue=>issue.nodeId===invalid.id));
 });
 
 test('snapped slider values keep the step precision instead of floating point remainders',()=>{

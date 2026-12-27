@@ -11,34 +11,26 @@ import { visiblePage } from '../src/core/extension-pages';
 import { extensionThemeNames, readThemeSetting } from '../src/core/extension-theme';
 import { planExtension } from '../src/core/extensions';
 import type { InstalledExtension } from '../src/core/extension-state';
-import { assetFiles, createProject, type BlueprintGraph, type Project, type UiComponent, type VariableValue } from '../src/core/model';
-import { uiPageControllerProjection } from '../src/core/ui-logic';
+import { assetFiles, createProject, type BlueprintGraph, type Project } from '../src/core/model';
 import { isTimelineResource, projectGraphs } from '../src/core/project-resources';
 import { projectReferences } from '../src/core/project-references';
 import { builtinUiPages } from '../src/core/ui-page-catalog';
 import { validateProject } from '../src/core/validate';
 import { ExtensionLibrary, readExtensionFolder, verifyProjectExtensionMedia } from '../src/desktop/extension-library';
-import { assetSourcePath, parseProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
-import { pythonLiteral } from '../src/runtime/literals';
-import { buildProject, runRenpy } from '../src/runtime/service';
+import { assetSourcePath, loadProject, parseProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
-import { isolateRenpySaves } from './lib/renpy-saves';
-import { renderedScreenTextHelper } from './lib/renpy-screen-test';
-import { preserveRenpyScreenshots } from './lib/text-typography';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 if (installedExecutable) throw new Error('哀鸿迁出验收仅使用隔离的开发版构建。');
 const expect = baseExpect.configure({ timeout: 60_000 });
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const sourceRoot = path.resolve(process.env.VNS_AIHONG_EXTENSION_SOURCE ?? path.join(root, 'resources/templates/aihong'));
-const sdk = path.resolve(process.env.VNS_RENPY_SDK ?? path.join(root, 'resources/runtime'));
 const parent = path.join(root, 'artifacts/template-migration-2026-11-25/aihong');
 await fs.mkdir(parent, { recursive: true });
 const output = await fs.mkdtemp(path.join(parent, 'run-')), scratch = path.join(output, 'scratch');
-const previousSaves = process.env.RENPY_PATH_TO_SAVES;
 const previousContent = process.env.VNS_CONTENT_ROOT;
-const checks: string[] = [], runs: Record<string, unknown>[] = [], desktopShots: string[] = [], desktopErrors: string[] = [];
-const report: Record<string, unknown> = { status: 'running', sourceRoot, sdk, output, runs };
+const checks: string[] = [], desktopShots: string[] = [], desktopErrors: string[] = [];
+const report: Record<string, unknown> = { status: 'running', sourceRoot, output };
 const first = '桥头的灯还亮着，这是我自己写的开场。';
 const second = '旅人把灯提到窗边。河面上没有原作的角色，只有这段用来检验换界面、存档和分支的原创文字。\n夜风吹过，灯火没有熄灭。';
 const branchA = '我点亮桥头的灯，准备等候后来的人。';
@@ -133,112 +125,6 @@ function useChapter(project: Project, installed: InstalledExtension) {
   const graph = chapterGraph(project, installed), chapter = project.nodes.find(node => node.id === 'qa_chapter');
   assert.ok(chapter?.kind === 'passage');
   chapter.lines[0].actions = [{ kind: 'blueprint', blueprintId: graph.id }];
-  return graph;
-}
-
-function findControl(project: Project, slot: UiComponent['page'], matches: (component: UiComponent) => boolean): UiComponent {
-  const control = uiPageControllerProjection(project, 'ui:' + slot).components.find(matches);
-  assert.ok(control, `迁出页面 ${slot} 没有验收所需的控件。`);
-  return control;
-}
-
-function nativeTests(project: Project, kind: 'interface' | 'performance' | 'combined', chapter?: BlueprintGraph): string {
-  const quote = pythonLiteral, custom = kind !== 'performance', widget = (component: UiComponent) => 'vn_component_' + component.id;
-  const start = custom ? widget(findControl(project, 'main', component => component.action === 'start')) : 'vn_main_start';
-  const choice = custom ? widget(findControl(project, 'choice', component => component.kind === 'choiceList')) : undefined;
-  const sourceWidget = (slot: UiComponent['page'], action: UiComponent['action']) => quote(widget(findControl(project, slot, component => component.action === action)));
-  const lines = [
-    renderedScreenTextHelper,
-    'init python:',
-    '    import json as qa_json',
-    '    import os as qa_os',
-    '    def qa_migration_capture(name):',
-    `        directory = ${quote(path.join(output, 'traces', kind))}`,
-    '        qa_os.makedirs(directory, exist_ok=True)',
-    '        values = dict(node=vn_current_node, line=vn_current_line, route=vn_var_qa_migration_route, profile=persistent.vn_var_qa_migration_profile, performance=vn_performance_active, visuals=list(vn_visual_instances.keys()), history=[entry.what for entry in _history_list])',
-    '        with open(qa_os.path.join(directory, name + ".json"), "w", encoding="utf-8") as handle:',
-    '            qa_json.dump(values, handle, ensure_ascii=False, indent=2, default=str)',
-    '', 'testsuite global:', '    before testcase:', '        $ _test.timeout = 40.0', '        $ _test.transition_timeout = .05',
-    '        $ _test.screenshot_directory = "tests/screenshots"', '        $ preferences.text_cps = 0', '        $ preferences.afm_enable = False',
-    '        if not screen "main_menu":', '            run MainMenu(confirm=False)', '    teardown:', '        exit', '',
-    `testcase migrated_${kind}:`, '    pause until screen "main_menu"', '    pause .5',
-    `    assert eval renpy.get_widget("main_menu", ${quote(start)}) is not None`,
-    '    assert eval persistent.vn_var_qa_migration_profile == 17', '    screenshot "title.png"',
-    `    click id ${quote(start)} pos (.5, .5)`, `    pause until ${quote(first)}`,
-    '    assert eval vn_current_node == "qa_opening" and vn_current_line == "qa_first" and vn_var_qa_migration_route == 0',
-    '    screenshot "dialogue.png"', '    assert eval any("旅人" in text for text in vns_test_rendered_texts("say"))', '    run Function(qa_migration_capture, "dialogue")',
-    `    advance until ${quote(second)}`, '    assert eval vn_current_line == "qa_second"', '    screenshot "long-dialogue.png"',
-    '    advance until screen "choice"', '    assert eval vn_current_node == "qa_choice" and vn_var_qa_migration_route == 0',
-    '    assert "点亮桥头的灯"', '    assert "带着灯走过桥"', '    screenshot "choice.png"',
-  ];
-  if (custom) {
-    const slots = widget(findControl(project, 'save', component => component.kind === 'saveSlots'));
-    lines.push(`    assert eval renpy.get_widget("choice", ${quote(choice!)}) is not None`,
-      `    click id ${sourceWidget('say', 'save')}`, '    pause until screen "save"',
-      `    assert eval renpy.get_widget("save", ${quote(slots)}) is not None`, '    run FilePage("1")', '    click id "vn_file_slot_2_action"',
-      '    pause until eval renpy.can_load("1-2")', '    screenshot "save.png"', `    click id ${sourceWidget('save', 'return')}`, '    pause until screen "choice"',
-      `    click id ${quote(choice! + '_choice_0')} pos (.5, .5)`, `    pause until ${quote(branchA)}`,
-      '    assert eval vn_current_node == "qa_branch_a" and vn_var_qa_migration_route == 1', '    screenshot "branch-a.png"',
-      `    click id ${sourceWidget('say', 'load')}`, '    pause until screen "load"',
-      `    assert eval renpy.get_widget("load", ${quote(slots)}) is not None`, '    screenshot "load.png"', '    click id "vn_file_slot_2_action"',
-      '    if screen "confirm":', `        click id ${sourceWidget('messageBox', 'confirmYes')}`, '    pause until screen "choice"',
-      '    assert eval vn_current_node == "qa_choice" and vn_var_qa_migration_route == 0', '    screenshot "choice-loaded.png"',
-      `    keysym "K_RETURN" id ${quote(choice! + '_choice_1')}`, `    pause until ${quote(branchB)}`,
-      '    assert eval vn_current_node == "qa_branch_b" and vn_var_qa_migration_route == 2', '    screenshot "branch-b.png"',
-      `    advance until ${quote(joined)}`, `    run Rollback() until ${quote(branchB)}`,
-      '    assert eval vn_current_node == "qa_branch_b" and vn_var_qa_migration_route == 2', '    screenshot "rollback.png"', `    advance until ${quote(joined)}`,
-      `    click id ${sourceWidget('say', 'history')}`, '    pause until screen "history"',
-      `    assert eval renpy.get_widget("history", ${quote(widget(findControl(project, 'history', component => component.kind === 'historyList')))}) is not None`,
-      `    assert eval any(${quote(first)} in entry.what for entry in _history_list)`, '    screenshot "history.png"', '    run Function(qa_migration_capture, "history")',
-      `    click id ${sourceWidget('history', 'return')}`, `    pause until ${quote(joined)}`,
-      `    click id ${sourceWidget('say', 'flowchart')}`, '    pause until screen "flowchart"',
-      `    assert eval renpy.get_widget("flowchart", ${quote(widget(findControl(project, 'flowchart', component => component.kind === 'flowchart')))}) is not None`,
-      '    assert eval any("原创验收章" in text for text in vns_test_rendered_texts("flowchart"))', '    screenshot "flowchart.png"', `    click id ${sourceWidget('flowchart', 'return')}`, `    pause until ${quote(joined)}`,
-      `    click id ${sourceWidget('say', 'preferences')}`, '    pause until screen "preferences"',
-      `    click id ${quote(widget(findControl(project, 'preferences', component => component.action === 'setPlayerPreference' && component.preference === 'voiceSustain' && component.preferenceValue === false)))}`,
-      '    assert eval not vn_preference_get("voiceSustain")',
-      `    click id ${quote(widget(findControl(project, 'preferences', component => component.action === 'setPlayerPreference' && component.preference === 'voiceSustain' && component.preferenceValue === true)))}`,
-      '    assert eval vn_preference_get("voiceSustain")', '    assert eval vn_var_qa_migration_route == 2 and persistent.vn_var_qa_migration_profile == 17',
-      '    screenshot "preferences.png"', `    click id ${sourceWidget('preferences', 'return')}`, `    pause until ${quote(joined)}`, '    move id "what" pos (.5, .5)',
-    );
-  } else {
-    lines.push('    click "点亮桥头的灯"', `    pause until ${quote(branchA)}`, '    assert eval vn_var_qa_migration_route == 1', `    advance until ${quote(joined)}`, '    screenshot "branch.png"');
-  }
-  if (chapter) {
-    lines.push('    advance until eval vn_current_node == "qa_chapter" and vn_performance_active',
-      '    pause until eval any(renpy.showing(tag) for tag in vn_visual_instances)', '    pause 2.6',
-      '    assert eval vn_performance_active and any(renpy.showing(tag) for tag in vn_visual_instances)',
-      '    screenshot "chapter.png"', '    run Function(qa_migration_capture, "chapter")', `    pause until ${quote(afterChapter)}`, '    assert eval not vn_performance_active');
-  } else lines.push(`    advance until ${quote(afterChapter)}`);
-  lines.push(`    assert eval vn_current_node == "qa_after_chapter" and vn_var_qa_migration_route == ${custom ? 2 : 1}`,
-    '    assert eval persistent.vn_var_qa_migration_profile == 17', '    screenshot "after-chapter.png"', '    run Function(qa_migration_capture, "after-chapter")',
-    '    advance until screen "main_menu"', '    assert eval persistent.vn_var_qa_migration_profile == 17', '    screenshot "returned-title.png"', '');
-  return lines.join('\n');
-}
-
-async function play(project: Project, projectRoot: string, kind: 'interface' | 'performance' | 'combined', chapter?: BlueprintGraph) {
-  phase = `Ren’Py 实际游戏：${kind}`;
-  const game = path.join(scratch, 'games', kind), captureRoot = path.join(output, 'screenshots', kind);
-  const run: Record<string, unknown> = { kind, status: 'running' }; runs.push(run);
-  const built = await buildProject({ project, projectDir: projectRoot, sdkRoot: sdk, outputDir: game, development: true });
-  await fs.writeFile(path.join(output, kind + '-build.log'), built.log + '\n' + JSON.stringify(built.diagnostics));
-  assert.ok(built.ok, `${kind} 生成游戏失败：${built.log.slice(-4000)} ${JSON.stringify(built.diagnostics)}`);
-  const cases = nativeTests(project, kind, chapter);
-  await fs.writeFile(path.join(output, kind + '-testcases.rpy'), cases);
-  await fs.writeFile(path.join(game, 'game/testcases.rpy'), cases);
-  try {
-    const native = await runRenpy(sdk, game, ['test', '--report-detailed'], { savedir: path.join(scratch, 'saves', kind), timeoutMs: 240_000, env: { RENPY_RENDERER: 'gl2' } });
-    await fs.writeFile(path.join(output, kind + '-runtime.log'), native.log);
-    assert.equal(native.code, 0, native.log.slice(-7000));
-    assert.equal(Number(native.log.match(/Test cases\s*:\s*\d+\s*\|\s*(\d+) passed/)?.[1]), 1);
-    run.status = 'passed'; run.cases = 1; run.assertions = Number(native.log.match(/Assertions\s*:\s*\d+\s*\|\s*(\d+) passed/)?.[1]);
-  } finally { await preserveRenpyScreenshots(game, captureRoot); }
-  const captures = (await fs.readdir(captureRoot)).filter(name => name.endsWith('.png')).sort();
-  assert.ok(captures.includes('title.png') && captures.includes('dialogue.png') && captures.includes('choice.png') && captures.includes('after-chapter.png'));
-  if (kind !== 'performance') for (const name of ['save.png', 'load.png', 'rollback.png', 'history.png', 'flowchart.png', 'preferences.png']) assert.ok(captures.includes(name), '缺少游戏截图：' + name);
-  if (chapter) assert.ok(captures.includes('chapter.png'), '章节演出没有留下真实游戏画面。');
-  run.screenshots = captures;
-  record(`${kind} 真实游戏通过：原创对白、分支与汇合${kind !== 'performance' ? '、鼠标与键盘选项、存读档、回退、设置、历史和剧情图' : ''}${chapter ? '、章节演出与演出后续接' : ''}。`);
 }
 
 async function desktop(source: Project, result: AihongExtensionExportResult) {
@@ -250,14 +136,14 @@ async function desktop(source: Project, result: AihongExtensionExportResult) {
   process.env.VNS_CONTENT_ROOT = content;
   const fixture = recipient(source, '哀鸿迁出桌面验收：原创桥边故事');
   const before = structuredClone(story((await saveProject(file, fixture.project)).project));
-  app = await launchDesktopFixture({ root, profile, projectFile: file, sdkRoot: sdk });
+  app = await launchDesktopFixture({ root, profile, projectFile: file });
   page = await app.firstWindow(); page.setDefaultTimeout(20_000); page.on('pageerror', error => desktopErrors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(fixture.project.name, { timeout: 45_000 });
   assert.equal(path.resolve(await app.evaluate(({ app }) => app.getPath('userData'))), profile);
   assert.equal(path.resolve(await app.evaluate(() => process.env.VNS_CONTENT_ROOT!)), content);
   await page.getByRole('button', { name: '扩展', exact: true }).click();
   const manager = page.getByRole('dialog', { name: '扩展', exact: true }), review = manager.getByRole('region', { name: '影响预览', exact: true });
-  const read = async () => parseProject(JSON.parse(await fs.readFile(file, 'utf8'))).project;
+  const read = async () => (await loadProject(file, undefined, null)).project;
   for (const item of result.packages) {
     await app.evaluate(({ dialog }, selected) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] }); }, path.join(item.directory, 'extension.vns.json'));
     await manager.getByRole('button', { name: '选择本地扩展…', exact: true }).click();
@@ -303,7 +189,7 @@ async function desktop(source: Project, result: AihongExtensionExportResult) {
 }
 
 try {
-  await fs.mkdir(scratch); await isolateRenpySaves(scratch);
+  await fs.mkdir(scratch);
   const sourceFile = path.join(sourceRoot, PROJECT_FILENAME), sourceBytes = await fs.readFile(sourceFile), source = parseProject(JSON.parse(sourceBytes.toString('utf8'))).project;
   const sourceHashes = new Map<string, string>([[sourceFile, hash(sourceBytes)]]);
   for (const asset of source.assets) for (const relative of assetFiles(asset)) {
@@ -357,10 +243,15 @@ try {
     for (const item of project.extensions!.installed) await library.prepare(item.manifest, directory, media);
     await verifyProjectExtensionMedia(directory, media);
     const performance = project.extensions!.installed.find(item => item.id === 'local.aihong-performance');
-    const chapter = performance ? useChapter(project, performance) : undefined;
+    if (performance) useChapter(project, performance);
     assert.deepEqual(errors(project), []);
-    project = (await saveProject(path.join(directory, PROJECT_FILENAME), project)).project;
-    await play(project, directory, kind, chapter);
+    const file = path.join(directory, PROJECT_FILENAME);
+    const saved = await saveProject(file, project);
+    const reopened = await loadProject(file, undefined, null);
+    assert.equal(reopened.recovered, false);
+    assert.deepEqual(story(reopened.project), story(saved.project));
+    assert.deepEqual(errors(reopened.project), []);
+    record(kind + ' 扩展安装、采用、资源校验及保存重开通过。');
   }
   for (const [file, expected] of sourceHashes) assert.equal(hash(await fs.readFile(file)), expected, '源工程或素材被改动：' + file);
   report.sourceUnchanged = true;
@@ -371,8 +262,6 @@ try {
   if (page && !page.isClosed()) await page.screenshot({ path: path.join(output, 'desktop-failure.png') }).catch(() => undefined);
 } finally {
   if (app) await app.close().catch(error => { report.closeError = String(error); report.status = 'failed'; process.exitCode = 1; });
-  if (previousSaves === undefined) delete process.env.RENPY_PATH_TO_SAVES;
-  else process.env.RENPY_PATH_TO_SAVES = previousSaves;
   if (previousContent === undefined) delete process.env.VNS_CONTENT_ROOT;
   else process.env.VNS_CONTENT_ROOT = previousContent;
   const cleanup = await cleanVerificationDirectories(output, ['scratch', ...(report.status === 'passed' ? [] : ['extensions'])]);

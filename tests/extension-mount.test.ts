@@ -15,7 +15,7 @@ import { exportExtension } from '../src/desktop/extension-export';
 import { ExtensionLibrary, readExtensionFolder, verifyProjectExtensionMedia } from '../src/desktop/extension-library';
 import { assetSourcePath, loadProject, PROJECT_FILENAME, saveProject } from '../src/desktop/project-store';
 import { resourceAssetStorageVersion } from '../src/desktop/resource-asset-store';
-import { adopt, control, expectCandidate, install, pageProject, sayControls, sha256 } from './helpers/extension-packages';
+import { adopt, control, expectCandidate, install, nativeImagePage, objectPageProject, packageSource, sayControls, sayPage, sha256 } from './helpers/extension-packages';
 
 const metadata: ExtensionMetadata = { id: 'author.mount', name: '试装开发包', version: '1.0.0', author: '测试作者', license: '测试许可' };
 const selection = { pages: ['say' as const], blueprints: [] };
@@ -46,7 +46,7 @@ async function fixture(context: TestContext) {
   await Promise.all([cache, bundled, sourceRoot, developmentRoot].map(folder => fs.mkdir(folder)));
   await fs.mkdir(path.join(sourceRoot, 'assets'));
   await fs.writeFile(path.join(sourceRoot, 'assets', 'frame.png'), image);
-  const authored = pageProject([...sayControls('发行正文'), control('frame_view', 'say', 'image', { assetId: 'frame', name: '边框' })], project => {
+  const authored = objectPageProject([...sayControls('发行正文'), control('frame_view', 'say', 'image', { assetId: 'frame', name: '边框' })], project => {
     project.assets = [{ id: 'frame', name: '边框', kind: 'image', path: 'assets/frame.png' }];
   });
   const folder = await exportExtension(authored, sourceRoot, directory, selection, metadata), release = await readExtensionFolder(folder);
@@ -145,7 +145,15 @@ test('同版本开发快照更新页面并记录发行来源；作品没有本�
   assert.equal((await setup.mounts.status(setup.receiver, candidate, metadata.id)).state, 'current');
   assert.ok(!JSON.stringify(candidate).includes(setup.directory.replaceAll('\\', '\\\\')));
   assert.ok((await fs.readFile(setup.configFile, 'utf8')).includes(setup.copy.projectFile.replaceAll('\\', '\\\\')));
-  assert.equal(candidate.schemaVersion, 11);
+  assert.equal(candidate.schemaVersion, 13);
+  const native = nativeImagePage('frame');
+  native.assets = setup.release.project.assets;
+  const release = packageSource(metadata.id, metadata.version, native, [sayPage('page_say')]);
+  const installedNative = expectCandidate(install(createProject(), release));
+  assert.ok(installedNative.schemaVersion < 11);
+  const mountedNative = expectCandidate(planExtension(installedNative, { kind: 'install', packageId: metadata.id }, release,
+    { fingerprint: preview.fingerprint, release: release.manifest }));
+  assert.equal(mountedNative.schemaVersion, 11);
   const again = await setup.preview(candidate);
   assert.equal(planExtension(candidate, { kind: 'install', packageId: metadata.id }, again.source, { fingerprint: again.fingerprint, release: again.release }).changed, false);
 });

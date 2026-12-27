@@ -10,7 +10,6 @@ import { synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { blueprintTaskOperationSupported } from '../src/core/blueprint-tasks';
 import { projectForExport } from '../src/core/export-assets';
-import { compileProject } from '../src/runtime/compiler';
 import { applyUiDesignProperty } from '../src/core/ui-design-properties';
 import { setUiPropertyControl } from '../src/core/ui-property-control';
 import { validateProject } from '../src/core/validate';
@@ -240,8 +239,8 @@ test('author shortcuts, typed event pins, resource closure and foreground/backgr
   assert.deepEqual(validateBlueprints(f.project).filter(issue => issue.severity === 'error'), []);
   for (const id of ['rig_a', 'rig_b', 'rig_broken']) assert.ok(projectForExport(f.project).assets.some(a => a.id === id));
   for (const name of ['play', 'pause', 'speed']) assert.equal(blueprintTaskOperationSupported(f.mutations[name]), true);
-  const compiled = compileProject(f.project); assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = Object.values(compiled.files).join('\n'); for (const symbol of ['vn_ui_spine_poll', 'vn_ui_spine_release', 'vn_spine_recovery', 'vns_spine.play', 'vns_spine.pause']) assert.ok(source.includes(symbol));
+ assert.deepEqual(validateProject(f.project).filter(issue => issue.severity === 'error'), []);
+
   f.eventRoots.completed.properties.componentId = 'spine_action_play'; synchronizeBlueprintSignatures(f.project); assert.ok(validateBlueprints(f.project).some(issue => issue.nodeId === f.eventRoots.completed.id));
   f.editorSet.properties.property = 'spinePosition'; synchronizeBlueprintSignatures(f.project); assert.ok(validateBlueprints(f.project).some(issue => issue.nodeId === f.editorSet.id && /只读/.test(issue.message)));
 });

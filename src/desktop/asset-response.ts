@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import path from 'node:path';
 import type { NetworkFile } from './network-file-reader';
 
-function contentType(header: Buffer, file: string): string {
+export function contentType(header: Buffer, file: string): string {
   if (header.subarray(0, 4).equals(Buffer.from([0, 1, 0, 0]))) return 'font/ttf';
   if (header.toString('ascii', 0, 4) === 'OTTO') return 'font/otf';
   if (header.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) return 'video/webm';
@@ -17,7 +17,11 @@ function contentType(header: Buffer, file: string): string {
   }
   if (header.toString('ascii', 4, 8) === 'ftyp' && /avif|avis/.test(header.toString('ascii', 8))) return 'image/avif';
   if (header.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
-  if (header.toString('ascii', 0, 4) === 'OggS') return 'audio/ogg';
+  if (header.toString('ascii', 0, 4) === 'OggS') {
+    const packet = 27 + header[26];
+    const theora = header[packet] === 0x80 && header.toString('ascii', packet + 1, packet + 7) === 'theora';
+    return theora || path.extname(file).toLowerCase() === '.ogv' ? 'video/ogg' : 'audio/ogg';
+  }
   if (header.toString('ascii', 0, 4) === 'fLaC') return 'audio/flac';
   if (header.toString('ascii', 0, 3) === 'ID3' || (header[0] === 255 && (header[1] & 224) === 224)) return 'audio/mpeg';
   if (path.extname(file).toLowerCase() === '.svg') return 'image/svg+xml';
@@ -26,7 +30,7 @@ function contentType(header: Buffer, file: string): string {
 
 type AssetReadGuard = (read: (active: AbortSignal) => Promise<number>, signal: AbortSignal) => Promise<number>;
 
-export async function assetResponse(file: string, request: Request, signal: AbortSignal = request.signal): Promise<Response> {
+export async function assetResponse(file: string, request: Request, signal: AbortSignal = request.signal, highWaterMark?: number): Promise<Response> {
   const active = signal === request.signal ? signal : AbortSignal.any([signal, request.signal]);
   active.throwIfAborted();
   const handle = await fs.open(file, 'r');
@@ -34,7 +38,7 @@ export async function assetResponse(file: string, request: Request, signal: Abor
     active.throwIfAborted();
     const stat = await handle.stat();
     active.throwIfAborted();
-    if (!stat.isFile()) throw new Error('The asset is not a file.');
+    if (!stat.isFile()) throw new Error('素材路径没有指向普通文件。');
     const header = Buffer.alloc(Math.min(64, stat.size));
     await handle.read(header, 0, header.length, 0);
     active.throwIfAborted();
@@ -44,7 +48,7 @@ export async function assetResponse(file: string, request: Request, signal: Abor
       return new Response(null, { status, headers });
     }
     // FileHandle's stream closes the descriptor when playback completes or cancels.
-    const body = Readable.toWeb(handle.createReadStream({ start, end, autoClose: true, signal: active })) as ReadableStream<Uint8Array>;
+    const body = Readable.toWeb(handle.createReadStream({ start, end, autoClose: true, signal: active, highWaterMark })) as ReadableStream<Uint8Array>;
     return new Response(body, { status, headers });
   } catch (error) {
     await handle.close();

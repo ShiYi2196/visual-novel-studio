@@ -24,11 +24,11 @@ export function followingPerformancePreview(project: Project, selection: Preview
     visited.add(nextId);
     const node = project.nodes.find(node => node.id === nextId);
     if (node?.kind === 'end') return { title: true as const, sample: { state: { ...initialPreviewStage(), backgroundId: effectiveUiTheme(project.ui).menuBackgroundId }, visuals: [], shake: { x: 0, y: 0 } } };
-    if (!node || node.kind === 'return' || node.kind === 'choice' || node.kind === 'interaction' || node.kind === 'minigame') break;
+    if (!node || node.kind === 'return' || node.kind === 'choice' || node.kind === 'interaction' || node.kind === 'minigame' || node.kind === 'exploration') break;
     if (node.kind === 'passage' && node.lines[0]) { selected = { ...selection, nodeId: node.id, lineId: node.lines[0].id }; break; }
     if (node.kind === 'chapterTitle') {
       const before = clonePreviewStage(snapshot.after); finishPreviewPerformance(before, snapshot.actions);
-      return { values, sample: sampleLinePlayback(before, linePlaybackPlan(before, [{ ...node, kind: 'chapter', wait: true }], project), 0) };
+      return { values, preferences: snapshot.context.preferences, sample: sampleLinePlayback(before, linePlaybackPlan(before, [{ ...node, kind: 'chapter', wait: true }], project), 0) };
     }
     if (node.kind === 'set' && (!node.when || matches(node.when, values))) values[node.variableId] = node.operation === 'add' ? Number(values[node.variableId]) + Number(node.value) : node.value;
     nextId = node.kind === 'condition' ? matches(node.condition, values) ? node.yes : node.no : node.kind === 'jump' || node.kind === 'call' ? node.target : 'next' in node ? node.next : undefined;
@@ -43,7 +43,7 @@ export function followingPerformancePreview(project: Project, selection: Preview
   // This is the following dialogue's static frame, revealed by the outgoing
   // performance transition. Sampling at zero freezes a blocking background
   // dissolve fully transparent and exposes the empty stage after the cover fades.
-  return { line: next.line, selection: selected, values: next.context.variables, sample: sampleLinePlayback(before, plan, plan.dialogueAt) };
+  return { line: next.line, selection: selected, values: next.context.variables, preferences: next.context.preferences, sample: sampleLinePlayback(before, plan, plan.dialogueAt) };
 }
 
 export function samplePerformanceTransition(before: PreviewStage, plan: LinePlaybackPlan, settings: PerformancePlayback, milliseconds: number) {

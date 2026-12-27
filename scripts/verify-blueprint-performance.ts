@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Project } from '../src/core/model';
-import { addInteractionBlueprintExample } from '../src/core/blueprint-examples';
+import { addInteractionBlueprintExample } from '../tests/fixtures/blueprint-interaction';
 import { saveProject } from '../src/desktop/project-store';
 
 const root = path.resolve('.'), require = createRequire(import.meta.url);

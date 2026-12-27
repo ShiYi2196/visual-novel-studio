@@ -28,7 +28,7 @@ function resolveStageViewport(project: StageProject, saved: StageViewport): { vi
   const fail = (problem: string) => ({ viewport, object, problem });
   if (!object) return fail('演出区域引用的对象已不存在或在当前方案中被隐藏，请重新选择对话页中的空对象。');
   if (object.page !== 'say') return fail('演出区域只能引用当前对话页的空对象，请更换目标。');
-  if (!object.objectRoot || object.kind !== 'panel' || object.objectId) return fail('演出区域需要引用空对象，不能引用对象上安装的组件或旧控件。');
+  if (!object.objectRoot || object.kind !== 'panel' || object.objectId) return fail('演出区域需要引用空对象，不能引用对象上安装的组件。');
   const page = components.filter(component => component.page === 'say');
   const chain = [object, ...uiAncestors(page, object.id)], ids = new Set(chain.map(component => component.id));
   const hierarchy = uiHierarchyProblems(page).find(problem => ids.has(problem.id));

@@ -19,7 +19,7 @@ import type { DesktopAcceptanceContext, DesktopAcceptanceFixture, DesktopAccepta
 import { workbenchSaveState } from './ui-design-controls';
 import { copyUiPageBlueprintDisk } from './ui-page-blueprints-disk-handoff';
 import { indexedProjectDocuments } from '../../src/desktop/ui-page-asset-store';
-import { link, node, stationButton } from './ux26-native-shared';
+import { link, node, stationButton } from './page-blueprint-fixtures';
 
 const weather = { id: 'qa_weather_observatory', name: '海雾气象台', text: '海雾标牌 · 等待测量', measured: '海雾标牌 · 测量完成', clip: '海风横移', background: '#172f44', color: '#a85736' };
 const estuary = { id: 'qa_estuary_observatory', name: '河口观测室', text: '河口标牌 · 等待测量', measured: '河口标牌 · 测量完成', clip: '潮汐横移', background: '#1f373b', color: '#368578' };

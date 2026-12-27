@@ -22,6 +22,7 @@
 .ui-preview-controls > p { padding: 0 12px; }
 .ui-preview-window .ui-logic-preview-body { flex: 1; min-width: 0; min-height: 0; display: flex; padding: 12px; background: var(--editor-bg); }
 .ui-preview-window .ui-logic-preview-frame { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
+.ui-logic-preview-frame [data-preview-page="ui:staff"] .ui-component.staffRoll:not([data-ui-clipped]) > div:first-child { pointer-events: auto; }
 .ui-preview-loading { padding: 24px; }
 @media (max-width: 740px) { .ui-preview-window > header small { display: none; } .ui-preview-window > header span { max-width: 50%; } }
 

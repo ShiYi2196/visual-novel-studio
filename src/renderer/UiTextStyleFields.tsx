@@ -1,9 +1,8 @@
-import type { ReactNode } from 'react';
 import type { Project, UiButtonState, UiComponent } from '../core/model';
 import { uiComponentFontSize } from '../core/ui';
 import { applyUiDesignProperty, resetUiDesignProperty, uiDesignPropertyApplies } from '../core/ui-design-properties';
-import { uiInspectorAppearanceStates, uiInspectorStateNames } from '../core/ui-inspector-appearance';
-import { uiInspectorTextEffectProperties, uiInspectorTextProperties, uiInspectorTextStateProperties } from '../core/ui-inspector-content';
+import { editableTextStyleProperties, uiInspectorAppearanceStates, uiInspectorStateNames, uiInspectorTextColors as textColors } from '../core/ui-inspector-appearance';
+import { uiInspectorTextEffectProperties } from '../core/ui-inspector-content';
 import { uiInspectorTextEffectSearchLabels } from '../core/ui-inspector-search';
 import { uiComponentTheme } from '../core/ui-page-settings';
 import type { UiProperty } from '../core/ui-properties';
@@ -15,18 +14,12 @@ import { useUiPropertyControlPreview } from './UiPropertyControl';
 import { uiDesignFieldEditors, type UiComponentEdit } from './ui-design-field-editors';
 import './ui-common-appearance.css';
 
-const textColors = { idle: 'textColor', hover: 'hoverTextColor', pressed: 'hoverTextColor', selected: 'selectedTextColor', disabled: 'disabledTextColor' } as const satisfies Record<UiButtonState, UiProperty>;
 const shadowOffsets = ['shadowX', 'shadowY', 'shadowBlur', 'shadowSpread'] as const;
 
-export function editableTextStyleProperties(project: Project, component: UiComponent, states: readonly UiButtonState[]) {
-  return uiInspectorTextProperties.filter(property => uiDesignPropertyApplies(component, property, project)
-    && (!uiInspectorTextStateProperties.some(key => key === property) || states.some(state => textColors[state] === property)));
-}
-
 /** The caller supplies the actual title object (which can be a child) and its edit scope. */
-export function UiTextStyleFields({ project, component, edit, assetUrl, state = 'idle', onStateChange, sizeField, withinAppearance = false }: {
+export function UiTextStyleFields({ project, component, edit, assetUrl, state = 'idle', onStateChange, withinAppearance = false }: {
   project: Project; component: UiComponent; edit: UiComponentEdit; assetUrl: AssetUrl;
-  state?: UiButtonState; onStateChange?: (state: UiButtonState) => void; sizeField?: ReactNode; withinAppearance?: boolean;
+  state?: UiButtonState; onStateChange?: (state: UiButtonState) => void; withinAppearance?: boolean;
 }) {
   const states = uiInspectorAppearanceStates(project, component);
   const active = states.includes(state) ? state : 'idle';
@@ -49,7 +42,7 @@ export function UiTextStyleFields({ project, component, edit, assetUrl, state = 
 
   return <div className="ui-text-style-fields" data-ui-text-style={component.id}>
     {field('font', '字体', <UiAssetSelect project={project} assetUrl={assetUrl} kind="font" label="字体" value={component.style?.fontAssetId} empty="沿用页面字体" onChange={value => write('font', value ?? '')} />)}
-    {sizeField ?? number('fontSize', '字号')}
+    {number('fontSize', '字号')}
     {['text', 'button', 'chapterTitle'].includes(component.kind) && displayedSize !== configuredSize && <p className="ui-appearance-note limit">{configuredSize < 12 ? `设置${configuredSize}，当前显示12；此控件的文字最小显示12。` : `设置${configuredSize}，当前显示${displayedSize}，受高度限制。增加控件高度可以显示更大的字。`}</p>}
     {field('align', '文字对齐', <select aria-label="文字对齐" value={String(read('align').value)} onChange={event => write('align', event.target.value)}><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select>)}
     {!withinAppearance && onStateChange && ownStateColors && states.length > 1 && <Field label="颜色状态"><select aria-label="文字颜色状态" value={active} onChange={event => onStateChange(event.target.value as UiButtonState)}>{states.map(value => <option key={value} value={value}>{uiInspectorStateNames[value]}</option>)}</select></Field>}

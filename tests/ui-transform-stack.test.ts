@@ -28,8 +28,9 @@ function fixture() {
   const project = createProject('整卡来源');
   project.schemaVersion = 22; project.width = 800; project.height = 400;
   const root = object('window', { style: { opacity: .75 }, layout: { version: 1, pivotX: .5, pivotY: .5 } });
-  const child: UiComponent = { id: 'caption', page: 'custom', kind: 'text', text: '提示', parentId: root.id, x: .5, y: .5, width: .25, height: .25 };
-  const page = { id: 'overlay', name: '叠加页', modal: true, components: [root, child] };
+  const caption = object('caption_object', { parentId: root.id, x: .5, y: .5, width: .25, height: .25 });
+  const child: UiComponent = { id: 'caption', page: 'custom', kind: 'text', text: '提示', objectId: caption.id, x: 0, y: 0, width: 1, height: 1 };
+  const page = { id: 'overlay', name: '叠加页', modal: true, components: [root, caption, child] };
   project.ui.components = []; project.ui.instances = []; project.ui.activeInstanceId = undefined; project.ui.customPages = [page];
   project.ui.pageInterfaces = { overlay: { version: 1, inputs: [{ id: 'pose', name: '窗口变换', direction: 'input', dataType: 'uiTransform', required: false, defaultValue: { x: .5, width: .75 } }], outputs: [] } };
   project.ui.pageVariables = { overlay: [{ id: 'flag', name: '本次窗口', type: 'boolean', initial: true }] };
@@ -205,9 +206,10 @@ test('预制体把条件用的作品开关公开为只读绑定，实例改用�
 test('打包再放入其他作品时，整卡的条件、输入和声明指向新页面及其真实页面状态', () => {
   const { project, page, root } = fixture();
   setUiTransformInput(project, page.id, root.id, { stack: stack({ kind: 'select', condition: { kind: 'pageState', pageId: page.id, variableId: 'flag' }, whenTrue: port(), whenFalse: design }, [{ id: 'flag', kind: 'transform', operation: 'offset', value: { x: .125 } }]) });
-  project.ui.components = [{ id: 'start', page: 'main', kind: 'button', text: '确认', x: .1, y: .1, width: .5, height: .2, action: 'start', confirmBeforeClick: { pageId: page.id } }];
+  const start = object('start_object', { page: 'main', x: .1, y: .1, width: .5, height: .2 });
+  project.ui.components = [start, { id: 'start', objectId: start.id, page: 'main', kind: 'button', text: '确认', x: 0, y: 0, width: 1, height: 1, action: 'start', confirmBeforeClick: { pageId: page.id } }];
   const anotherRoot = object('hint', { transformInput: { stack: stack({ kind: 'select', condition: { kind: 'variable', variableId: 'flag' }, whenTrue: design, whenFalse: { kind: 'literal', value: { opacity: 0 } } }) } });
-  page.components.splice(1, 1, anotherRoot); project.ui.pages = { main: { layout: 'custom' } };
+  page.components = [root, anotherRoot]; project.ui.pages = { main: { layout: 'custom' } };
   project.ui.customPages[0].opening = { presentation: 'overlay', wait: true, input: 'block' };
   const built = buildExtension(project, { pages: ['main'], blueprints: [] }, { id: 'sample.geometry', name: '变换组件', version: '1.0.0', author: '作者', license: '允许使用' }, {});
   assert.deepEqual(built.problems, []);

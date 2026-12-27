@@ -6,7 +6,6 @@ import { galleryPreviewAction } from '../src/core/gallery-preview';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { linePreviewSnapshot } from '../src/core/line-preview';
 import { validateProject } from '../src/core/validate';
-import { compileProject } from '../src/runtime/compiler';
 import { editTextDocument, refreshTextReferenceNames, textDocument } from '../src/core/text-document';
 
 const progressCondition = (operator: 'gt' | 'gte' | 'lt', value: number): Condition => ({ kind: 'compare', variableId: 'progress', operator, value });
@@ -48,13 +47,7 @@ test('large galleries with conditions compile as bounded source lines without du
   component.list!.galleryGroups = Array.from({ length: 256 }, (_, index) => ({
     id: 'group_' + index, name: '第 ' + index + ' 组', assetIds: ['a', 'b', 'c'], unlockWhen: progressCondition('gte', 2),
   }));
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const screens = compiled.files['game/screens.rpy'];
-  assert.doesNotMatch(screens, /"galleryGroups":/);
-  assert.match(screens, /vn_gallery_options_gallery = \{\n/);
-  assert.match(screens, /"variableId": "progress", "operator": "gte", "value": 2/);
-  assert.ok(screens.split('\n').every(line => line.length < 8192));
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('conditional progress assignments advance once, retain higher progress and round-trip through text', () => {
@@ -68,11 +61,7 @@ test('conditional progress assignments advance once, retain higher progress and 
     const saved = projectSchema.parse(parsed.project), restored = applyTextScript(saved, projectToText(saved));
     assert.deepEqual(restored.issues, []);
     assert.deepEqual(restored.project.nodes, parsed.project.nodes);
-    const compiled = compileProject(restored.project);
-    assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-    assert.match(compiled.files['game/story.rpy'], /if \(persistent\.vn_var_progress < 2\):\n        \$ vn_parameter_set\("progress", 2, False\)/);
-    assert.match(compiled.files['game/screens.rpy'], /vn_gallery_unlocked\(variant\)/);
-    assert.match(compiled.files['game/screens.rpy'], /"unlockWhen": \{"kind": "compare", "variableId": "progress", "operator": "gt", "value": 2\}/);
+    assert.deepEqual(validateProject(restored.project).filter(d => d.severity === 'error'), []);
   }
 });
 

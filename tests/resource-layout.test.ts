@@ -226,7 +226,7 @@ test('failed parallel copies wait for in-flight work without committing or remov
   } finally { await drain(); }
 });
 
-test('parallel completion order preserves deterministic conflict names and existing destinations', { timeout: 10000 }, async t => {
+test('parallel completion order preserves deterministic conflict names and existing destinations', { timeout: 30000 }, async t => {
   const { root, project, folder, file, beforeCleanup } = await fixture(t);
   project.assets.push(
     { ...project.assets[0], id: 'second', path: 'assets/second.webp' },

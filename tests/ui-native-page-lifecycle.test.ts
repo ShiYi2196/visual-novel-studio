@@ -1,8 +1,8 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativePageLifecycleFixture } from '../scripts/lib/native-page-lifecycle-fixture';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 
 const click = (componentId: string): UiPreviewEvent => ({ kind: 'click', componentId });
 const advance = (seconds: number): UiPreviewEvent => ({ kind: 'advance', seconds });
@@ -13,7 +13,7 @@ function fixture() {
     const result = previewUiLogic(f.project, f.project.ui.components.filter(c => c.page === 'preferences'), 'ui:preferences', {}, events, { timed: true });
     assert.deepEqual(f.project, before); return result;
   };
-  assert.deepEqual(compileProject(f.project).diagnostics.filter(d => d.severity === 'error'), []);
+  assert.deepEqual(validateProject(f.project).filter(d => d.severity === 'error'), []);
   return { ...f, sample };
 }
 
@@ -47,7 +47,6 @@ test('replacing an owning native menu closes its modeless child with parentClose
   assert.equal(state.stageWaiting, 0);
 });
 
-
 test('replacing native menus preserves exactly one surviving external continuation', () => {
   const f = createNativePageLifecycleFixture(), main = f.project.ui.components.filter(c => c.page === 'main');
   const events: UiPreviewEvent[] = [click('native_external'), click('native_gallery'), click('native_back')];
@@ -72,7 +71,6 @@ test('return and Escape cancel native page work without executing delayed side e
   }
 });
 
-
 test('an OnShow wait is cancelled by Return without replaying the hidden page', () => {
   const f = createNativePageLifecycleFixture(), say = f.project.ui.components.filter(c => c.page === 'say');
   const events = [click('native_show_wait'), advance(.2)];
@@ -81,20 +79,4 @@ test('an OnShow wait is cancelled by Return without replaying the hidden page', 
   const after = previewUiLogic(f.project, say, 'ui:say', {}, [...events, click('native_return'), advance(3)], { timed: true });
   assert.equal(after.pageId, 'ui:say'); assert.equal(after.stageWaiting, 0);
   assert.equal(after.variables.after_wait, 0); assert.equal(after.variables.preference_shows, 1);
-});
-
-
-test('native navigation and page action wrappers keep held buttons stable across redraws', () => {
-  const { project } = createNativePageLifecycleFixture();
-  const generated = Object.values(compileProject(project).files).join('\n');
-  assert.match(generated, /class VnUiNavigate\(Action, DictEquality\):/);
-  assert.match(generated, /class VnUiActions\(Action, DictEquality\):/);
-});
-
-test('native layout and open-state queries do not create replacement sessions during teardown', () => {
-  const { project } = createNativePageLifecycleFixture();
-  const generated = Object.values(compileProject(project).files).join('\n');
-  const currentMenu = generated.slice(generated.indexOf('    def vn_ui_native_current_menu():'), generated.indexOf('    def vn_ui_defer_native_navigation('));
-  assert.match(currentMenu, /vn_ui_native_page_scope\(page_id, create=False\)/);
-  assert.match(generated, /def vn_ui_native_page_is_open\(page_id\):\s+return vn_ui_native_page_alive\(vn_ui_native_page_scope\(page_id, create=False\)\)/);
 });

@@ -66,14 +66,12 @@ export function uiRepeatRecordValues(project: Project, values: Readonly<Record<s
 export function indexUiRepeatPreviewRecord(parts: readonly UiHierarchyRow[]) {
   const byId = new Map(parts.map(part => [part.component.id, part])), titles = new Map<string, string>(), buttonLabels = new Map<string, string>();
   for (const { component } of parts) {
-    const parent = component.parentId && byId.get(component.parentId)?.component;
-    if (component.kind === 'text' && parent && !titles.has(parent.id) && (component.templatePart === 'title' || component.objectId && component.objectId === parent.objectId)) titles.set(parent.id, component.text);
+    if (component.kind === 'text' && component.objectId && !titles.has(component.objectId)) titles.set(component.objectId, component.text);
   }
   for (const { component } of parts) {
     if (component.kind !== 'button') continue;
-    const parent = component.parentId && byId.get(component.parentId)?.component;
-    const legacyTitle = component.templatePart === 'button' && parent ? titles.get(parent.id) ?? (parent.kind === 'text' ? parent.text : undefined) : undefined;
-    buttonLabels.set(component.id, uiButtonAccessibleName(component, titles.get(component.id) ?? legacyTitle, component.objectId ? byId.get(component.objectId)?.component.name : undefined));
+    const owner = component.objectId;
+    buttonLabels.set(component.id, uiButtonAccessibleName(component, owner ? titles.get(owner) : undefined, owner ? byId.get(owner)?.component.name : undefined));
   }
   const components = new Map(parts.map(part => [part.component.id, part.component])), sources = uiObjectStateSources([...components.values()]);
   const appearance = (pointer: Readonly<Record<string, UiButtonState>>) => uiVisualStateResolver(components, sources, component => {

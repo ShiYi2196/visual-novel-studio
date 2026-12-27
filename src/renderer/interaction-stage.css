@@ -1,0 +1,145 @@
+.preview-stage-viewport:has(> .preview-interaction-stage) {
+  aspect-ratio: auto !important;
+  overflow: visible;
+}
+.preview-performance-split .preview-playback-pane > .preview-stage-frame:has(.preview-interaction-stage) {
+  display: block;
+  overflow: auto;
+}
+.preview-performance-split .preview-playback-pane > .preview-stage-frame > .preview-stage-viewport:has(> .preview-interaction-stage) {
+  width: 100%;
+}
+.preview-interaction-stage .stage-controls > label,
+.preview-interaction-stage .stage-controls > select {
+  flex: 1 1 130px;
+}
+.preview-interaction-stage .stage-controls > label > select {
+  flex: 1;
+}
+.preview-interaction-stage .interaction-tools {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.preview-interaction-stage .interaction-tools .small-button {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+.preview-interaction-stage .interaction-tools [aria-pressed="true"] {
+  background: var(--editor-selection);
+  color: var(--editor-selection-text);
+  border-color: var(--editor-accent);
+}
+.interaction-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 110;
+  touch-action: none;
+}
+.interaction-surface[data-can-draw="true"] { cursor: crosshair; }
+.interaction-surface[data-drawing="true"] .interaction-hotspot { pointer-events: none; }
+.interaction-surface > button.interaction-object {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  position: absolute;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: 2px dashed #67bac7;
+  background: #67bac720;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #0007, inset 0 0 0 1px #0007;
+}
+.interaction-surface > button.interaction-object:is(:hover, :focus-visible) {
+  background: #e9b7733d;
+  border: 2px solid #ffce8c;
+}
+.interaction-hotspot,
+.interaction-draft {
+  position: absolute;
+  min-width: 0;
+  border: 2px solid #67bac7;
+  background: #67bac718;
+  box-shadow: inset 0 0 0 1px #0006;
+}
+.interaction-hotspot[aria-pressed="true"] {
+  border-color: #e9b773;
+  background: #e9b77326;
+}
+.editing .interaction-hotspot { cursor: move; }
+.interaction-surface > .interaction-hotspot[data-bound="true"] { cursor: pointer; border-style: dashed; }
+.interaction-surface > [data-caption-above="true"]:is(button, .interaction-hotspot) { overflow: visible; }
+.interaction-surface > [data-caption-above="true"] > .interaction-caption {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-height: none;
+  border-radius: 4px;
+}
+.interaction-hotspot:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+  box-shadow: 0 0 0 2px #172027;
+}
+.interaction-caption {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 2px 5px;
+  font-size: 12px;
+  color: #fff;
+  background: #172027e8;
+  pointer-events: none;
+}
+.interaction-hotspot [data-resize] {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: min(22px, 45%);
+  height: min(22px, 45%);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: #172027;
+  background: #e9b773;
+  cursor: nwse-resize;
+}
+.interaction-draft {
+  z-index: 100;
+  border: 2px dashed white;
+  background: #67bac742;
+  box-shadow: 0 0 0 1px #172027;
+  pointer-events: none;
+}
+.interaction-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 8px;
+  padding: 8px 2px;
+  color: var(--editor-panel-text);
+  font-size: 12px;
+}
+.interaction-fields label { display: grid; min-width: 0; gap: 4px; }
+.interaction-fields :is(input, select) { width: 100%; min-width: 0; }
+.preview-interaction-stage .stage-scroll .actor-toolbar {
+  padding: 6px 8px;
+  min-height: 0;
+  margin-top: 2px;
+  font-size: 11px;
+}
+.preview-interaction-stage .stage-line-list > button > span:nth-child(3) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.preview-interaction-stage .interaction-blueprint { margin: 2px 0 8px; }
+.interaction-conditions { min-width: 0; margin: 2px 0 4px; color: var(--editor-panel-text); font-size: 12px; overflow-wrap: anywhere; }
+.interaction-conditions summary { cursor: pointer; padding-block: 4px; }
+.interaction-condition-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 9px; border: 1px solid var(--editor-border); border-radius: 6px; }
+.interaction-condition-fields :is(select, input:not([type=checkbox])) { min-width: 0; max-width: 100%; }
+.interaction-condition-fields .condition-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); }
+.interaction-condition-fields :is(p, .field, .condition-editor) { margin: 0; line-height: 1.55; }

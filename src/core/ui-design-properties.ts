@@ -3,7 +3,6 @@ import { uiLayoutProblem } from './ui-layout';
 import { bindingNames } from './ui-names';
 import { uiProperties, uiPropertyApplies, uiPropertyDefault, uiPropertyValueProblem, type UiProperty, type UiPropertyDefinition } from './ui-properties';
 import { uiSpineSkinProblem } from './ui-spine';
-import { templateTitleDefault } from './ui-component-templates';
 import { uiButtonTooltipFollowsText } from './ui-button-behavior-state';
 import { uiComponentRegionDefaults } from './ui-component-region';
 
@@ -122,9 +121,7 @@ export function applyUiDesignProperty(project: Project, component: UiComponent, 
   }
   // Optional resource IDs cannot store an empty ID in the project schema.
   if (info.resource && value === '') return resetUiDesignProperty(component, property);
-  const wasTemplateSize = property === 'fontSize' && component.templateFontSize !== undefined;
-  if (wasTemplateSize) delete component.templateFontSize;
-  if (Object.is(fieldValue(component, info.path), value)) return wasTemplateSize;
+  if (Object.is(fieldValue(component, info.path), value)) return false;
   fieldContainer(component, info.path, true)![info.path.at(-1)!] = value;
   return true;
 }
@@ -137,18 +134,8 @@ export function resetUiDesignProperty(component: UiComponent, property: UiProper
     const layoutProblem = uiLayoutProblem(component);
     if (layoutProblem) throw new Error(layoutProblem);
   }
-  if (property === 'fontSize' && project) {
-    const shared = templateTitleDefault(project, component);
-    if (shared !== undefined) {
-      if (component.templateFontSize === shared && component.style?.fontSize === shared) return false;
-      (component.style ??= {}).fontSize = shared;
-      component.templateFontSize = shared;
-      return true;
-    }
-  }
   const target = fieldContainer(component, info.path, false), key = info.path.at(-1)!;
   if (!target || !Object.hasOwn(target, key)) return false;
-  if (property === 'fontSize') delete component.templateFontSize;
   delete target[key];
   return true;
 }
@@ -179,9 +166,6 @@ export function readUiDesignProperty(project: Project, component: UiComponent, p
   const raw = fieldValue(component, info.path);
   const localValue = typeof raw === 'string' || typeof raw === 'number' || typeof raw === 'boolean' ? raw
     : raw === null && info.resource === 'audio' ? '' : undefined;
-  if (property === 'fontSize' && component.templateFontSize !== undefined && component.templateFontSize === raw) {
-    return { value: component.templateFontSize, localValue: undefined, source: '沿用模板字号', canReset: false, applies };
-  }
   const canReset = !requiredFields.has(property) && raw !== undefined && !(info.path[0] === 'layout' && uiLayoutProblem(component));
   const imageFallbacks = stateImageFallbacks[property];
   if (imageFallbacks && !raw) {

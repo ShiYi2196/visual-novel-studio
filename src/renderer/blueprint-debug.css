@@ -8,6 +8,13 @@
 .blueprint-debug-site { width:100%; text-align:left; margin-top:8px; background:#283c40; color:#daeee8; border:1px solid #52776e; border-radius:4px; padding:7px; white-space:normal; overflow-wrap:anywhere; }
 .blueprint-debug-site>* { display:block; }
 .blueprint-debug-site>span { color:#b4cbc4; margin-top:4px; }
+.object-event-origin { display:grid; gap:4px; border-inline-start:3px solid var(--editor-accent); background:var(--editor-raised); margin-top:6px; padding:6px 8px; color:var(--editor-text); overflow-wrap:anywhere; }
+.object-event-origin > div { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; justify-content:space-between; }
+.object-event-origin > span, .object-event-origin small { color:var(--editor-panel-muted); }
+.blueprint-debug-panel .object-event-origin details { margin:0; }
+.object-event-origin summary { cursor:pointer; }
+.object-event-origin ul { margin:2px 0 0; padding:0; max-height:144px; overflow:auto; }
+.object-event-origin li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto; align-items:baseline; gap:6px; padding-block:2px; }
 .blueprint-debug-controls details { margin-top:8px; }
 .blueprint-debug-controls summary { cursor:pointer; padding:4px 0; }
 .blueprint-debug-controls details p { color:var(--muted); line-height:1.6; }

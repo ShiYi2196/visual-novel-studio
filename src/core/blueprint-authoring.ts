@@ -1,29 +1,58 @@
 import { cloneData } from "./project-mutation";
 import { graphResourceKey, projectGraphs } from './project-resources';
-import { blueprintGetterNode } from './blueprint-presentation';
+import { createBlueprintInputReader, placeInputReader } from './blueprint-input-reader';
 import { applyAudioClipInputs, audioClipFields, syncAudioClipPins, patchAudioClipNode } from './audio-clip';
 import { maxBlueprintInputs, actionSchema, effectiveCharacter, makeId, type BlueprintGraph, type BlueprintNode, type BlueprintPin, type Project, type StageAction, type BlueprintValue, type VariableValue } from './model';
 import { blueprintInputValue, blueprintNodeDefaults, blueprintPin, callablePins, connectBlueprintPins, createBlueprintGraph, defaultBlueprintValue } from './blueprint';
 import { createContentFolder, folderTrail, moveContent } from './content-browser';
-import { textCommandAction } from './text-script';
-import { commandSignature } from './command-parameters';
-import { argumentText, bindArguments } from './text-arguments';
+import { readPerformanceSnapshot, readTextObjectEvent, textCommandAction } from './text-script';
+import { scanTextComments } from './text-comments';
+import { boundInputsMessage, hasBoundBlueprintInputs } from './blueprint-input-bindings';
+import { boundResultsMessage, hasBlueprintResults } from './blueprint-result-uses';
+import { expandObjectEvent, isObjectEventAction } from './object-event-actions';
 import { applyVisualInputs, syncVisualPins, visualInputFields, updateVisualNodeObject } from './visual-object';
 
 export { availablePerformanceBlueprints, installPerformanceBlueprint } from './builtin-performances';
 export interface PerformanceInput { nodeId: string; pinId: string; name: string; defaultValue: BlueprintValue; dataType: BlueprintPin['dataType'] }
 
-export function performanceFromText(project: Project, source: string): StageAction[] {
+export function performanceFromText(project: Project, source: string, selectedSourceLines?: ReadonlySet<number>): StageAction[] {
   const actions: StageAction[] = [];
-  for (const line of source.split('\n').map(line => line.trim()).filter(Boolean)) {
-    const match = line.match(/^@([^：:]+?)(?:[:：]\s*(.*))?$/);
+  const comments = scanTextComments(source);
+  if (comments.unterminated !== undefined) {
+    const start = source.slice(0, comments.unterminated).split(/\r\n?|\n/).length;
+    if (!selectedSourceLines || [...selectedSourceLines].some(line => line >= start)) throw new Error('块注释尚未结束，请添加 */。');
+  }
+  let owner: StageAction | undefined;
+  for (const [index, row] of comments.masked.split(/\r\n?|\n/).entries()) {
+    const selected = !selectedSourceLines || selectedSourceLines.has(index + 1);
+    if (!selected && !selectedSourceLines?.has(index)) continue;
+    const line = row.trim();
+    if (/^[@／/]\s*传入参数(?:\s*[:：]|\s+[^:：]*[=＝]|$)/.test(line)) throw new Error(boundInputsMessage);
+    if (/^[@／/]\s*接收结果(?:\s*[:：]|\s+[^:：]*[=＝]|$)/.test(line)) throw new Error(boundResultsMessage);
+    if (!selected) continue;
+    if (!line) { owner = undefined; continue; }
+    const match = line.match(/^[@／/]\s*([^：:]+?)\s*(?:[:：]\s*(.*))?$/);
     if (!match) throw new Error('请选择完整的 @ 演出指令；台词、目录和跳转不参与封装。');
-    const [, name] = match;
-    let value = match[2] ?? '';
-    if (name === '独立演出') continue;
+    const [, name, value = ''] = match;
+    if (name === '独立演出') { owner = undefined; continue; }
+    if (name === '对象事件') {
+      if (!isObjectEventAction(owner) || owner.afterBlueprintId) throw new Error('请连同对象事件前的角色或视觉对象指令一起封装，并检查蓝图引用。');
+      readTextObjectEvent(project, owner, value);
+      continue;
+    }
+    if (name === '演出实例') {
+      const snapshot = readPerformanceSnapshot(project, value);
+      if (snapshot.actions.some(hasBoundBlueprintInputs)) throw new Error(boundInputsMessage);
+      if (snapshot.actions.some(hasBlueprintResults)) throw new Error(boundResultsMessage);
+      for (const action of snapshot.actions) if (isObjectEventAction(action) && action.afterBlueprintId) readTextObjectEvent(project, action);
+      actions.push(...snapshot.actions);
+      owner = snapshot.actions.at(-1);
+      continue;
+    }
     const action = textCommandAction(project, line, true);
     if (!action) throw new Error(`“${name}”不是可封装的演出，或引用的资源不存在。`);
     actions.push(action);
+    owner = action;
   }
   if (!actions.length) throw new Error('先选中要封装的演出指令。');
   if (actions.length > 64) throw new Error('一次最多封装 64 个演出。');
@@ -31,6 +60,8 @@ export function performanceFromText(project: Project, source: string): StageActi
 }
 
 export function performanceNode(project: Project, action: StageAction): BlueprintNode {
+  if (hasBoundBlueprintInputs(action)) throw new Error(boundInputsMessage);
+  if (hasBlueprintResults(action)) throw new Error(boundResultsMessage);
   const types: Partial<Record<StageAction['kind'], BlueprintNode['type']>> = { background: 'showBackground', show: 'showCharacter', hide: 'hideCharacter', music: 'playMusic', sound: 'playSound', stopMusic: 'stopMusic', musicVolume: 'setMusicVolume', pause: 'delay', startDialogue: 'startDialogue', chapter: 'showChapter', camera: 'camera', shake: 'shake', effect: 'effect', blueprint: 'callFunction' };
   const node = blueprintNodeDefaults(action.kind === 'camera' && action.curves ? 'savedAction' : types[action.kind] ?? 'savedAction');
   if (action.kind === 'blueprint') {
@@ -42,6 +73,8 @@ export function performanceNode(project: Project, action: StageAction): Blueprin
   if ('transition' in action && action.duration === undefined) node.properties.duration = action.transition === 'fade' ? 1 : .5;
   if (action.kind === 'audioClip') syncAudioClipPins(node, action);
   if (action.kind === 'playActorMotion') node.name = '播放角色动画';
+  if (action.kind === 'hideInterface') node.name = '隐藏界面';
+  if (action.kind === 'showInterface') node.name = '显示界面';
   if ((action.kind === 'show' || action.kind === 'blueprint') && action.actorTransitions) node.properties.actorTransitions = JSON.stringify(action.actorTransitions);
   if ((action.kind === 'show' || action.kind === 'hide') && action.actorMotion !== undefined) node.properties.actorMotion = JSON.stringify(action.actorMotion);
   if (action.kind === 'show' && action.actorExitMotion !== undefined) node.properties.actorExitMotion = JSON.stringify(action.actorExitMotion);
@@ -52,7 +85,7 @@ export function performanceNode(project: Project, action: StageAction): Blueprin
 export function blueprintFromPerformance(project: Project, actions: StageAction[], name = '新的演出'): BlueprintGraph {
   const graph = createBlueprintGraph('effect', name);
   let previous = graph.nodes[0]; previous.x = 360; previous.y = 40;
-  for (const [index, action] of actions.entries()) {
+  for (const [index, action] of actions.flatMap(expandObjectEvent).entries()) {
     const node = performanceNode(project, action); node.x = 360 + index * 350; node.y = 220;
     graph.nodes.push(node);
     connectBlueprintPins(graph, previous.id, previous.type === 'event' ? 'exec' : 'exec_out', node.id, 'exec_in'); previous = node;
@@ -64,20 +97,6 @@ export function performanceInputs(graph: BlueprintGraph): PerformanceInput[] {
   return graph.nodes.flatMap(node => node.pins.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => ({ nodeId: node.id, pinId: pin.id, name: pin.name, dataType: pin.dataType, defaultValue: blueprintInputValue(node, pin.id) ?? defaultBlueprintValue(pin.dataType) })));
 }
 
-function placeInputReader(graph: BlueprintGraph, read: BlueprintNode, targetId: string) {
-  const target = graph.nodes.find(node => node.id === targetId);
-  read.x = target ? target.x - 420 : 40;
-  read.y = target?.y ?? 70;
-  // Reserve full expanded node bounds, as in the node editor's automatic
-  // placement. Repeated single-input calls must also avoid earlier readers.
-  const height = (node: BlueprintNode) => blueprintGetterNode(node) ? 40 : 150 + Math.max(node.pins.filter(pin => pin.direction === 'input').length, node.pins.filter(pin => pin.direction === 'output').length) * 65;
-  for (let attempt = 0; attempt <= graph.nodes.length; attempt++) {
-    const overlap = graph.nodes.find(node => read.x < node.x + 350 && read.x + 350 > node.x && read.y < node.y + height(node) + 28 && read.y + height(read) + 28 > node.y);
-    if (!overlap) return;
-    read.y = overlap.y + height(overlap) + 40;
-  }
-}
-
 export function exposePerformanceInputs(graph: BlueprintGraph, inputs: PerformanceInput[]) {
   if (graph.exposedInputs.length + inputs.length > maxBlueprintInputs) throw new Error(`一张蓝图最多公开 ${maxBlueprintInputs} 个输入。`);
   const names = new Set(graph.exposedInputs.map(pin => pin.name));
@@ -87,7 +106,7 @@ export function exposePerformanceInputs(graph: BlueprintGraph, inputs: Performan
     names.add(name);
     const pin = blueprintPin(makeId('input'), name, 'input', input.dataType, input.defaultValue);
     graph.exposedInputs.push(pin);
-    const read = blueprintNodeDefaults('getInput'); read.properties.inputId = pin.id; read.name = `输入 · ${name}`; read.pins[0].dataType = pin.dataType;
+    const read = createBlueprintInputReader(pin);
     placeInputReader(graph, read, input.nodeId);
     graph.nodes.push(read);
     const error = connectBlueprintPins(graph, read.id, 'value', input.nodeId, input.pinId);

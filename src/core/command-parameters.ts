@@ -1,6 +1,13 @@
 export type ParameterKind = 'character' | 'expression' | 'preset' | 'gamePreset' | 'scenePreset' | 'feature' | 'target' | 'node' | 'effect' | 'blueprint' | 'variable' | 'sceneAsset' | 'image' | 'video' | 'visualId' | 'asset' | 'bgm' | 'sound' | 'voice' | 'number' | 'text' | 'keyword';
-export interface CommandParameter { name: string; kind: ParameterKind; detail: string; values?: string[]; aliases?: string[]; id?: string }
-export interface CommandSignature { name: string; aliases?: string[]; detail: string; parameters: CommandParameter[]; legacy?: boolean }
+export interface CommandParameter { name: string; kind: ParameterKind; detail: string; values?: string[]; aliases?: string[]; id?: string; requiresValue?: boolean }
+export interface CommandSignature {
+  name: string;
+  aliases?: string[];
+  detail: string;
+  parameters: CommandParameter[];
+  legacy?: boolean;
+  presetRole?: 'gamePreset' | 'scenePreset' | 'result' | 'exit';
+}
 export const parameter = (name: string, kind: ParameterKind, detail: string, values?: string[], aliases?: string[]): CommandParameter => ({ name, kind, detail, values, aliases });
 const character = parameter('角色', 'character', '输入角色名称或拼音首字母，例如 sly → 苏怜烟。');
 const expression = parameter('表情', 'expression', '选择前一个角色的立绘表情；留空使用默认表情。');
@@ -51,7 +58,7 @@ export const commandSignatures: CommandSignature[] = [
   { name: '演出转场', legacy: true, detail: '旧工程转场设置；独立演出请直接填写 @独立演出 的参数。', parameters: [parameter('方式', 'keyword', '经过纯色画面或直接溶解。', ['无', '溶解', '纯色']), parameter('淡出', 'number', '淡出秒数。'), parameter('停留', 'number', '纯色停留秒数。'), parameter('淡入', 'number', '淡入秒数。'), parameter('颜色', 'text', '过渡颜色。', ['#000000', '#ffffff'])] },
   { name: '连线过渡', detail: '设置剧情模块指定出口的画面过渡；删去这条指令后沿用原有行为，断开连线时保留设置。', parameters: [
     parameter('模块', 'node', '需要设置过渡的来源剧情模块。', undefined, ['节点', '来源']),
-    parameter('出口', 'text', '选择该模块的出口；选择和互动区域使用各自的稳定引用。', undefined, ['端口']),
+    parameter('出口', 'text', '选择该模块的选项、互动区域、探索出口或其他端口。', undefined, ['端口']),
     parameter('方式', 'keyword', '直接切换、叠化或经过纯色画面。', ['直接切换', '叠化', '纯色']),
     parameter('时长', 'number', '叠化总秒数，不小于 0，默认 0.8。', ['0.4', '0.8', '1.2']),
     parameter('淡出', 'number', '纯色过渡的淡出秒数，不小于 0，默认 0.4。', ['0.4']),
@@ -70,8 +77,8 @@ export const commandSignatures: CommandSignature[] = [
     parameter('淡入', 'number', '下一画面淡入秒数，不小于 0，默认 0.5。', ['0', '0.5', '1']),
     parameter('颜色', 'text', '转场使用的六位颜色，默认 #000000。', ['#000000', '#ffffff']),
   ] },
-  { name: '隐藏界面', detail: '隐藏对白和快捷按钮，直到明确显示界面。', parameters: [] },
-  { name: '显示界面', detail: '恢复对白和快捷按钮。', parameters: [] },
+  { name: '隐藏界面', detail: '跨句隐藏对白、快捷按钮和常驻信息，直到执行“显示界面”。选项仍可操作。', parameters: [] },
+  { name: '显示界面', detail: '恢复对白、快捷按钮和常驻信息。', parameters: [] },
   { name: '开始台词演出', aliases: ['播放台词演出'], detail: '从此处开始本句文字和配音，后续舞台演出继续执行；同一句只触发一次。', parameters: [] },
   { name: '本句演出', detail: '为这句台词编排多轨演出。', parameters: [] },
   { name: '隐藏角色', aliases: ['隐藏', 'hide'], detail: '让这个角色的指定副本离开画面，不影响其他副本。', parameters: [character, parameter('转场', 'keyword', '默认溶解。', ['无', '溶解', '淡入淡出', '移动']), parameter('时长', 'number', '转场秒数。'), parameter('等待完成', 'keyword', '默认是。', ['是', '否']), instance, ...actorMotionParameters('离场'), actorBlend('离场')] },
@@ -126,15 +133,21 @@ export const commandSignatures: CommandSignature[] = [
   { name: '入口', detail: '设置整部作品从哪个目录项开始；冒号后是名称。也可在「作品设置 → 故事入口」选择。', parameters: [parameter('故事入口', 'target', '玩家开始新游戏时进入这里。例如 @入口：序章；「序章」是目录项名称，不是另一条指令。')] },
   { name: '开始', detail: '创建连接下一段的流程起点，用于蓝图或小章节入口；整部作品从哪里开始由「故事入口」设置。普通顺序剧情可省略。', parameters: [] },
   { name: '实例', legacy: true, detail: '保留蓝图中已有节点及其设置、连接。', parameters: [parameter('节点', 'node', '选择要保留的节点；重复使用可选择「节点实例」。')] },
-  { name: '复用节点', aliases: ['节点实例'], detail: '复制已有剧情、互动或小游戏及其设置。', parameters: [parameter('节点', 'node', '选择要复用的节点。')] },
+  { name: '复用节点', aliases: ['节点实例'], detail: '复制已有剧情、自由探索、互动或小游戏及其设置。', parameters: [parameter('节点', 'node', '选择要复用的节点。')] },
   { name: '互动实例', legacy: true, detail: '复用点击互动节点。', parameters: [parameter('互动节点', 'node', '选择已有的点击互动。')] },
   { name: '小游戏实例', legacy: true, detail: '复用小游戏节点。', parameters: [parameter('小游戏', 'node', '选择已有小游戏。')] },
-  { name: '玩法预设', detail: '调用已添加到作品的玩法预设，可覆盖页面输入。', parameters: [parameter('预设', 'gamePreset', '例如 寻线索，次数=2。省略的输入沿用预设默认值。')] },
-  { name: '场景交互', detail: '打开在场景交互页准备的场景，关闭后继续后面的剧情。', parameters: [parameter('场景', 'scenePreset', '例如 信号室的夜潮，便签剧情=查看便签。省略的输入沿用场景默认值。', undefined, ['预设'])] },
-  { name: '玩法结果', detail: '将页面结果写入同类型的可写作品参数。', parameters: [parameter('页面结果=作品参数', 'text', '在 @玩法预设 或 @场景交互 后填写，例如 得分=调查分数。')] },
-  { name: '玩法成功', detail: '指定玩法成功时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落；填“无”表示不连线。')] },
-  { name: '玩法失败', detail: '指定玩法失败时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落；填“无”表示不连线。')] },
-  { name: '玩法取消', detail: '指定玩家取消时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落；填“无”表示不连线。')] },
+  { name: '自由探索', detail: '在当前小章节自由移动。场景需有可移动的根对象，可用 @探索出口 指定后续剧情，省略出口可持续探索。', parameters: [] },
+  { name: '探索出口', detail: '写在 @自由探索 后，每个出口一行。进入触发区时前往指定剧情，最多设置 32 个出口。', parameters: [
+    parameter('触发区', 'text', '选择本场景的触发器，每个触发区在同一节点只能使用一次。', undefined, ['触发器']),
+    parameter('目标', 'target', '选择进入触发区后前往的章节、小章节或段落。'),
+    parameter('名称', 'text', '出口名称，省略时使用触发区名称。'),
+  ] },
+  { name: '玩法预设', presetRole: 'gamePreset', detail: '调用作品中的玩法预设，可覆盖页面输入。', parameters: [parameter('预设', 'gamePreset', '选择当前作品中的普通玩法预设。省略的输入沿用预设或页面默认值。')] },
+  { name: '场景交互', presetRole: 'scenePreset', detail: '打开作品中的互动场景，关闭后继续剧情。', parameters: [parameter('场景', 'scenePreset', '选择当前作品中的互动场景。省略的输入沿用场景或页面默认值。', undefined, ['预设'])] },
+  { name: '玩法结果', presetRole: 'result', detail: '将页面结果写入同类型的可写作品参数。', parameters: [parameter('页面结果=作品参数', 'text', '在 @玩法预设 或 @场景交互 后填写“页面结果=作品参数”。')] },
+  { name: '玩法成功', presetRole: 'exit', detail: '指定玩法成功时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落，填“无”表示不连线。')] },
+  { name: '玩法失败', presetRole: 'exit', detail: '指定玩法失败时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落，填“无”表示不连线。')] },
+  { name: '玩法取消', presetRole: 'exit', detail: '指定玩家取消时前往哪里。', parameters: [parameter('目标', 'target', '选择章节、小章节或段落，填“无”表示不连线。')] },
   { name: '设置', aliases: ['set'], detail: '修改参数，可写：如果 章节进度 < 2，章节进度 = 2。', parameters: [parameter('状态', 'variable', '状态名后填写 = 或 += 和数值。')] },
   { name: '如果', detail: '条件成立时修改参数，例如 章节进度 < 2，章节进度 = 2。', parameters: [parameter('条件与赋值', 'text', '条件，参数 = 新值。')] },
   { name: '条件', detail: '判断参数，满足和不满足各执行自己的指令或台词块。', parameters: [parameter('条件', 'text', '选择参数、比较方式和值；支持 &&、|| 与 !。')] },

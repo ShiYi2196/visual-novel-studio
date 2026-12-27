@@ -2,10 +2,11 @@ import { createProject, type Project, type StoryLine, type UiComponent, type UiP
 import type { ExtensionMetadata, ExtensionSelection } from '../../src/core/extension-authoring';
 import { extensionPageSlots } from '../../src/core/extension-state';
 import { builtinUiPages, uiQuickButtons } from '../../src/core/ui-page-catalog';
-import { requireProjectFormat } from '../../src/core/project-format';
+import { pageAndBindingFormat } from '../../src/core/project-format';
 import { addWayfarerSettingsPrefab, wayfarerSettingsIds } from './wayfarer-settings';
 import { bundledUiEditions } from './bundled-ui-editions';
-import { migrateBundledUiObjects } from './bundled-ui-objects';
+import { migrateBundledUiRoutes } from './bundled-ui-routes';
+import { addSampleObject } from './sample-prefab';
 
 export const wayfarerKitMetadata: ExtensionMetadata = {
   id: 'studio.wayfarer-kit', name: '行旅手札 · 完整界面', version: bundledUiEditions['studio.wayfarer-kit'].version, author: '叙事工坊',
@@ -37,7 +38,7 @@ export function wayfarerButton(page: Page, suffix: string, action: Action, text:
 }
 
 export function wayfarerPanel(page: Page, suffix: string, x: number, y: number, width: number, height: number, color = wayfarerPalette.panel): UiComponent {
-  return { id: pageId(page, suffix), page, kind: 'image', name: suffix, text: '', x, y, width, height, style: { background: color } };
+  return { id: pageId(page, suffix), page, kind: 'image', imageMode: 'color', name: suffix, text: '', x, y, width, height, style: { background: color } };
 }
 
 function basePage(page: Page, title: string): UiComponent[] {
@@ -52,10 +53,10 @@ function basePage(page: Page, title: string): UiComponent[] {
 function settingsComponents(): UiComponent[] {
   const page: Page = 'preferences';
   const result = basePage(page, '设置');
-  const rows: [NonNullable<UiComponent['preference']>, string][] = [
-    ['musicVolume', '音乐'], ['soundVolume', '音效'], ['voiceVolume', '语音'], ['textSpeed', '文字速度'], ['autoForwardTime', '自动等待'],
+  const rows: [number, NonNullable<UiComponent['preference']>, string][] = [
+    [2, 'voiceVolume', '语音'], [3, 'textSpeed', '文字速度'], [4, 'autoForwardTime', '自动等待'],
   ];
-  for (const [index, [preference, title]] of rows.entries()) {
+  for (const [index, preference, title] of rows) {
     const top = .16 + index * .135;
     result.push(wayfarerText(page, `title_${index}`, title, .30, top, .16, .05, 24),
       { id: pageId(page, `slider_${index}`), page, kind: 'preference', name: title, text: '', preference,
@@ -151,13 +152,14 @@ export function wayfarerKitProject(customize?: (project: Project) => void): Proj
     ...(['say', 'choice', 'messageBox'].includes(slot) ? {} : { background: wayfarerPalette.background, backgroundOpacity: 1 }),
     ...(slot === 'say' ? { showQuickMenu: false } : {}) });
   project.ui = { accent: wayfarerPalette.accent, background: wayfarerPalette.background, textColor: wayfarerPalette.text,
-    fontSize: 27, dialogueHeight: .27, dialogueOpacity: 1, menuShortcutPage: 'pause', components: [...narrativeComponents(), ...systemComponents()], customPages: [],
+    fontSize: 27, dialogueHeight: .27, dialogueOpacity: 1, menuShortcutPage: 'pause', components: [], customPages: [],
     pages: Object.fromEntries(extensionPageSlots.map(slot => [slot, page(slot)])) };
-  requireProjectFormat(project, 2);
+  for (const item of [...narrativeComponents(), ...systemComponents()]) addSampleObject(project, item);
   addWayfarerSettingsPrefab(project, wayfarerPalette);
   customize?.(project);
-  const migrated = migrateBundledUiObjects(project);
-  return migrated;
+  migrateBundledUiRoutes(project, new Map(), project);
+  project.schemaVersion = pageAndBindingFormat(project);
+  return project;
 }
 
 export function wayfarerStarterProject(): Project {

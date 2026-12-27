@@ -1,4 +1,6 @@
 import type { BlueprintBreakpoint, BlueprintDebugRequest, BlueprintDebugPacket } from './blueprint-debug';
+import type { PreviewEngine, PreviewFlowStart } from './preview-engines';
+import type { PreviewComponentWatch } from './preview-component-watch';
 import type { UiPreviewAction, UiPreviewActionHandler, UiPreviewActionResult } from './ui-preview-actions';
 import type { AiConversation, AiConversationList } from './ai-conversations';
 import type { BlueprintSelection, UiPageSelection, UiAnimationSelection } from './ai-selection';
@@ -7,7 +9,8 @@ import type { AiEditorTarget } from './ai-editor-targets';
 import type { AiEditorCommand, AiEditorResult } from './ai-editor-commands';
 import type { Asset, AssetCategory, Diagnostic, Project, UiComponent, VariableValue } from './model';
 import type { AssetDiscoveryInput, DiscoveredAssets } from './asset-library';
-import type { ExportPlatform } from './export-settings';
+import type { ExportEngine, ExportPlatform } from './export-settings';
+import type { PreviewReadingRequest, PreviewReadingState } from './preview-reading';
 import type { AiChange, AiConfigResetResult, AiConfigUpdate, AiConfigView, AiRequest, AiResponse } from './ai';
 import type { ImportedText, TextExportMode } from './text-exchange';
 import type { AiProgress, AiWorkflowProposal } from './ai-workflow';
@@ -23,7 +26,6 @@ import type { ContentWindowContext, ContentWindowRequest, ContentWindowResult } 
 import type { BrowserResourceSelection } from './resource-session';
 import type { ResourceContentLocation, ResourceShareInspection, ResourceShareOptions } from './resource-sharing-bridge';
 import type { ResourceShareImportResult } from './resource-share-types';
-import type { RuntimeExtensionInfo, RuntimeExtensionManifest } from './runtime-extension-schema';
 import type { EditorPluginInfo, EditorPluginManifest, EditorPluginPreview, EditorPluginValues } from './editor-plugin-schema';
 
 export interface AiWorkspaceContext { selectedUiPage?: UiPageSelection; selectedUiAnimation?: UiAnimationSelection; selectedParameter?: {setId:string;variableId?:string}; selectedContentKeys?: string[]; selectedBlueprint?: BlueprintSelection; selectedUiComponentId?: string; project: Project; sceneId?: string; lineId?: string; canUndo: boolean; readOnlyMessage?: string }
@@ -85,32 +87,32 @@ export interface RunResult {
   outputPath?: string;
   cancelled?: boolean;
 }
+export type AndroidToolDirectories = { javaHome?: string; androidSdk?: string };
+export type AndroidToolAction = 'read' | 'chooseJava' | 'chooseSdk' | 'reset';
+export type AndroidSigningRequest = { action: 'create' | 'open'; passphrase: string };
+export type AndroidSigningGrant = { id: string; fileName: string; fingerprint: string; packageName: string; expiresAt: number };
 export interface ExportCheck {
   platform: ExportPlatform;
+  engine?: ExportEngine;
   ready: boolean;
   checks: { id: string; label: string; status: 'ready' | 'missing' | 'info'; detail: string }[];
   diagnostics: Diagnostic[];
 }
-export interface ExportSetupProgress {
-  phase: 'idle' | 'runtime' | 'jdk' | 'rapt' | 'androidSdk' | 'checking' | 'ready' | 'cancelled' | 'failed';
-  platform: ExportPlatform;
-  message: string;
-  running: boolean;
-  receivedBytes?: number;
-  totalBytes?: number;
-  log?: string;
-}
-export interface ExportSetupResult { ok: boolean; cancelled?: boolean; check?: ExportCheck; error?: string }
-export type ExportTool = 'androidSetup' | 'androidHelp' | 'androidLicense' | 'signing';
+export type { PreviewEngine } from './preview-engines';
 export type PreviewMode = 'embedded' | 'window';
 export type PreviewPhase = 'idle' | 'compiling' | 'starting' | 'running' | 'paused' | 'failed';
-export interface PreviewOptions { entryId?: string; variables?: Record<string, VariableValue>; mode?: PreviewMode; flowStart?: 'launch' | 'title'; blueprintDebug?: boolean; blueprintBreakpoints?: BlueprintBreakpoint[] }
+export interface PreviewOptions { engine?: PreviewEngine; entryId?: string; lineId?: string; interactionId?: string; variables?: Record<string, VariableValue>; mode?: PreviewMode; flowStart?: PreviewFlowStart; blueprintDebug?: boolean; blueprintBreakpoints?: BlueprintBreakpoint[] }
 export interface PreviewViewport { x: number; y: number; width: number; height: number; visible: boolean }
 export type PreviewCommand = 'pause' | 'resume' | 'stop' | 'focus';
+export type { PreviewReadingAction, PreviewReadingRequest, PreviewReadingState } from './preview-reading';
 export interface RuntimeEvent {
+  componentWatch?: PreviewComponentWatch;
+  sceneWorld?: { sceneId: string; playerId?: string; x?: number; y?: number; movers?: { id: string; x: number; y: number }[] };
   kind: 'log' | 'exit' | 'position' | 'diagnostics' | 'preview' | 'blueprintDebug'; message: string; code?: number;
   nodeId?: string; lineId?: string; variables?: Record<string, VariableValue>; diagnostics?: Diagnostic[];
-  phase?: PreviewPhase; mode?: PreviewMode; sessionId?: string; windowId?: string; visible?: boolean; firstFramePending?: boolean; blueprintDebug?: BlueprintDebugPacket;
+  hotspots?: { id: string; status: 'available' | 'condition' | 'character' | 'object' }[];
+  reading?: PreviewReadingState; restartRequested?: boolean;
+  phase?: PreviewPhase; mode?: PreviewMode; engine?: PreviewEngine; sessionId?: string; windowId?: string; windowObscured?: boolean; visible?: boolean; firstFramePending?: boolean; blueprintDebug?: BlueprintDebugPacket; returnToEditor?: boolean;
 }
 export interface StudioBridge {
   listAiConversations?(projectId: string): Promise<AiConversationList>;
@@ -178,11 +180,6 @@ export interface StudioBridge {
   extensionCatalog?(): Promise<ExtensionManifest[]>;
   officialBaseSource?(): Promise<ExtensionSource>;
   revealOfficialBase?(): Promise<void>;
-  runtimeExtensionCatalog?(): Promise<RuntimeExtensionInfo[]>;
-  addRuntimeExtensionSource?(): Promise<RuntimeExtensionInfo | null>;
-  createRuntimeExtension?(): Promise<string | null>;
-  publishRuntimeExtension?(): Promise<RuntimeExtensionInfo | null>;
-  setRuntimeExtensionTrust?(manifest: RuntimeExtensionManifest, trusted: boolean): Promise<RuntimeExtensionInfo>;
   listEditorPlugins?(): Promise<EditorPluginInfo[]>;
   addEditorPluginSource?(): Promise<EditorPluginInfo | null>;
   createEditorPlugin?(): Promise<string | null>;
@@ -239,20 +236,18 @@ export interface StudioBridge {
   exportText?(project: Project, mode: TextExportMode): Promise<string | null>;
   preview(project: Project, options?: PreviewOptions): Promise<RunResult>;
   controlPreview?(command: PreviewCommand): Promise<void>;
+  controlPreviewReading?(request: PreviewReadingRequest): Promise<void>;
   controlBlueprintDebug?(request: BlueprintDebugRequest): Promise<{ revision: number }>;
   setPreviewViewport?(viewport: PreviewViewport): Promise<void>;
-  exportGame(project: Project): Promise<RunResult | null>;
+  exportGame(project: Project, signingId?: string): Promise<RunResult | null>;
+  androidSigning?(project: Project, request: AndroidSigningRequest): Promise<AndroidSigningGrant | null>;
+  releaseAndroidSigning?(id: string): Promise<void>;
   chooseExportDirectory?(current?: string): Promise<string | null>;
+  androidTools?(action: AndroidToolAction): Promise<AndroidToolDirectories>;
   openExportDirectory?(directory: string): Promise<void>;
-  checkExport(project: Project): Promise<ExportCheck>;
-  setupExport?(project: Project, options: { acceptAndroidLicense: boolean }): Promise<ExportSetupResult>;
-  cancelExportSetup?(): Promise<void>;
-  exportSetupStatus?(): Promise<ExportSetupProgress>;
-  onExportSetupProgress?(callback: (progress: ExportSetupProgress) => void): () => void;
-  openExportTool?(tool: ExportTool, project: Project): Promise<void>;
+  checkExport(project: Project, signingId?: string): Promise<ExportCheck>;
   assetUrl(path: string): string;
-  defaultFontUrl?(): string;
-  environment(): Promise<{ sdkPath: string | null; appVersion: string }>;
+  environment(): Promise<{ appVersion: string }>;
   onRuntimeEvent(callback: (event: RuntimeEvent) => void): () => void;
   onCloseRequested?(snapshot: () => { project: Project; dirty: boolean }, beforeClose?: () => Promise<boolean>, afterClose?: (error?: string) => void): () => void;
 }

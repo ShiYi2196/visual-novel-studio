@@ -12,6 +12,13 @@ import { createTimelinePlaybackScope } from '../src/core/timeline-playback-scope
 import { instantiateVisualComposition } from '../src/core/visual-composition';
 import { createVisualObject } from '../src/core/visual-object';
 
+function comparableSnapshot(snapshot: ReturnType<typeof linePreviewSnapshot>) {
+  const keys = ['speaker', 'hasSpeaker', 'dialogue', 'scene', 'chapter', 'skipping', 'autoForward'] as const;
+  return { ...snapshot, context: { ...snapshot.context,
+    gameData: snapshot.context.gameData && Object.fromEntries(keys.map(key => [key, snapshot.context.gameData!(key)])),
+  } };
+}
+
 function timeline(project: Project, actions: StageAction[], name: string) {
   const graph = blueprintFromPerformance(project, actions, name);
   const clips = graph.nodes.slice(1);
@@ -63,9 +70,9 @@ test('切背景在台词预览首次读取和缓存未命中时均不准备全�
   const reads = probeTrackReads(unused), read = createLinePreviewReader();
   const snapshot = read(project, selection);
   assert.equal(snapshot.after.backgroundId, 'room');
-  assert.deepEqual(snapshot, expected);
+  assert.deepEqual(comparableSnapshot(snapshot), comparableSnapshot(expected));
   assert.equal(read(project, selection), snapshot);
-  assert.deepEqual(read(project, selection, 1), snapshot);
+  assert.deepEqual(comparableSnapshot(read(project, selection, 1)), comparableSnapshot(snapshot));
   assert.equal(reads(), 0);
 });
 
@@ -201,11 +208,11 @@ test('时间轴预览快照在参数或被调资源版本变化时重新布局',
     ...graph, nodes: graph.nodes.map(node => node.id === call.id ? { ...node, properties: { ...node.properties, ['arg_' + inputId]: '参数新版本' } } : node),
   } : graph) };
   assert.equal(text(read(next, selection)), '参数新版本');
-  assert.deepEqual(read(next, selection), linePreviewSnapshot(next, selection));
+  assert.deepEqual(comparableSnapshot(read(next, selection)), comparableSnapshot(linePreviewSnapshot(next, selection)));
   const changed = { ...next, timelinePresets: next.timelinePresets!.map(graph => graph.id === leaf.id ? {
     ...graph, nodes: graph.nodes.map(node => node.id === input.nodeId ? { ...node, properties: { ...node.properties, object_duration: 3 } } : node),
   } : graph) };
   assert.equal(read(changed, selection).actions.find(action => action.kind === 'visual')?.duration, 3);
-  assert.deepEqual(read(changed, selection), linePreviewSnapshot(changed, selection));
+  assert.deepEqual(comparableSnapshot(read(changed, selection)), comparableSnapshot(linePreviewSnapshot(changed, selection)));
   assert.equal(text(read(displayed, selection)), '子图默认');
 });

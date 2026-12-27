@@ -1,5 +1,6 @@
+import { localChromiumOptions } from './helpers/local-chromium';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, type Page } from '@playwright/test';
@@ -182,9 +183,7 @@ const card = (page: Page, member: UiComponent) => page.locator(`[data-ui-object-
 
 test('redesigned inspector browser regressions', async context => {
   const bundle = await inspectorBrowserBundle();
-  const browser = await chromium.launch(existsSync(chromium.executablePath())
-    ? { executablePath: chromium.executablePath() }
-    : process.platform === 'win32' ? { channel: 'msedge' } : {});
+  const browser = await chromium.launch({ ...localChromiumOptions(chromium.executablePath()), headless: true });
   context.after(() => browser.close());
   async function withInspector(check: (page: Page) => Promise<void>) {
     const isolated = await browser.newContext({ offline: true });
@@ -224,7 +223,65 @@ test('redesigned inspector browser regressions', async context => {
     }
   }));
 
-  await context.test('对象、成员与独立控件的菜单按事件打开原图，查看不创建兼容卡或修改工程', () => withInspector(async page => {
+  await context.test('组件名与属性名组合搜索仅显示对应编辑区，清空后恢复折叠和原字段', () => withInspector(async page => {
+    for (const style of ['ui-inspector-groups', 'ui-object-components']) {
+      await page.addStyleTag({ content: readFileSync(new URL('../src/renderer/' + style + '.css', import.meta.url), 'utf8') });
+    }
+    const { project, root, title, image, button } = objectFixture();
+    const before = structuredClone(project);
+    await renderInspector(page, project, root);
+    const search = page.getByRole('searchbox', { name: '搜索控件属性', exact: true });
+    const titleCard = card(page, title);
+    const text = titleCard.getByLabel('文字', { exact: true });
+    await expect(text).toBeVisible();
+    const original = await text.elementHandle();
+    const effects = titleCard.locator('[data-ui-inspector-group="appearance-text-effects"]');
+    const background = group(page, 'member-' + title.id + '-appearance');
+    await background.locator(':scope > summary').click();
+    await expect(background).toHaveJSProperty('open', true);
+    await search.fill('标题 阴影柔化');
+    await expect(effects).toBeVisible();
+    await expect(effects).toHaveJSProperty('open', true);
+    await expect(background).toBeHidden();
+    await expect(card(page, image)).toBeHidden();
+    await expect(card(page, button)).toBeHidden();
+    await search.fill('插图 按下图标');
+    await expect(titleCard).toBeHidden();
+    await expect(card(page, image).locator('[data-ui-inspector-group="image-interaction-icons"]')).toHaveJSProperty('open', true);
+    await search.fill('更多交互设置');
+    await expect(group(page, 'interaction-more-' + button.id)).toHaveJSProperty('open', true);
+    await expect(card(page, image)).toBeHidden();
+    await search.fill('');
+    await expect(effects).toHaveJSProperty('open', false);
+    await expect(background).toBeVisible();
+    await expect(background).toHaveJSProperty('open', true);
+    await expect(text).toHaveValue(title.text);
+    assert.equal(await original.evaluate(element => element.isConnected), true);
+    await original.dispose();
+    await assertReadOnly(page, before);
+  }));
+
+  await context.test('同一对象的两个文字组件独立保留文字效果的折叠状态', () => withInspector(async page => {
+    const project = createProject();
+    const root = insertUiObject(project, 'ui:main', undefined, { name: '双栏标题' });
+    const first = addUiObjectComponent(project, 'ui:main', root.id, 'text', { name: '主标题' });
+    const second = addUiObjectComponent(project, 'ui:main', root.id, 'text', { name: '副标题' });
+    const before = structuredClone(project);
+    await renderInspector(page, project, root);
+    const effects = (member: UiComponent) => card(page, member).locator('[data-ui-inspector-group="appearance-text-effects"]');
+    await effects(first).locator(':scope > summary').click();
+    await expect(effects(first)).toHaveJSProperty('open', true);
+    await expect(effects(second)).toHaveJSProperty('open', false);
+    const search = page.getByRole('searchbox', { name: '搜索控件属性', exact: true });
+    await search.fill('文字效果');
+    await expect(effects(second)).toHaveJSProperty('open', true);
+    await search.clear();
+    await expect(effects(first)).toHaveJSProperty('open', true);
+    await expect(effects(second)).toHaveJSProperty('open', false);
+    await assertReadOnly(page, before);
+  }));
+
+  await context.test('对象和按钮组件菜单按显示、点击前和点击时事件打开原图，查看不创建兼容卡或修改工程', () => withInspector(async page => {
     const project = createProject('旧逻辑导航'), pageId = 'ui:main';
     const root = insertUiObject(project, pageId);
     const shown = createBlueprintGraph('ui', '显示回调'), clicked = createBlueprintGraph('ui', '点击回调');
@@ -249,16 +306,18 @@ test('redesigned inspector browser regressions', async context => {
     await assertReadOnly(page, project);
 
     const member = addUiObjectComponent(project, pageId, root.id, 'button');
-    const flat: UiComponent = { id: 'legacy_flat', kind: 'button', page: 'main', text: '独立按钮', x: 0, y: 0, width: .3, height: .1 };
-    project.ui.components.push(flat);
-    member.events = { beforeClick: clicked.id }; flat.events = { onClick: clicked.id };
-    for (const selected of [root, member, flat]) {
+    const other = insertUiObject(project, pageId, undefined, { name: '另一按钮', x: 0, y: 0, width: .3, height: .1 });
+    const button = addUiObjectComponent(project, pageId, other.id, 'button', { text: '确认' });
+    member.events = { beforeClick: clicked.id };
+    button.events = { onClick: clicked.id };
+    for (const selected of [root, member, other, button]) {
       await renderInspector(page, project, selected);
-      const standalone = selected === flat, menu = standalone ? objectMenu : card(page, member).locator('.ui-card-header-menu .ui-card-menu');
+      const target = selected === root || selected === member ? member : button;
+      const menu = card(page, target).locator('.ui-card-header-menu .ui-card-menu');
       await expect(oldCard).toHaveCount(0);
       await expect(editableOldSelectors).toHaveCount(0);
       await menu.locator('summary').click();
-      await menu.getByRole('menuitem', { name: standalone ? '打开点击时事件 · 点击回调' : '打开点击前事件 · 点击回调', exact: true }).click();
+      await menu.getByRole('menuitem', { name: target === member ? '打开点击前事件 · 点击回调' : '打开点击时事件 · 点击回调', exact: true }).click();
       assert.deepEqual(await page.evaluate(() => window.inspectorFixture.openedGraphs()), [['event', clicked.id]]);
       await assertReadOnly(page, project);
     }

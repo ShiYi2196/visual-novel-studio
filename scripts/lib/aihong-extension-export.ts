@@ -54,11 +54,12 @@ async function readSource(source: string): Promise<SourceProject> {
   const chosen = path.resolve(source);
   const info = await fs.lstat(chosen).catch(error => { if (missing(error)) throw new Error(`源工程不存在：${chosen}`); throw error; });
   await ordinaryPath(chosen);
-  const file = info.isDirectory() ? path.join(chosen, PROJECT_FILENAME) : chosen;
-  await ordinaryPath(file).catch(error => { if (missing(error)) throw new Error(`源工程不存在：${file}`); throw error; });
-  const identity = await fs.lstat(file);
+  const selectedFile = info.isDirectory() ? path.join(chosen, PROJECT_FILENAME) : chosen;
+  await ordinaryPath(selectedFile).catch(error => { if (missing(error)) throw new Error(`源工程不存在：${selectedFile}`); throw error; });
+  const identity = await fs.lstat(selectedFile);
   if (!identity.isFile() || identity.isSymbolicLink() || identity.size <= 0 || identity.size > MAX_PROJECT_BYTES) throw new Error('源工程必须是非空、大小不超过 32 MiB 的普通工程 JSON 文件。');
-  const root = await fs.realpath(path.dirname(file));
+  const file = await fs.realpath(selectedFile), root = path.dirname(file);
+  if (!sameIdentity(identity, await fs.lstat(file))) throw new Error('定位源工程时文件发生变化，请重新选择。');
   const published = await readPublishedProjectSource(file, candidate => readPlain(root, path.relative(root, candidate), MAX_PROJECT_BYTES)).catch(error => {
     if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ERR_ENCODING_INVALID_ENCODED_DATA') throw new Error('源工程不是有效的 UTF-8 JSON 文件，请选择已保存的普通工程。', { cause: error });
     throw error;

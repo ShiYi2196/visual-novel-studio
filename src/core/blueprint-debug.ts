@@ -20,15 +20,18 @@ const text = (value: unknown, length = 240): value is string => typeof value ===
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 const optionalText = (value: unknown) => value === undefined || text(value);
 function breakpoint(raw: unknown): raw is BlueprintBreakpoint { return object(raw) && text(raw.graphId) && !!raw.graphId && text(raw.nodeId) && !!raw.nodeId; }
-function frame(raw: unknown): raw is BlueprintTraceFrame {
+function frame(raw: unknown, index: number): raw is BlueprintTraceFrame {
   return object(raw) && count(raw.id) && text(raw.graphId) && optionalText(raw.pageId) && optionalText(raw.componentId) && optionalText(raw.trigger)
+    && (raw.objectEvent === undefined || index === 0 && raw.parentId === undefined && object(raw.objectEvent)
+      && text(raw.objectEvent.nodeId, 64) && !!raw.objectEvent.nodeId && text(raw.objectEvent.lineId, 64) && !!raw.objectEvent.lineId && count(raw.objectEvent.actionIndex))
     && optionalText(raw.callNodeId) && (raw.parentId === undefined || count(raw.parentId)) && (raw.pageInstance === undefined || count(raw.pageInstance));
 }
 const frames = (raw: unknown): raw is BlueprintTraceFrame[] => Array.isArray(raw) && raw.length <= 32 && raw.every(frame);
 function entry(raw: unknown): raw is BlueprintTraceEntry {
   if (!object(raw) || !text(raw.kind) || !kinds.has(raw.kind) || !count(raw.sequence) || typeof raw.time !== 'number' || !Number.isFinite(raw.time) || raw.time < 0 || !frames(raw.stack)) return false;
   for (const key of ['graphId', 'nodeId', 'pinId', 'sourceGraphId', 'sourceNodeId', 'sourcePinId', 'pageId', 'componentId', 'trigger', 'variableId', 'targetPageId', 'taskHandle']) if (!optionalText(raw[key])) return false;
-  if (raw.scope !== undefined && !['call', 'page', 'project', 'player'].includes(String(raw.scope))) return false;
+  if (raw.scope !== undefined && !['call', 'page', 'project', 'player', 'preference'].includes(String(raw.scope))) return false;
+  if (raw.scope === 'preference' && (raw.kind !== 'write' || !text(raw.variableId) || !raw.variableId)) return false;
   for (const key of ['pageInstance', 'targetPageInstance', 'invocationId']) if (raw[key] !== undefined && !count(raw[key])) return false;
   if (raw.reason !== undefined && !text(raw.reason, 4000)) return false;
   if (raw.available !== undefined && typeof raw.available !== 'boolean' || raw.valueTruncated !== undefined && typeof raw.valueTruncated !== 'boolean') return false;
@@ -47,7 +50,10 @@ export function parseBlueprintDebugPacket(raw: unknown, sessionId?: string): Blu
   // Reconstruct the allowlisted shape. Unknown fields never cross IPC, even if
   // they contain huge objects, prototype keys, or renderer-looking strings.
   const pick = <T extends object, K extends keyof T>(value: T, fields: readonly K[]): Pick<T, K> => Object.fromEntries(fields.filter(key => value[key] !== undefined).map(key => [key, value[key]])) as Pick<T, K>;
-  const copyFrames = (values: BlueprintTraceFrame[]) => values.map(value => pick(value, ['id', 'graphId', 'parentId', 'callNodeId', 'pageId', 'pageInstance', 'componentId', 'trigger']));
+  const copyFrames = (values: BlueprintTraceFrame[]) => values.map(value => ({
+    ...pick(value, ['id', 'graphId', 'parentId', 'callNodeId', 'pageId', 'pageInstance', 'componentId', 'trigger']),
+    ...(value.objectEvent && { objectEvent: pick(value.objectEvent, ['nodeId', 'lineId', 'actionIndex']) }),
+  }));
   const entryFields = ['sequence', 'time', 'kind', 'graphId', 'nodeId', 'pinId', 'value', 'available', 'valueTruncated', 'reason', 'sourceGraphId', 'sourceNodeId', 'sourcePinId', 'scope', 'variableId', 'targetPageId', 'targetPageInstance', 'pageId', 'pageInstance', 'componentId', 'trigger', 'invocationId', 'taskHandle'] as const;
   return {
     version: 1, sessionId: raw.sessionId, generation: raw.generation, revision: raw.revision, acknowledgement: raw.acknowledgement,

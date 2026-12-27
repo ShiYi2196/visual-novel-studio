@@ -10,15 +10,13 @@ import { resolveShowAction } from '../src/core/character-presets';
 import { createProject, type StageAction } from '../src/core/model';
 import { withAuthorWorkflowFormat } from '../src/core/project-format';
 import { saveProject } from '../src/desktop/project-store';
-import { buildProject, runRenpy } from '../src/runtime/service';
 import { launchDesktopFixture } from './lib/desktop-fixture';
-import { isolateRenpySaves } from './lib/renpy-saves';
 import { openStoryMode } from './lib/story-workspace';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
-const mode = process.argv[2]; assert.ok(mode === 'editor' || mode === 'native'); assert.ok(!process.env.VNS_INSTALLED_EXE);
+const mode = process.argv[2] ?? 'editor'; assert.equal(mode, 'editor'); assert.ok(!process.env.VNS_INSTALLED_EXE);
 const output = path.resolve(process.env.VNS_ARTIFACT_ROOT ?? 'artifacts/creator-backlog-2026-12-01', 'placement', mode + '-' + randomUUID());
-const source = path.join(output, 'source'), game = path.join(output, 'game'), sdk = process.env.VNS_RENPY_SDK ?? 'E:/Tools/renpy-8.5.3-sdk';
+const source = path.join(output, 'source');
 const project = createProject('构图与站位验收'); project.width = 800; project.height = 500;
 project.playerDefaults = { fullscreen: false, textSpeed: 0 };
 project.assets = [{ id: 'padded', name: '透明留白立绘', kind: 'image', width: 240, height: 440, path: 'padded.png', visibleBounds: { x: 20, y: 30, width: 120, height: 370 } }];
@@ -55,30 +53,16 @@ async function desktop(page: Page) {
   await panel.locator('summary').filter({ hasText: '变换 ·' }).click(); const actual = Number(await panel.getByLabel('缩放 %', { exact: true }).inputValue());
   assert.ok(Math.abs(actual - resolveShowAction(project, { ...steps[0].action, framingId: 'full', expressionId: 'base' }).scale * 100) < .001); await panel.screenshot({ path: path.join(shots, '03-manual.png') }); checks.push('演出面板切手动不跳位');
 }
-const originalSavePath = process.env.RENPY_PATH_TO_SAVES;
 try {
   await fs.mkdir(source, { recursive: true }); await fs.mkdir(shots, { recursive: true }); await fs.writeFile(path.join(source, 'padded.png'), PNG.sync.write(png));
   const valid = withAuthorWorkflowFormat(project);
   const projectFile = path.join(source, 'project.vns.json'); await saveProject(projectFile, valid);
-  if (mode === 'editor') {
-    const app = await launchDesktopFixture({ root: process.cwd(), projectFile, profile: path.join(output, 'profile'), sdkRoot: sdk });
-    try { const page = await app.firstWindow(); const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); await desktop(page); assert.deepEqual(errors, []); }
-    finally { await app.close(); }
-  } else {
-    await isolateRenpySaves(output);
-    const built = await buildProject({ project: valid, projectDir: source, outputDir: game, sdkRoot: sdk, development: true }); assert.ok(built.ok, built.log + JSON.stringify(built.diagnostics));
-    const cases = 'testsuite global:\n    teardown:\n        exit\n\ntestcase creator_placement:\n    click id "vn_main_start"\n' + steps.map(({ id, action }, index) => {
-      const pose = resolveShowAction(project, { ...action, expressionId: 'base' });
-      return `${index ? '    $ renpy.test.testmouse.click_mouse(1, 700, 100)\n' : ''}    pause until "Placement ${id}."\n    assert eval renpy.showing("vn_actor_actor")\n    assert eval max(abs(real - expected) for real, expected in zip(vn_actor_instances["vn_actor_actor"]["pose"][:3], (${pose.x}, ${pose.y}, ${pose.scale}))) < 0.000001\n` + (index === 0 || index === 3 || index === 8 ? `    $ renpy.screenshot(${JSON.stringify(path.join(shots, id + '.png').replaceAll('\\', '/'))})\n` : '');
-    }).join('');
-    await fs.writeFile(path.join(game, 'game/testcases.rpy'), cases); await fs.writeFile(path.join(output, 'testcases.rpy'), cases);
-    const native = await runRenpy(sdk, game, ['test', '--report-detailed'], { savedir: path.join(output, 'saves'), timeoutMs: 120000 }); await fs.writeFile(path.join(output, 'renpy.log'), native.log);
-    assert.equal(native.code, 0, native.log.slice(-3500)); assert.match(native.log, /Assertions\s*:\s*18\s*\|\s*18 passed/); checks.push('9 个实际显示姿态与预演一致，18 条原生断言');
-  }
+  const app = await launchDesktopFixture({ root: process.cwd(), projectFile, profile: path.join(output, 'profile') });
+  try { const page = await app.firstWindow(); const errors: string[] = []; page.on('pageerror', error => errors.push(error.message)); await desktop(page); assert.deepEqual(errors, []); }
+  finally { await app.close(); }
   report.status = 'passed';
 } catch (error) { report.status = 'failed'; report.error = String(error); throw error; }
 finally {
-  if (originalSavePath === undefined) delete process.env.RENPY_PATH_TO_SAVES; else process.env.RENPY_PATH_TO_SAVES = originalSavePath;
-  const cleanup = await cleanVerificationDirectories(output, ['source', 'profile', 'game', 'saves', 'renpy-saves']); report.cleanup = cleanup;
+  const cleanup = await cleanVerificationDirectories(output, ['source', 'profile']); report.cleanup = cleanup;
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2)); console.log(output); assert.deepEqual(cleanup.errors, []);
 }

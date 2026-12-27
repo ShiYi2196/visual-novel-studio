@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBlueprintGraph } from '../src/core/blueprint';
-import { blueprintFromPerformance } from '../src/core/blueprint-authoring';
 import { defaultShowCharacter, resolveShowTarget } from '../src/core/character-presets';
 import { characterDefaultExpression, restoredCharacterDefaultExpression, characterLegacyBlueprint, characterDeletionDependents, removeUnreferencedCharacter } from '../src/core/character-legacy';
 import { createProject, effectiveCharacter, projectSchema } from '../src/core/model';
 import { mutateProject } from '../src/core/project-mutation';
 import { applyTextScript, projectToText } from '../src/core/text-script';
 import { validateProject } from '../src/core/validate';
-import { createBlueprintRuntime } from '../src/runtime/blueprint-runtime';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject('旧角色关联');
@@ -25,18 +22,6 @@ function fixture() {
   const passage = project.nodes.find(node => node.kind === 'passage')!;
   passage.lines = [{ id: 'first_line', speakerId: 'child', text: '测试', actions: [defaultShowCharacter({ characterId: 'child', expressionId: 'normal' })] }];
   return { project, graph, passage };
-}
-
-function compiledStory(project: ReturnType<typeof createProject>) {
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(problem => problem.severity === 'error'), []);
-  return compiled.files['game/story.rpy'];
-}
-
-function runtimeCharacter(runtime: string, characterId: string) {
-  const match = runtime.match(new RegExp(`"${characterId}": (\\{[^\\n]*?\\})(?=, "(?:parent|child|grandchild|independent)": |\\}\\n)`));
-  assert.ok(match, `runtime table contains ${characterId}`);
-  return match[1];
 }
 
 test('default expression reads inherited effective value and restore never writes while browsing', () => {
@@ -118,38 +103,6 @@ test('schema and text save preserve local disable without adding flags to ordina
   assert.equal(restored.project.characters.find(character => character.id === 'child')?.blueprintDisabled, true);
   assert.equal(Object.hasOwn(restored.project.characters.find(character => character.id === 'independent')!, 'blueprintDisabled'), false);
   assert.throws(() => projectSchema.parse({ ...project, characters: [{ ...project.characters[1], blueprintDisabled: false }] }));
-});
-
-test('compiled explicit shows and runtime automatic/blueprint shows respect disable and restoration', () => {
-  const { project, graph, passage } = fixture();
-  const wrapper = blueprintFromPerformance(project, [defaultShowCharacter({ characterId: 'child' })], '新显示角色蓝图');
-  project.blueprints.push(wrapper);
-  passage.lines.push({ id: 'automatic_line', speakerId: 'child', text: '自动显示', actions: [defaultShowCharacter()] }, { id: 'blueprint_line', text: '蓝图显示', actions: [{ kind: 'blueprint', blueprintId: wrapper.id }] });
-  const enabled = compiledStory(project);
-  assert.match(enabled, /call vn_blueprint_old_character_graph from vn_character_blueprint_child/);
-  assert.match(enabled, /call expression vn_bp_character_label\(vn_current_speaker\)/);
-  assert.match(enabled, /call expression vn_bp_character_label\(\("child" or vn_current_speaker\)\)/);
-  project.characters[1].blueprintDisabled = true;
-  const stopped = compiledStory(project);
-  assert.doesNotMatch(stopped, /call vn_blueprint_old_character_graph from vn_character_blueprint_child/);
-  assert.match(stopped, /vn_bp_show\("child", "normal"/, 'portrait display remains active');
-  assert.match(runtimeCharacter(createBlueprintRuntime(project), 'child'), /"blueprint": None/);
-  assert.match(runtimeCharacter(createBlueprintRuntime(project), 'parent'), new RegExp(`"blueprint": "${graph.id}"`));
-  delete project.characters[1].blueprintDisabled;
-  assert.match(compiledStory(project), /call vn_blueprint_old_character_graph from vn_character_blueprint_child/);
-  assert.match(runtimeCharacter(createBlueprintRuntime(project), 'child'), new RegExp(`"blueprint": "${graph.id}"`));
-});
-
-test('local root disable and inherited disable both change generated runtime tables without hiding portraits', () => {
-  const { project, passage } = fixture();
-  passage.lines[0].actions = [defaultShowCharacter({ characterId: 'parent', expressionId: 'normal' })];
-  project.characters[0].blueprintDisabled = true;
-  const stopped = compiledStory(project);
-  assert.doesNotMatch(stopped, /call vn_blueprint_old_character_graph from vn_character_blueprint_parent/);
-  assert.match(stopped, /vn_bp_show\("parent", "normal"/);
-  for (const id of ['parent', 'child', 'grandchild']) assert.match(runtimeCharacter(createBlueprintRuntime(project), id), /"blueprint": None/);
-  delete project.characters[0].blueprintDisabled;
-  assert.match(compiledStory(project), /call vn_blueprint_old_character_graph from vn_character_blueprint_parent/);
 });
 
 test('deletion guard includes indirect dependents and leaves the project intact in a transaction', () => {

@@ -1,8 +1,7 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import test from 'node:test';
-import { blueprintNodeDefaults, createBlueprintGraph, synchronizeBlueprintNodeValuePins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintNodeValuePins, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { editBlueprintClickPlanSource } from '../src/core/blueprint-click-plan-source';
 import { interactionBlueprintPins } from '../src/core/blueprint-interaction';
 import { interactionBlueprintProblems } from '../src/core/blueprint-interaction-validation';
@@ -10,16 +9,13 @@ import { unknownBlueprintValue } from '../src/core/blueprint-static-values';
 import { blueprintTaskProblems } from '../src/core/blueprint-tasks';
 import { componentClosingOperations } from '../src/core/component-v2-execution';
 import { createProject, type BlueprintGraph, type BlueprintNode, type Project } from '../src/core/model';
+import { previewActionContext, previewActionRunner } from '../src/core/preview-actions';
 import { requireProjectFormat, uiInteractionProjectFormat } from '../src/core/project-format';
-import { createUiActionModule } from '../src/core/ui-action-module';
+import { createUiActionModule, uiActionModuleEntry, uiActionModuleResult } from '../src/core/ui-action-module';
+import { uiClickStepOutputsBefore } from '../src/core/ui-click-steps';
 import { uiClickPlanUsageCount } from '../src/core/ui-click-steps-authoring';
 import { uiInteractionNodeTypes } from '../src/core/ui-interaction-stack-schema';
 import { uiPageClosedOperationProblem } from '../src/core/ui-page-interface';
-import { createBlueprintAsyncProgram } from '../src/runtime/blueprint-async-program';
-import { blueprintAsyncRuntime } from '../src/runtime/blueprint-async-runtime';
-import { blueprintInteractionArguments, blueprintInteractionSlot } from '../src/runtime/blueprint-interaction';
-import { blueprintInvocationRuntime } from '../src/runtime/blueprint-invocation-runtime';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject('弹窗交互测试');
@@ -55,15 +51,11 @@ test('自定义弹窗不合成 message/confirmed，只传本次显式提供的�
   assert.deepEqual(issues(project, graph, open), ['缺少必填输入「数量」。']);
   open.properties.arg_amount = 0;
   assert.deepEqual(issues(project, graph, open), []);
-  assert.equal(blueprintInteractionArguments(graph, open, id => `read_${id}`), '{"amount": read_arg_amount}');
   open.properties.arg_note = '';
-  assert.equal(blueprintInteractionArguments(graph, open, id => `read_${id}`), '{"amount": read_arg_amount, "note": read_arg_note}');
   const finish = node('finishDataDialog', { pageId: 'request', actionId: 'defer' });
   assert.deepEqual(finish.pins.map(pin => pin.id), ['exec_in', 'out_price', 'exec_out']);
-  assert.equal(blueprintInteractionArguments(graph, finish, () => 'implicit'), '{}');
   const literal = node('literal', { value: 0 });
   graph.links.push({ id: 'price_link', fromNodeId: literal.id, fromPinId: 'value', toNodeId: finish.id, toPinId: 'out_price' });
-  assert.equal(blueprintInteractionArguments(graph, finish, () => '0'), '{"price": 0}');
   assert.deepEqual(issues(project, graph, finish), []);
   literal.properties.value = false;
   assert.match(issues(project, graph, finish).join(), /最终价格.*类型/);
@@ -183,20 +175,26 @@ test('共享更新复核包含间接调用和事件图所属方案，拒绝时�
   assert.deepEqual(compatible.ui.clickPlans!.find(plan => plan.id === original.id)!.steps, edited.steps);
 });
 
-test('编译把弹窗句柄写入调用帧后再等待；原任务失效或强制关闭不会发布结果', () => {
+test('预演等待数据弹窗返回后写入价格，父页关闭或导航中断时不发布结果', () => {
   const { project, graph, node } = fixture(), open = node('openDataDialog', { pageId: 'request', arg_amount: 0 });
-  graph.links.push({ id: 'entry_link', fromNodeId: graph.nodes[0].id, fromPinId: 'exec', toNodeId: open.id, toPinId: 'exec_in' });
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const source = Object.values(compiled.files).join('\n');
-  const start = source.indexOf(' = vn_ui_dialog_begin("request", {"amount": 0}, task=vn_bp_task)');
-  assert.ok(start !== -1);
-  const steps = source.slice(start);
-  const capture = steps.indexOf('vn_bp_capture_local("' + blueprintInteractionSlot(open.id, 'handle') + '"'), wait = steps.indexOf('vn_ui_interaction_wait("dialog"'), check = steps.indexOf('if not vn_bp_task_alive(vn_bp_task):', wait), forced = steps.indexOf('not in ("completed", "cancelled"):', check), result = steps.indexOf('vn_bp_capture_local("' + blueprintInteractionSlot(open.id, 'out_price') + '"');
-  assert.ok(capture >= 0 && capture < wait && wait < check && check < forced && forced < result);
+  project.variables.push({ id: 'paid', name: '支付金额', type: 'number', initial: -1, persistent: false });
+  const write = node('setVariable', { variableId: 'paid' });
+  assert.equal(connectBlueprintPins(graph, graph.nodes[0].id, 'exec', open.id, 'exec_in'), undefined);
+  assert.equal(connectBlueprintPins(graph, open.id, 'exec_out', write.id, 'exec_in'), undefined);
+  assert.equal(connectBlueprintPins(graph, open.id, 'out_price', write.id, 'value'), undefined);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+  for (const reason of ['completed', 'parentClosed', 'navigated'] as const) {
+    const context = previewActionContext(project);
+    const { iterator } = previewActionRunner(project, [{ kind: 'blueprint', blueprintId: graph.id }], context);
+    assert.deepEqual(iterator.next(), { done: false, value: { kind: 'dataDialog', pageId: 'request', inputs: { amount: 0 } } });
+    assert.equal(context.variables.paid, -1);
+    assert.equal(iterator.next({ reason, result: '', actionId: 'exchange', outputs: { price: 17 } }).done, true);
+    assert.equal(context.incomplete, false);
+    assert.equal(context.variables.paid, reason === 'completed' ? 17 : -1);
+  }
 });
 
-test('后台审计和生成代码选择动作模块指定的事件，包含分支中的脚本动作并保留实际输出 ID', () => {
+test('按动作模块指定的入口审计后台任务，蓝图和脚本输出仅在所属分支内可见', () => {
   const { project } = fixture();
   const moduleId = createUiActionModule(project, 'blueprint'), scriptId = createUiActionModule(project, 'script');
   const graph = project.blueprints.find(item => item.id === moduleId)!, script = project.blueprints.find(item => item.id === scriptId)!;
@@ -206,70 +204,21 @@ test('后台审计和生成代码选择动作模块指定的事件，包含分�
   graph.componentDefinition.events!.push({ id: 'alternate', event: 'show', entryNodeId: second.id });
   graph.actionModule!.eventId = 'alternate'; graph.links.push({ id: 'unsafe_path', fromNodeId: second.id, fromPinId: 'exec', toNodeId: unsafe.id, toPinId: 'exec_in' });
   assert.deepEqual(blueprintTaskProblems(project, graph.id), []);
-  assert.ok(blueprintTaskProblems(project, graph.id, second.id).some(problem => problem.nodeId === unsafe.id));
-  project.ui.clickPlans = [{ id: 'nested', version: 1, name: '分支调用', steps: [{ id: 'test', kind: 'condition', condition: { version: 1, type: 'boolean', base: { kind: 'literal', value: true } }, branches: [{ value: true, steps: [{ id: 'typed', kind: 'module', graphId: moduleId }, { id: 'restricted', kind: 'module', graphId: scriptId }] }] }] }];
-  const program = createBlueprintAsyncProgram(project, () => undefined);
-  assert.ok(program.includes('"entry": "' + second.id + '"'));
-  assert.ok(program.includes('result = vn_component_script_execute("' + scriptId + '", vn_bp_frame.get("arguments", {}))'));
-  assert.ok(program.includes('vn_bp_capture_local("vn_bp_out_' + scriptId + '_' + script.exposedOutputs[0].id + '", result)'));
-});
-
-const pythonBlock = (script: string) => script.split('init python:\n')[1].split('\nlabel ')[0].split('\n').map(line => line.slice(4)).join('\n');
-
-test('后台执行器恢复串行化的原句柄，各调用帧隔离，亲本失效不再运行下一节点', () => {
-  const source = `from types import SimpleNamespace as NS
-import pickle
-renpy = NS(retain_after_load=lambda:None, game=NS(contexts=[object()]), store=NS())
-config = NS(after_load_callbacks=[])
-vn_bp_frame, vn_bp_task, vn_bp_frame_serial = None, None, 0
-vn_bp_live_frames, vn_bp_async_tasks, vn_ui_animations, vn_bp_async_finished_serial = {}, {}, {}, 0
-${pythonBlock(blueprintInvocationRuntime)}
-${pythonBlock(blueprintAsyncRuntime)}
-def vn_ui_animation_tick(restart): pass
-def vn_parameter_flush_animations(): pass
-def vn_bp_task_alive(task): return task['epoch'] == epochs[task['owner']]
-epochs, opened, consumed, published, receipts = {}, [], [], {}, {}
-def ask(entry):
-    assert entry == 'exec_in'
-    handle = 'dialog:' + vn_bp_task['owner']
-    opened.append(handle)
-    return ('interaction', 'dialog', handle, ['price'])
-def read(entry):
-    owner = vn_bp_task['owner']
-    published[owner] = [vn_bp_interaction_value('vn_bp_interaction_' + port + '_ask') for port in ('reason','actionId','out_price')]
-    return ('return',)
-def vn_ui_dialog_result(handle, consume=False):
-    if handle not in receipts: return None
-    if not consume: return receipts[handle]
-    consumed.append(handle)
-    return receipts.pop(handle)
-vn_bp_async_graphs = {'worker': dict(entry='ask', inputs={}, outputs={}, defaults={}, links={'ask':{'exec_out':['read','exec_in']}})}
-vn_bp_async_steps = {('worker','ask'):ask, ('worker','read'):read}
-def start(handle, serial):
-    epochs[handle] = 1
-    vn_bp_async_tasks[handle] = dict(version=1, handle=handle, serial=serial, graph='worker', arguments={}, task=dict(owner=handle,epoch=1), status='running', steps=0, stack=[])
-    assert vn_bp_async_step(handle, 1)
-    assert vn_bp_async_tasks[handle]['wait']['handle'] == 'dialog:' + handle
-    assert not vn_bp_async_step(handle, 1)
-for serial, handle in enumerate(('first', 'second', 'vanished', 'forced')): start(handle, serial)
-vn_bp_async_tasks = pickle.loads(pickle.dumps(vn_bp_async_tasks))
-def deliver(handle, reason, action, amount):
-    receipts['dialog:' + handle] = dict(reason=reason, actionId=action, outputs=dict(price=amount))
-    assert vn_bp_async_step(handle, 2)
-deliver('second', 'completed', 'exchange', 0)
-deliver('first', 'cancelled', 'cancel', 3)
-deliver('forced', 'navigated', '', 88)
-epochs['vanished'] += 1
-deliver('vanished', 'completed', 'exchange', 99)
-for handle in ('first','second'): assert vn_bp_async_step(handle, 2)
-assert published == {'first':['cancelled','cancel',3], 'second':['completed','exchange',0]}, published
-assert consumed == ['dialog:second','dialog:first','dialog:forced'], consumed
-assert len(opened) == len(set(opened)) == 4
-assert vn_bp_async_tasks['vanished']['reason'] == 'ownerClosed'
-assert vn_bp_async_tasks['forced']['reason'] == 'navigated'
-assert not vn_bp_async_step('second', 3) and not vn_bp_live_frames
-`;
-  const python = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(python, ['-B', '-X', 'utf8', '-'], { input: source, encoding: 'utf8', windowsHide: true });
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  const entry = uiActionModuleEntry(graph);
+  assert.equal(entry?.entryNodeId, second.id);
+  assert.ok(blueprintTaskProblems(project, graph.id, entry?.entryNodeId).some(problem => problem.nodeId === unsafe.id));
+  assert.equal(uiActionModuleEntry(script)?.scriptFunction, 'on_click');
+  project.ui.clickPlans = [{ id: 'nested', version: 1, name: '分支调用', steps: [
+    { id: 'test', kind: 'condition', condition: { version: 1, type: 'boolean', base: { kind: 'literal', value: true } }, branches: [{ value: true, steps: [
+      { id: 'typed', kind: 'module', graphId: moduleId }, { id: 'restricted', kind: 'module', graphId: scriptId }, { id: 'inside', kind: 'noop' },
+    ] }] },
+    { id: 'outside', kind: 'noop' },
+  ] }];
+  const plan = project.ui.clickPlans[0];
+  const ports = (stepId: string) => uiClickStepOutputsBefore(project, plan, stepId).map(port => [port.stepId, port.output.id]);
+  assert.deepEqual(ports('inside'), [['test', 'value'], ['typed', 'allow'], ['restricted', 'result']]);
+  assert.deepEqual(ports('outside'), [['test', 'value']]);
+  assert.deepEqual(uiActionModuleResult(graph, { allow: true }), { allow: true, outputs: { allow: true } });
+  assert.deepEqual(uiActionModuleResult(script, { result: false }), { allow: false, outputs: { result: false } });
+  assert.throws(() => uiActionModuleResult(script, { allow: true }), /未声明/);
 });

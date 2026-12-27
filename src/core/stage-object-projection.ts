@@ -1,7 +1,8 @@
 import { actorInstanceReferences, actorKey } from './actor-instance';
 import { actionSchema, effectiveCharacter, projectSchema, type Project, type VisualObject } from './model';
 import { projectGraphs } from './project-resources';
-import { stageObjectId, type StageObjectTarget } from './stage-object-schema';
+import { stageObjectId, stageObjectTargetKey, type StageObjectTarget } from './stage-object-schema';
+import { textCommandAction } from './text-script';
 
 export interface ProjectStageObject {
   id: string;
@@ -16,13 +17,20 @@ export interface ProjectStageObject {
 function visualActions(project: Project): VisualObject[] {
   const actions: VisualObject[] = [], add = (action: unknown) => {
     const result = actionSchema.safeParse(action);
-    if (result.success && result.data.kind === 'visual') actions.push(result.data);
+    if (!result.success) return;
+    if (result.data.kind === 'visual') actions.push(result.data);
+    if (result.data.kind === 'linePerformance') for (const cue of result.data.cues) if (cue.action.kind === 'visual') actions.push(cue.action);
   };
+  const command = (source: string) => add(textCommandAction(project, source));
   for (const node of project.nodes) if (node.kind === 'passage') for (const line of node.lines) line.actions.forEach(add);
   for (const scene of project.scenes) scene.entryActions?.forEach(add);
-  for (const effect of project.effects) effect.actions?.forEach(add);
+  for (const effect of project.effects) {
+    effect.actions?.forEach(add);
+    effect.commands.forEach(command);
+  }
   for (const character of project.characters) for (const feature of effectiveCharacter(project, character.id)?.features ?? []) feature.actions?.forEach(add);
   for (const graph of projectGraphs(project)) for (const node of graph.nodes) {
+    if (node.type === 'sceneAction' && typeof node.properties.command === 'string') command(node.properties.command);
     const source = node.properties.action;
     if (typeof source === 'string') { try { add(JSON.parse(source)); } catch { continue; } }
     else if (source) add(source);
@@ -48,7 +56,8 @@ export function projectStageObjects(project: Project): ProjectStageObject[] {
 }
 
 export function stageObjectReferenceProblem(project: Project, target: StageObjectTarget): string | undefined {
-  return projectStageObjects(project).some(item => item.id === stageObjectId(target)) ? undefined : '此舞台对象在工程中已不存在，请重新连接。';
+  const key = stageObjectTargetKey(target);
+  return projectStageObjects(project).some(item => stageObjectTargetKey(item.target) === key) ? undefined : '此舞台对象在工程中已不存在，请重新连接。';
 }
 
 export function stageObjectProjectIsValid(project: unknown): boolean {

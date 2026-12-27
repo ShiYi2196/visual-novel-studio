@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createProject, newNode, projectSchema, type Project, type StoryNode } from '../src/core/model';
 import { expandEffect, applyTextScript, projectToText, textCommandAction, textReference } from '../src/core/text-script';
 import { extractDocxText } from '../src/desktop/text-import';
-import { compileProject } from '../src/runtime/compiler';
+import { compileGodotStory } from '../src/runtime/godot-story';
 import { endingPerformanceNodes } from '../src/core/ending-performance';
 
 function crc32(bytes: Buffer): number {
@@ -94,7 +94,11 @@ test('conditions declare readable branches and survive editing and a round trip'
   assert.ok(updated?.kind === 'condition');
   assert.equal(updated.condition.kind === 'compare' && updated.condition.value, 2);
   assert.equal(updated.yes, node.yes); assert.equal(updated.no, node.no);
-  assert.deepEqual(compileProject(edited.project).diagnostics.filter(issue => issue.severity === 'error'), []);
+  const { book, diagnostics } = compileGodotStory(edited.project, {}, 'text-condition');
+  assert.deepEqual(diagnostics, []);
+  const branch = book.nodes[updated.id];
+  assert.deepEqual(branch?.condition, updated.condition);
+  assert.deepEqual([branch?.yes, branch?.no], [node.yes, node.no]);
 });
 
 test('compound conditions and empty branches round trip without losing configuration', () => {
@@ -421,11 +425,11 @@ test('统一跳转跨章节选择小章节入口且保留后续正文声明', ()
   assert.equal(before.next, 'node_arrival');
   assert.ok(parsed.project.nodes.some(node => node.id === 'node_unused'));
   assert.equal(parsed.project.scenes.find(scene => scene.id === 'scene_home')?.chapterId, 'chapter_home');
-  const compiled = compileProject(parsed.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const block = compiled.files['game/story.rpy'].split(`label vn_line_${before.id}_${before.lines.at(-1)!.id}:`)[1].split('\nlabel ')[0];
-  assert.match(block, /jump vn_node_node_arrival/);
-  assert.doesNotMatch(block, /jump vn_node_node_unused/);
+  const { book, diagnostics } = compileGodotStory(parsed.project, {}, 'text-jump');
+  assert.deepEqual(diagnostics, []);
+  assert.equal(book.nodes[before.id]?.next, 'node_arrival');
+  assert.equal(book.nodes.node_arrival?.lines?.[0].text, '终于回家了。');
+  assert.equal(book.nodes.node_unused, undefined);
   const repeated = applyTextScript(parsed.project, projectToText(parsed.project));
   assert.equal((repeated.project.nodes.find(node => node.id === before.id) as typeof before).next, 'node_arrival');
 });
@@ -447,7 +451,10 @@ test('导入正文可跳转既有场景，只保留入口可达依赖并保持�
   assert.deepEqual(second.issues, []);
   assert.deepEqual(second.project.nodes, result.project.nodes);
   projectSchema.parse(second.project);
-  assert.deepEqual(compileProject(second.project).diagnostics.filter(issue => issue.severity === 'error'), []);
+  const { book, diagnostics, media } = compileGodotStory(second.project, {}, 'text-import');
+  assert.deepEqual(diagnostics, []);
+  assert.equal(book.nodes.show_dialogue?.next, 'show_end');
+  assert.ok(media.has('asset_bg'));
 });
 
 test('源行映射使用最终稳定对白身份，并记录各动作指令的预览边界', () => {

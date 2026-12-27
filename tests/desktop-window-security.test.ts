@@ -79,7 +79,11 @@ test('registry denies unregistered windows, wrong roles, subframes and navigatio
 
 test('secondary windows cannot bypass the main editor through initial, autosave, text import or native trust IPC', () => {
   const registry = new DesktopWindowRegistry(), { ipc, handles } = ipcFixture(registry);
-  const protectedChannels = ['studio:initial', 'studio:autosave', 'studio:project-recover', 'studio:import-text', 'studio:save', 'studio:preview', 'studio:resources-import', 'studio:runtime-extensions-trust', 'studio:editor-plugins-enable'] as const;
+  const protectedChannels = [
+    'studio:initial', 'studio:autosave', 'studio:project-recover', 'studio:import-text', 'studio:save',
+    'studio:preview', 'studio:preview-control', 'studio:preview-reading', 'studio:preview-viewport', 'studio:blueprint-debug-control',
+    'studio:resources-import', 'studio:export-check', 'studio:editor-plugins-enable',
+  ] as const;
   let executions = 0;
   for (const channel of protectedChannels) ipc.handle(channel, () => { executions++; return 'accepted'; });
   for (const role of roles) {
@@ -92,6 +96,9 @@ test('secondary windows cannot bypass the main editor through initial, autosave,
     }
   }
   assert.equal(executions, protectedChannels.length);
+  for (const retired of ['studio:runtime-extensions-trust', 'studio:runtime-extensions-list']) {
+    assert.equal(Object.hasOwn(desktopInvokeRoles, retired), false);
+  }
   assert.throws(() => ipc.handle('studio:future-unguarded' as keyof typeof desktopInvokeRoles, () => undefined), /尚未声明/);
 });
 
@@ -100,7 +107,7 @@ test('secondary windows retain their specific context and mediated actions witho
   const required = {
     assistant: ['studio:ai-context-get', 'studio:ai-config', 'studio:ai-conversation-save', 'studio:ai-attachments-choose', 'studio:ai-request', 'studio:ai-editor-action', 'studio:ai-close-ready'],
     preview: ['studio:ui-preview-get', 'studio:ui-preview-action', 'studio:ui-preview-close'],
-    extensions: ['studio:extensions-window-get', 'studio:extensions-list', 'studio:extensions-source', 'studio:extensions-window-action', 'studio:editor-plugins-list', 'studio:editor-plugins-cancel', 'studio:runtime-extensions-list'],
+    extensions: ['studio:extensions-window-get', 'studio:extensions-list', 'studio:extensions-source', 'studio:extensions-window-action', 'studio:editor-plugins-list', 'studio:editor-plugins-cancel'],
     content: ['studio:content-window-get', 'studio:content-window-action', 'studio:content-window-close', 'studio:image-copy', 'studio:audio-copy'],
   } as const;
   for (const channel of new Set(Object.values(required).flat())) ipc.handle(channel, () => 'allowed');
@@ -145,6 +152,24 @@ test('unauthorized one-way replies are ignored before they can settle a pending 
   for (const listener of messages.values()) listener(editor.event as IpcMainEvent);
   assert.equal(settled, 2);
   assert.throws(() => ipc.on('studio:future-reply' as keyof typeof desktopSendRoles, () => undefined), /尚未声明/);
+});
+
+test('界面预览操作回执只接受编辑器主框架，错误来源的回执不影响后续请求', () => {
+  const registry = new DesktopWindowRegistry(), { ipc, messages, handles } = ipcFixture(registry);
+  let accepted = 0;
+  ipc.on('studio:ui-preview-action-result', () => { accepted++; });
+  ipc.handle('studio:ui-preview-get', () => 'current-session');
+  const receive = messages.get('studio:ui-preview-action-result')!;
+  for (const role of roles) {
+    const fixture = senderFixture(role === 'preview' ? entry + '#ui-preview' : entry);
+    registry.register(fixture.sender, role, entry);
+    const before = accepted;
+    assert.doesNotThrow(() => receive({ ...fixture.event, senderFrame: null } as IpcMainEvent, {}));
+    assert.equal(accepted, before);
+    receive(fixture.event as IpcMainEvent, {});
+    assert.equal(accepted, before + (role === 'editor' ? 1 : 0));
+    if (role === 'preview') assert.equal(handles.get('studio:ui-preview-get')!(fixture.event), 'current-session');
+  }
 });
 
 test('all registered windows share navigation, frame, popup and teardown protections', () => {

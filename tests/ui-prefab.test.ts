@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProject, projectSchema, type Project, type UiComponent, type UiPrefabInstance } from '../src/core/model';
+import { createProject, projectSchema, type Project, type UiPrefabInstance } from '../src/core/model';
 import { createUiPrefab, detachUiPrefabInstance, instantiateUiPrefab, removeUiPrefab } from '../src/core/ui-prefab';
 import { planUiPrefabUpdate, restoreUiPrefabField, setUiPrefabExposedField, setUiPrefabInstanceField, uiPrefabFieldValue, uiPrefabOverrides, updateUiPrefabFromInstance, updateUiPrefabInstance } from '../src/core/ui-prefab-update';
 import { captureUiSelection, pasteUiSelection } from '../src/core/ui-component-clipboard';
@@ -13,18 +13,23 @@ import { removeUiObject } from '../src/core/ui-hierarchy-edit';
 import { behaviorScriptPins, compileBehaviorScript, defaultUiBehaviorScript } from '../src/core/behavior-script';
 import { keepPageVariation, visiblePage } from '../src/core/extension-pages';
 import { parameterUsages } from '../src/core/parameter-usages';
-import { addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
+import { addUiObjectComponent, addUiObjectPageMedia, insertUiObject } from '../src/core/ui-objects';
 import { dialogueIndicatorSetting } from '../src/core/ui-page-media';
 import { addUiAudioSource } from '../src/core/ui-audio-source';
 import { createUiPageParameter } from '../src/core/ui-page-interface';
+import { uiPrefabFieldChoices } from '../src/core/ui-prefab-fields';
+import { placeUiPrefab } from '../src/core/ui-prefab-placement';
+import { mutateProject } from '../src/core/project-mutation';
 
 function fixture() {
   const project = createProject('预制体测试');
   const rect = { x: .1, y: .1, width: .3, height: .2 };
-  const root: UiComponent = { ...rect, id: 'card', page: 'main', kind: 'panel', text: '', name: '卡片' };
-  const title: UiComponent = { ...rect, id: 'title', parentId: root.id, page: 'main', kind: 'text', text: '来源标题', name: '标题', style: { fontSize: 24, textColor: '#ffffff' } };
-  const button: UiComponent = { ...rect, id: 'button', parentId: root.id, page: 'main', kind: 'button', text: '点我' };
-  project.ui.components = [root, title, button]; project.ui.pages = { main: { layout: 'custom' } };
+  project.ui.pages = { main: { layout: 'custom' } };
+  const root = insertUiObject(project, 'ui:main', undefined, { ...rect, name: '卡片' });
+  const heading = insertUiObject(project, 'ui:main', undefined, { ...rect, parentId: root.id, name: '标题' });
+  const title = addUiObjectComponent(project, 'ui:main', heading.id, 'text', { text: '来源标题', style: { fontSize: 24, textColor: '#ffffff' } });
+  const action = insertUiObject(project, 'ui:main', undefined, { ...rect, parentId: root.id, name: '点我' });
+  const button = addUiObjectComponent(project, 'ui:main', action.id, 'button');
   project.variables = [{ id: 'score', name: '分数', type: 'number', initial: 0, persistent: false }, { id: 'other_score', name: '另一个分数', type: 'number', initial: 0, persistent: false }];
   const graph = createBlueprintGraph('ui', '点击卡片'); graph.uiPageId = 'ui:main'; graph.uiInstanceId = 'base'; graph.callName = '点卡';
   const event = blueprintNodeDefaults('eventClick'), write = blueprintNodeDefaults('setVariable');
@@ -38,8 +43,103 @@ function fixture() {
   const instance = project.ui.prefabInstances!.find(instance => instance.rootId === first)!;
   const other = project.ui.prefabInstances!.find(instance => instance.rootId === second)!;
   const titleTemplate = prefab.components.find(component => component.text === '来源标题')!;
-  return { project, prefab, first, second, instance, other, titleTemplate };
+  return { project, root, title, button, prefab, first, second, instance, other, titleTemplate };
 }
+
+test('制作时公开原对象上的字段，放入后保留空文字、零和关闭，更新及恢复使用独立基线', () => {
+  const { project, root, title } = fixture();
+  const prefab = createUiPrefab(project, 'ui:main', [root.id], '积分卡', [
+    { componentId: title.id, path: 'text', name: '卡片文字' },
+    { componentId: root.id, path: 'style.opacity', name: '整体不透明度' },
+    { componentId: root.id, path: 'visible', name: '初始显示' },
+  ]);
+  const [heading, opacity, visible] = prefab.exposed;
+  assert.notEqual(heading.componentId, title.id);
+  assert.equal(visible.componentId, prefab.rootId);
+  assert.equal(prefab.revision, 1);
+  const initial = structuredClone(project);
+  let rootId = '';
+  const placed = mutateProject(project, draft => {
+    rootId = placeUiPrefab(draft, prefab.id, 'ui:main', {
+      bindings: {}, create: { score: '第二张卡分数' }, fields: { [heading.id]: '', [opacity.id]: 0, [visible.id]: false },
+    });
+  });
+  assert.deepEqual(project, initial);
+  const instance = placed.ui.prefabInstances!.find(item => item.rootId === rootId)!;
+  const parameter = placed.variables.find(item => item.id === instance.bindings.score)!;
+  assert.equal(parameter.name, '第二张卡分数');
+  assert.equal(parameter.initial, 0);
+  assert.equal(parameter.persistent, false);
+  const rootCopy = placed.ui.components.find(item => item.id === rootId)!;
+  assert.equal(rootCopy.visible, false);
+  assert.equal(rootCopy.style?.opacity, 0);
+  const textId = instance.ids[heading.componentId];
+  assert.equal(placed.ui.components.find(item => item.id === textId)!.text, '');
+  const graph = placed.blueprints.find(item => item.id === instance.ids[prefab.graphs[0].id])!;
+  assert.equal(graph.nodes.find(node => node.type === 'setVariable')!.properties.variableId, parameter.id);
+  assert.equal(instance.baseline.components.find(item => item.id === heading.componentId)!.text, '来源标题');
+  const reopened = projectSchema.parse(JSON.parse(JSON.stringify(placed)));
+  setUiPrefabExposedField(reopened, prefab.id, heading.componentId, 'style.fontSize', '字号');
+  updateUiPrefabInstance(reopened, instance.id);
+  assert.equal(reopened.ui.components.find(item => item.id === textId)!.text, '');
+  restoreUiPrefabField(reopened, instance.id, textId, 'text');
+  assert.equal(reopened.ui.components.find(item => item.id === textId)!.text, '来源标题');
+});
+
+test('制作时只列出当前组件可改的字段，拒绝错误目标、重复字段和同名项', () => {
+  const { project, root, title, button } = fixture();
+  const text = { componentId: title.id, path: 'text', name: '标题' };
+  const initial = structuredClone(project);
+  assert.ok(uiPrefabFieldChoices(title).some(field => field.path === 'text'));
+  assert.ok(!uiPrefabFieldChoices(title).some(field => field.path === 'width'));
+  assert.ok(!uiPrefabFieldChoices(button).some(field => field.path === 'text'));
+  assert.ok(!uiPrefabFieldChoices({ ...title, propertyControls: { text: { mode: 'follow', parameterId: 'label' } } }).some(field => field.path === 'text'));
+  for (const invalid of [
+    { ...text, path: 'width' }, { ...text, componentId: root.id }, { ...text, path: 'objectId' },
+    { ...text, componentId: 'missing' }, { ...text, path: 'style.fontSize' }, { ...text, name: '重复' },
+  ]) assert.throws(() => createUiPrefab(project, 'ui:main', [root.id], '错误模板', [text, invalid]), /属性|重名/);
+  assert.deepEqual(project, initial);
+});
+
+test('放置时任一字段或参数无效，整次操作回退，重试只创建一个参数', () => {
+  const { project, root, title } = fixture();
+  const prefab = createUiPrefab(project, 'ui:main', [root.id], '卡片', [
+    { componentId: title.id, path: 'text', name: '文字' },
+    { componentId: title.id, path: 'style.fontSize', name: '字号' },
+  ]);
+  const initial = structuredClone(project);
+  const request = { bindings: {}, create: { score: '独立分数' }, fields: { [prefab.exposed[0].id]: '新卡片' } };
+  assert.throws(() => placeUiPrefab(project, prefab.id, 'ui:main', { ...request, create: { score: '分数' } }), /同名/);
+  assert.throws(() => placeUiPrefab(project, prefab.id, 'ui:main', { ...request, bindings: { score: 'score' } }), /已有参数/);
+  assert.throws(() => placeUiPrefab(project, prefab.id, 'ui:main', { ...request, fields: { ...request.fields, gone: '' } }), /公开字段/);
+  assert.throws(() => placeUiPrefab(project, prefab.id, 'ui:main', { ...request, fields: { ...request.fields, [prefab.exposed[1].id]: -2 } }), /值无效/);
+  assert.deepEqual(project, initial);
+  const first = placeUiPrefab(project, prefab.id, 'ui:main', request);
+  const second = placeUiPrefab(project, prefab.id, 'ui:main', { bindings: { score: 'score' } });
+  assert.equal(project.variables.length, initial.variables.length + 1);
+  const position = (id: string) => { const object = project.ui.components.find(item => item.id === id)!; return [object.x, object.y]; };
+  assert.notDeepEqual(position(first), position(second));
+});
+
+test('图片字段使用素材类型校验，可显式清空和恢复图片', () => {
+  const { project, root } = fixture();
+  project.assets.push({ id: 'cover', kind: 'image', name: '封面', path: 'cover.png' }, { id: 'music', kind: 'audio', name: '音乐', path: 'bg.ogg' });
+  const cover = addUiObjectComponent(project, 'ui:main', root.id, 'image', { assetId: 'cover', imageMode: 'image' });
+  const prefab = createUiPrefab(project, 'ui:main', [root.id], '带封面的卡片', [{ componentId: cover.id, path: 'assetId', name: '封面' }]);
+  const [field] = prefab.exposed;
+  const place = (value: string) => placeUiPrefab(project, prefab.id, 'ui:main', { bindings: { score: 'score' }, fields: { [field.id]: value } });
+  const before = structuredClone(project);
+  assert.throws(() => place('music'), /素材/);
+  assert.throws(() => place('gone'), /素材/);
+  assert.deepEqual(project, before);
+  const placed = place('');
+  const instance = project.ui.prefabInstances!.find(item => item.rootId === placed)!;
+  const localId = instance.ids[field.componentId];
+  const current = () => project.ui.components.find(item => item.id === localId)!.assetId;
+  assert.equal(current(), undefined);
+  restoreUiPrefabField(project, instance.id, localId, 'assetId');
+  assert.equal(current(), 'cover');
+});
 
 function copyInstancePage(project: Project, instance: UiPrefabInstance) {
   const visible = visiblePage(project, 'base', 'main');
@@ -177,7 +277,7 @@ test('prefab writeback tries both same-page siblings together without publishing
 
 test('prefab instances have independent controls, event nodes, animations and explicit variable bindings', () => {
   const { project, instance, other } = fixture();
-  assert.equal(project.schemaVersion, 11);
+  assert.equal(project.schemaVersion, 13);
   assert.ok(Object.values(instance.ids).every(id => !Object.values(other.ids).includes(id)));
   const first = project.blueprints.find(graph => graph.id === instance.ids[instance.baseline.graphs[0].id])!;
   const second = project.blueprints.find(graph => graph.id === other.ids[other.baseline.graphs[0].id])!;
@@ -197,8 +297,9 @@ test('keeping a page as a variation copies a live prefab without sharing its con
   assert.ok(Object.values(copy.ids).every(id => !instanceItems.has(id)));
   assert.equal(copy.prefabId, instance.prefabId);
   assert.deepEqual(copy.bindings, instance.bindings);
-  const title = kept.components.find(control => control.id === copy.ids[titleTemplate.id]);
-  assert.equal(title?.parentId, copy.rootId);
+  const title = kept.components.find(control => control.id === copy.ids[titleTemplate.id])!;
+  assert.equal(title.objectId, copy.ids[titleTemplate.objectId!]);
+  assert.equal(kept.components.find(control => control.id === title.objectId)?.parentId, copy.rootId);
   const graph = project.blueprints.find(graph => graph.id === copy.ids[instance.baseline.graphs[0].id]);
   const button = instance.baseline.components.find(control => control.kind === 'button')!;
   assert.equal(graph?.uiInstanceId, 'kept_page');
@@ -206,7 +307,7 @@ test('keeping a page as a variation copies a live prefab without sharing its con
   assert.ok(project.blueprints.some(graph => graph.id === instance.ids[instance.baseline.graphs[0].id]));
   const clip = project.ui.animations?.find(clip => clip.id === copy.ids[instance.baseline.animations[0].id]);
   assert.equal(clip?.uiInstanceId, 'kept_page');
-  assert.equal(clip?.tracks[0].componentId, title?.id);
+  assert.equal(clip?.tracks[0].componentId, title.id);
   assert.deepEqual(instance, before);
   projectSchema.parse(project);
 });
@@ -309,13 +410,33 @@ test('legacy system-text prefab fields remain readable but cannot change a compo
   assert.equal(reopened.schemaVersion, before.schemaVersion);
 });
 
-test('copying a full instance remaps ownership and deleting its tree clears instance metadata', () => {
+test('copying a full instance remaps ownership and deletion requires detaching and releasing its references', () => {
   const { project, instance, first, prefab } = fixture();
+  const original = structuredClone(project);
   const [copy] = pasteUiSelection(project, captureUiSelection(project, 'ui:main', [first]), 'ui:main');
   const copied = project.ui.prefabInstances!.find(item => item.rootId === copy)!;
   assert.ok(copied); assert.notEqual(copied.id, instance.id);
   assert.ok(Object.values(copied.ids).every(id => !Object.values(instance.ids).includes(id)));
-  removeUiObject(project, copy); assert.ok(!project.ui.prefabInstances!.some(item => item.rootId === copy));
+  const rejectRemoval = (reason: RegExp) => {
+    const before = structuredClone(project);
+    assert.throws(() => removeUiObject(project, copy), reason);
+    assert.deepEqual(project, before);
+  };
+  rejectRemoval(/属于关联的预制体实例.*先解除关联/);
+  detachUiPrefabInstance(project, copied.id);
+  assert.deepEqual(project.ui.prefabInstances, original.ui.prefabInstances);
+  const graphId = copied.ids[prefab.graphs[0].id], clipId = copied.ids[prefab.animations[0].id];
+  assert.ok(project.blueprints.some(graph => graph.id === graphId));
+  assert.ok(project.ui.animations!.some(clip => clip.id === clipId));
+  rejectRemoval(/蓝图.*仍引用/);
+  project.blueprints = project.blueprints.filter(graph => graph.id !== graphId);
+  rejectRemoval(/界面动画.*仍引用/);
+  project.ui.animations = project.ui.animations!.filter(clip => clip.id !== clipId);
+  removeUiObject(project, copy);
+  assert.deepEqual(project.ui.components, original.ui.components);
+  assert.deepEqual(project.ui.prefabInstances, original.ui.prefabInstances);
+  assert.deepEqual(project.blueprints, original.blueprints);
+  assert.deepEqual(project.ui.animations, original.ui.animations);
   assert.throws(() => removeUiPrefab(project, prefab.id), /实例/);
   for (const item of [...project.ui.prefabInstances!]) detachUiPrefabInstance(project, item.id);
   removeUiPrefab(project, prefab.id); assert.equal(project.ui.prefabs!.length, 0);
@@ -323,11 +444,17 @@ test('copying a full instance remaps ownership and deleting its tree clears inst
 
 test('three way parent edits reject a cyclic hierarchy atomically', () => {
   const { project, prefab, instance, titleTemplate } = fixture();
-  const button = prefab.components.find(component => component.kind === 'button')!;
-  project.ui.components.find(component => component.id === instance.ids[titleTemplate.id])!.parentId = instance.ids[button.id];
-  button.parentId = titleTemplate.id; prefab.revision++;
+  const buttonOwnerId = prefab.components.find(component => component.kind === 'button')!.objectId!;
+  const headingId = titleTemplate.objectId!;
+  project.ui.components.find(component => component.id === instance.ids[headingId])!.parentId = instance.ids[buttonOwnerId];
+  prefab.components.find(component => component.id === buttonOwnerId)!.parentId = headingId;
+  prefab.revision++;
+  projectSchema.parse(project);
   const before = structuredClone(project), plan = planUiPrefabUpdate(project, instance.id);
-  assert.ok(plan.problems.length); assert.equal(plan.candidate, undefined); assert.deepEqual(project, before);
+  assert.match(plan.problems.join('\n'), /层级不能循环/);
+  assert.equal(plan.candidate, undefined);
+  assert.throws(() => updateUiPrefabInstance(project, instance.id), /层级不能循环/);
+  assert.deepEqual(project, before);
 });
 
 test('prefab-only package closes dependencies and remaps template bindings', () => {
@@ -460,9 +587,9 @@ test('根快捷字段与单项恢复检查目标、所属对象和继承方案�
 
 test('copying an outer container retains its nested prefab metadata', () => {
   const { project, first, instance } = fixture();
-  project.ui.components.push({ id: 'wrapper', page: 'main', kind: 'panel', text: '', x: 0, y: 0, width: 1, height: 1 });
-  project.ui.components.find(component => component.id === first)!.parentId = 'wrapper';
-  const clipboard = captureUiSelection(project, 'ui:main', ['wrapper']);
+  const wrapper = insertUiObject(project, 'ui:main', undefined, { name: '外层容器', x: 0, y: 0, width: 1, height: 1 });
+  project.ui.components.find(component => component.id === first)!.parentId = wrapper.id;
+  const clipboard = captureUiSelection(project, 'ui:main', [wrapper.id]);
   assert.equal(clipboard.prefabInstances?.[0].id, instance.id);
   const [copy] = pasteUiSelection(project, clipboard, 'ui:main');
   const child = project.ui.components.find(component => component.parentId === copy)!;
@@ -471,17 +598,17 @@ test('copying an outer container retains its nested prefab metadata', () => {
 });
 
 test('script behaviors inside prefabs keep independent identifiers and component targets', () => {
-  const { project } = fixture();
+  const { project, root, button, title } = fixture();
   const graph = createBlueprintGraph('function', '文字函数');
   graph.nodes = []; graph.links = []; graph.script = { language: 'vns-ts', version: 2, source: defaultUiBehaviorScript };
   graph.componentDefinition = { version: 2, fields: { target: { type: 'component', targetKind: 'text' } }, capabilities: { objects: [{ fieldId: 'target', access: 'write' }] } };
   Object.assign(graph, behaviorScriptPins(compileBehaviorScript(defaultUiBehaviorScript, { version: 2 }))); project.blueprints.push(graph);
-  project.ui.components.find(component => component.id === 'button')!.scriptBehaviors = [{ id: 'card_behavior', graphId: graph.id, definition: true, version: 2, event: 'click', inputs: {
-    value: { source: 'constant', value: .5 }, target: { source: 'component', componentId: 'title' },
+  button.scriptBehaviors = [{ id: 'card_behavior', graphId: graph.id, definition: true, version: 2, event: 'click', inputs: {
+    value: { source: 'constant', value: .5 }, target: { source: 'component', componentId: title.id },
   } }];
-  const prefab = createUiPrefab(project, 'ui:main', ['card'], '带文本行为卡片');
-  const root = instantiateUiPrefab(project, prefab.id, 'ui:main', { score: 'score' });
-  const instance = project.ui.prefabInstances!.find(item => item.rootId === root)!;
+  const prefab = createUiPrefab(project, 'ui:main', [root.id], '带文本行为卡片');
+  const placed = instantiateUiPrefab(project, prefab.id, 'ui:main', { score: 'score' });
+  const instance = project.ui.prefabInstances!.find(item => item.rootId === placed)!;
   const original = prefab.components.find(component => component.scriptBehaviors?.length)!;
   const behavior = project.ui.components.find(component => component.id === instance.ids[original.id])!.scriptBehaviors![0];
   assert.notEqual(behavior.id, original.scriptBehaviors![0].id);

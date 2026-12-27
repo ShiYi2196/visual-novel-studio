@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createProject } from '../src/core/model';
+import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
 import { createUiEventGraph } from '../src/core/ui-logic';
 import { addUiAnimationTrack, createUiAnimationClip } from '../src/core/ui-animation-clips';
 import { autosaveProject, loadProject, parseProject, PROJECT_FILENAME, saveProject, UnsupportedProjectFormatError } from '../src/desktop/project-store';
@@ -26,11 +27,13 @@ async function fixture(context: TestContext) {
   const project = createProject('分文件保存');
   const pageId = 'inventory';
   project.ui.customPages.push({ id: pageId, name: '背包', modal: true, components: [
-    { id: 'item_caption', name: '数量', page: 'custom', kind: 'text', text: '本页专用文字', x: 0, y: 0, width: 1, height: 1 },
+    { id: 'item_caption', name: '数量', objectId: 'item_owner', page: 'custom', kind: 'text', text: '本页专用文字', x: 0, y: 0, width: 1, height: 1 },
+    { id: 'item_owner', objectRoot: true, kind: 'panel', page: 'custom', text: '', x: 0, y: 0, width: 1, height: 1 },
   ] });
   const graph = createUiEventGraph(project, pageId, '背包');
   const clip = createUiAnimationClip(project, pageId);
-  addUiAnimationTrack(clip, project.ui.customPages[0].components[0], 'x');
+  addUiAnimationTrack(clip, project.ui.customPages[0].components[1], 'x');
+  requireProjectFormat(project, pageAndBindingFormat(project));
   return { file: path.join(root, PROJECT_FILENAME), root, pageId, project, graph, clip };
 }
 

@@ -6,7 +6,7 @@ import { createProject, type BlueprintGraph, type BlueprintNode } from '../src/c
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { addGameFlowStep, createCustomUiPage } from '../src/core/game-flow';
 import { flowStepNodeId } from '../src/core/game-flow-graph';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
@@ -39,7 +39,7 @@ const controls = createCustomUiPage(p, '按钮操作检查'), badButton = defaul
 badButton.name = '不应跳转的开始按钮'; badButton.clickMode = 'replace'; badButton.action = 'start';
 addGameFlowStep(p, 'beforeNewGame', { kind: 'page', pageId: controls.id });
 synchronizeBlueprintSignatures(p);
-const diagnostics = compileProject(p).diagnostics;
+const diagnostics = validateProject(p);
 const nestedIssue = diagnostics.find(issue => issue.code === 'gameFlow.path.capability' && issue.nodeId === currentCharacter.id)!;
 const pageIssue = diagnostics.find(issue => issue.code === 'gameFlow.path.capability' && issue.nodeId === dialogue.id)!;
 const exitIssue = diagnostics.find(issue => issue.code === 'gameFlow.path.noCompletion' && issue.gameFlow?.stepId === pageStep.id)!;

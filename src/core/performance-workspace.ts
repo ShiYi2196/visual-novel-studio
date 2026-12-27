@@ -3,6 +3,8 @@ import { projectGraphs, addProjectGraphs } from './project-resources';
 import { availableBlueprintName } from './blueprint-names';
 import { makeId, type BlueprintGraph, type Project, type StageAction, type StoryNode } from './model';
 import { assignBlueprintGroup, blueprintFromPerformance, exposePerformanceInputs, installPerformanceBlueprint, performanceInputs } from './blueprint-authoring';
+import { boundResultsMessage, hasBlueprintResults } from './blueprint-result-uses';
+import { boundInputsMessage, hasBoundBlueprintInputs } from './blueprint-input-bindings';
 import { arrangePerformanceTimeline, performanceTimeline } from './performance-timeline';
 import type { TextParseResult } from './text-script';
 import { chapterBlueprintPair, createChapterPerformance } from './chapter-performances';
@@ -82,6 +84,9 @@ export function performanceWorkspaceDraft(project: Project, target?: Performance
 
 /** Keep the story node's identity and outgoing path when authoring a chapter as a graph. */
 export function bindPerformanceBlueprint(project: Project, target: PerformanceTarget, graph: BlueprintGraph, group: string): PerformanceTarget {
+  const previous = targetPerformance(project, target);
+  if (previous.some(hasBlueprintResults)) throw new Error(boundResultsMessage);
+  if (previous.some(hasBoundBlueprintInputs)) throw new Error(boundInputsMessage);
   const node = project.nodes.find(node => node.id === target.nodeId);
   if (!node || (node.kind !== 'chapterTitle' && node.kind !== 'passage')) throw new Error('请选择章节演出或台词。');
   graph.performanceKind ??= targetPerformanceKind(project, target);

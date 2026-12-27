@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import test from 'node:test';
 import { actorKey } from '../src/core/actor-instance';
@@ -11,7 +10,6 @@ import { actorMotionCompositionSchema, type LinePerformance, type StageAction } 
 import { pageAndBindingFormat } from '../src/core/project-format';
 import { projectReferences, projectShape } from '../src/core/project-references';
 import { rewriteReferences } from '../src/core/reference-shapes';
-import { actorMotionCompositionRuntime } from '../src/runtime/actor-motion-composition-runtime';
 import { actorMotionCompositionFixture, compositionShow } from './fixtures/actor-motion-composition';
 
 const base = { x: .2, y: .7, scale: 1, rotation: 0, opacity: 1 };
@@ -111,56 +109,4 @@ test('two compositions sharing local track/cue names remap external actor/asset/
     assert.equal(row.kind === 'playActorMotion' && row.motion.source === 'preset' && row.motion.id, 'import_nudge');
     assert.ok(sheet.cues.some(cue => cue.action.kind === 'visual' && cue.action.assetId === 'import_movie'));
   }
-});
-
-test('generated Python restores only the saved statement’s touched actors and live media without dispatching cues', () => {
-  const declarations = actorMotionCompositionRuntime.split('init python:\n')[1].split('\nscreen ')[0].split('\n').map(line => line.slice(4)).join('\n');
-  const python = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const result = spawnSync(python, ['-I', '-B', '-'], { encoding: 'utf8', windowsHide: true, timeout: 15_000, input: `
-from types import SimpleNamespace as NS
-${declarations}
-class Scenes:
-    def __init__(self): self.layers, self.at_list = {'master': []}, {'master': {}}
-    def add(self, layer, display, key, zorder, name, at_list):
-        self.layers[layer].append(NS(tag=key, zorder=zorder, name=name, displayable=display))
-        self.at_list[layer][key] = at_list
-    def remove(self, layer, tag, prefix=None): self.layers[layer] = [entry for entry in self.layers[layer] if entry.tag != tag]
-    def get_displayable_by_tag(self, layer, tag): return next((entry.displayable for entry in self.layers[layer] if entry.tag == tag), None)
-owner, scenes, returns = NS(), Scenes(), []
-context = NS(current='moving', scene_lists=scenes)
-renpy = NS(context=lambda: owner, game=NS(context=lambda: context, after_rollback=False), get_return_stack=lambda: returns)
-vn_actor_tag = lambda character, instance: character + '_' + instance
-vn_visual_age = lambda data: data['age']
-vn_visual_holds_final = lambda data: False
-vn_bp_task_alive = lambda task: True
-vn_visual_instances = {}
-def put(tag): scenes.add('master', tag + '_drawn', tag, 20, (tag,), [])
-put('guest_2')
-vn_actor_composition_retain_scene(dict(kind='show', characterId='guest', instanceId='2'))
-for name, age in [('live', .4), ('expired', 2)]:
-    tag = 'vn_visual_' + name
-    put(tag)
-    vn_visual_instances[tag] = dict(data=dict(duration=1, age=age))
-    vn_actor_composition_retain_scene(dict(kind='visual', instanceId=name))
-vn_actor_composition_retain_scene(dict(kind='sound', assetId='bell'))
-scenes.layers['master'].clear()
-vn_visual_instances.clear()
-put('unrelated')
-context.current = '_after_load'
-returns[:] = ['different']
-vn_actor_composition_restore_scene()
-assert [entry.tag for entry in scenes.layers['master']] == ['unrelated']
-returns[:] = ['moving']
-parent, owner = owner, NS()
-vn_actor_composition_restore_scene()
-assert [entry.tag for entry in scenes.layers['master']] == ['unrelated']
-owner = parent
-vn_actor_composition_restore_scene()
-assert {entry.tag for entry in scenes.layers['master']} == {'unrelated', 'guest_2', 'vn_visual_live'}
-assert set(vn_visual_instances) == {'vn_visual_live'} and vn_visual_instances['vn_visual_live']['data']['age'] == .4
-context.current = 'following'
-vn_actor_composition_release_scene()
-assert owner.vn_motion_scene_delta is None
-` });
-  assert.ifError(result.error); assert.equal(result.status, 0, result.stderr || result.stdout);
 });

@@ -8,7 +8,7 @@ import { expect,type Page } from '@playwright/test';
 import { aiUiPageSelectionFixture } from './lib/ai-ui-page-selection-fixture';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { defaultAiConfig } from '../src/core/ai';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 
 const root=path.resolve('.'),output=path.join(root,'artifacts/ai-ui-page-selection',new Date().toISOString().replaceAll(':','-')),profile=path.join(output,'profile'),projectFile=path.join(output,'project.vns.json');
 await fs.mkdir(profile,{recursive:true});const project=aiUiPageSelectionFixture(),original=JSON.stringify(project);await fs.writeFile(projectFile,original);
@@ -49,7 +49,7 @@ try{
  await expect.poll(async()=>(await first()).background).toBe('#789abc');assert.deepEqual((await current()).ui.customPages[1],project.ui.customPages[1]);assert.equal((await first()).modal,false);
  await mode('设计').focus();await page.keyboard.press('Control+z');await expect.poll(async()=>(await first()).background).toBe('#102030');assert.equal((await first()).modal,false);await page.keyboard.press('Control+y');await expect.poll(async()=>(await first()).background).toBe('#789abc');
  await page.getByLabel('设计页面').selectOption('first');await expect(page.locator('.ui-canvas')).toHaveCSS('background-color','rgb(120, 154, 188)');
- await save();const saved=JSON.parse(await fs.readFile(projectFile,'utf8'));assert.deepEqual(compileProject(saved).diagnostics.filter(d=>d.severity==='error'),[]);assert.equal(saved.ui.customPages[0].modal,false);assert.equal(saved.ui.customPages[0].background,'#789abc');assert.deepEqual(saved.ui.customPages[1],project.ui.customPages[1]);assert.deepEqual(saved.ui.pages,project.ui.pages);assert.equal(saved.blueprints.length,0);
+ await save();const saved=JSON.parse(await fs.readFile(projectFile,'utf8'));assert.deepEqual(validateProject(saved).filter(issue=>issue.severity==='error'),[]);assert.equal(saved.ui.customPages[0].modal,false);assert.equal(saved.ui.customPages[0].background,'#789abc');assert.deepEqual(saved.ui.customPages[1],project.ui.customPages[1]);assert.deepEqual(saved.ui.pages,project.ui.pages);assert.equal(saved.blueprints.length,0);
  await assistant.screenshot({path:path.join(output,'assistant-current-page.png')});await page.screenshot({path:path.join(output,'applied-page.png')});
  await page.locator('[data-workspace-tab="assets"]').click();await expect.poll(async()=>(await context())?.selectedUiPage).toBeUndefined();await expect(assistant.getByLabel('当前界面页面')).toHaveCount(0);
  await page.reload();await expect(page.locator('.project-title strong')).toHaveText(project.name);await page.locator('[data-workspace-tab="ui"]').click();await mode('事件图').click();await page.getByLabel('事件图页面').selectOption('first');await mode('设计').click();await expect(page.locator('.ui-canvas')).toHaveCSS('background-color','rgb(120, 154, 188)');await expect(button('保存界面')).toBeDisabled();

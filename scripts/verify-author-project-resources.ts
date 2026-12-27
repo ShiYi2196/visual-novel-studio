@@ -14,8 +14,6 @@ import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture
 import { projectGraphs } from '../src/core/project-resources';
 
 const root = path.resolve('.');
-// Match the portable profile's path depth: Ren'Py on Windows cannot traverse
-// the author's Spine files below the much longer descriptive artifact path.
 const output = path.resolve('artifacts/author-qa', Date.now().toString(36) + '-' + randomUUID().slice(0, 3));
 const source = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? 'E:/Project/Visual Novel Studio/我的视觉小说1/project.vns.json');
 const original = await fs.readFile(source), project = projectSchema.parse(JSON.parse(process.env.VNS_AUTHOR_CANDIDATE ? await fs.readFile(process.env.VNS_AUTHOR_CANDIDATE, 'utf8') : original.toString()));

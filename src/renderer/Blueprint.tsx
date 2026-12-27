@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { previewFlowNames, previewFlowStarts, type PreviewFlowStart } from '../core/preview-engines';
 import { ReactFlow, ReactFlowProvider, Background, Controls, MiniMap, MarkerType, SelectionMode, useNodesInitialized, useReactFlow, type Connection, type OnSelectionChangeParams, type Viewport } from '@xyflow/react';
 import { ArrowLeft, ChevronRight, FolderPlus, GitBranch, LayoutGrid, Workflow, LocateFixed, PanelRightClose, PanelRightOpen, ExternalLink, FolderOpen, Ungroup, Pencil, Plus, X } from 'lucide-react';
-import { newNode, makeId, targets, type Diagnostic, type NodeKind, type Project } from '../core/model';
-import { parameterSuits } from '../core/game-data';
+import { targets, type Diagnostic, type Project } from '../core/model';
+import { createStoryNode, type StoryNodeCreation } from '../core/story-node-creation';
+import { AddStoryNode } from './AddStoryNode';
 import { addGameFlowStep, createGameFlowStep, connectGameFlowNodes, flowEntry, flowNodeIds, flowSourcePhase, flowStepNodeId, gameFlow, removeGameFlowStep, gameFlowConnectionProblem } from '../core/game-flow-graph';
 import type { GameFlowStep } from '../core/game-flow-schema';
 import { addNodeToStoryGroup, createStoryGroup, storyGroupIndex, storyGroupNodeId, storySceneNodeId, ungroupStoryGroup } from '../core/story-groups';
 import { projectStoryGraph, storyNodeLocation, storyNodeScope, storyScopeBreadcrumbs, storyScopeKey, validStoryScope, type StoryGraphScope, type StoryGraphWire } from '../core/story-graph';
-import { nodeNames, removeNodes, type Commit } from './editor';
-import { uiStoryPlaybackDeletionProblem } from '../core/ui-story-playback-target';
+import { removeNodes, type Commit } from './editor';
+import { planStoryNodeRemoval } from '../core/story-modules';
 import { layoutBlueprint } from './blueprint-layout';
 import { IconButton } from './components';
 import { studioEdgeTypes, type StudioEdge } from './SelectableEdge';
@@ -61,7 +63,7 @@ export interface BlueprintProps {
   openStory?: () => void; openGameFlow?: () => void;
   onStoryScopeChange?: (scope: StoryGraphScope) => void;
   openPage: (id: string, saveMode?: 'save' | 'load', componentId?: string) => void; openBlueprint: (id: string, nodeId?: string) => void;
-  preview: (start: 'launch' | 'title') => void; busy?: boolean; storyInspector: (nodeId: string) => ReactNode;
+  preview: (start: PreviewFlowStart) => void; busy?: boolean; storyInspector: (nodeId: string) => ReactNode;
 }
 
 export function Blueprint(props: BlueprintProps) {
@@ -527,9 +529,9 @@ function FlowBlueprint({ project, sceneId, selectedNodeId, selectedLineId, diagn
   });
   const pendingCreated = useRef<string | undefined>(undefined);
   useEffect(() => { if (pendingCreated.current && project.nodes.some(node => node.id === pendingCreated.current)) { const id = pendingCreated.current; pendingCreated.current = undefined; clickedNode.current = id; select(id); selectCanvasNode(id, true); } }, [project.nodes]);
-  const addStory = (kind: NodeKind) => attempt(() => {
+  const addStory = (choice: StoryNodeCreation) => attempt(() => {
     if (!targetSceneId) throw new Error('请先添加或选择要编辑的小章节。');
-    const node = kind === 'chapterTitle' ? { ...newNode('passage', targetSceneId), kind: 'passage' as const, name: '独立演出', lines: [{ id: makeId('line'), text: '', silent: true, actions: [] }] } : newNode(kind, targetSceneId, project.variables.find(variable => parameterSuits(variable, kind === 'set' ? 'write' : 'read'))?.id);
+    const node = createStoryNode(project, targetSceneId, choice);
     const localNodes = getNodes().filter(item => item.type === 'story' && item.data.story.sceneId === targetSceneId || item.type === 'storyContainer' && item.data.container.kind === 'group' && item.data.container.scope?.kind === 'scene' && item.data.container.scope.sceneId === targetSceneId).map(item => {
       const offset = graph.positionOffsets.get(item.id) ?? { x: 0, y: 0 }; return { ...item, position: { x: item.position.x - offset.x, y: item.position.y - offset.y } };
     });
@@ -601,13 +603,19 @@ function FlowBlueprint({ project, sceneId, selectedNodeId, selectedLineId, diagn
       {scope.kind === 'game' ? <><button type="button" className="small-button game-flow-add-module" onClick={event => { const bounds = event.currentTarget.getBoundingClientRect(); addFlowModule({ x: bounds.left, y: bounds.bottom + 6 }); }}><Plus size={16} />添加模块</button><span className="story-flow-context">页面 · 动画演出 · 视频</span></>
         : scope.kind === 'content' ? <span className="story-flow-context">双击章节进入 · 选中连线设置跳转</span> : scope.kind === 'page' ? <><span className="story-flow-context">页面按钮与目标</span><button className="small-button" onClick={() => openPage(scope.pageId, scope.pageId === 'ui:save' ? 'load' : undefined)}><ExternalLink size={14} />编辑界面</button></> : <>
           {scope.kind === 'chapter' && <select aria-label="添加到小章节" value={targetSceneId ?? ''} onChange={event => setAdditionScene(event.target.value)}>{!chapterScenes.length && <option value="">请先添加小章节</option>}{chapterScenes.map(scene => <option key={scene.id} value={scene.id}>{scene.name}</option>)}</select>}
-          <select aria-label="添加剧情节点" value="" onChange={event => { if (event.target.value) addStory(event.target.value as NodeKind); }}><option value="">添加剧情节点…</option>{Object.entries(nodeNames).filter(([kind]) => kind !== 'start').map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}</select>
+          <AddStoryNode project={project} addNode={addStory} canvas />
           <button className="small-button" disabled={!groupable} title="框选同级节点后打组 · Ctrl+G" onClick={groupSelection}><FolderPlus size={15} />打组</button>
           <IconButton title="创建可复用段落" disabled={scope.kind !== 'scene'} onClick={() => { if (scope.kind === 'scene') createSubgraph(scope.groupId, scope.sceneId, selection); }}><Workflow size={16} /></IconButton>
         </>}
       <div className="spacer" /><span className="story-flow-help" title={blueprintWireShortcuts + '端点接着多条线时，先选中要改接的那一条。'}>{scope.kind === 'scene' ? '框选打组 · 双击进入 · 中键平移' : scope.kind === 'game' ? '点击连线设置过渡 · 拖动端点改接' : '拖动端点改接 · 空白松开断线'}</span>
       {(scope.kind === 'game' || scope.kind === 'page') && <select aria-label="查看页面流程" value="" onChange={event => { if (event.target.value) enterPage(event.target.value); }}><option value="">查看页面流程…</option>{uiPages(project).filter(page => !page.disabled).map(page => <option key={page.id} value={page.id}>{page.name}</option>)}</select>}
-      <select aria-label="预览流程起点" value="" disabled={busy} onChange={event => { if (event.target.value) preview(event.target.value as 'launch' | 'title'); }}><option value="">试玩…</option><option value="launch">从启动试玩</option><option value="title">从标题试玩</option></select>
+      <select aria-label="预览流程起点" value="" disabled={busy} onChange={event => {
+        const start = previewFlowStarts.find(value => value === event.target.value);
+        if (start) preview(start);
+      }}>
+        <option value="">试玩…</option>
+        {previewFlowStarts.map(start => <option key={start} value={start}>从{previewFlowNames[start]}试玩</option>)}
+      </select>
     </div>
     {error && <p className="flow-edit-error" role="alert">{error}<button aria-label="关闭流程图提示" onClick={() => setError('')}><X size={13} /></button></p>}
     <div className={'unified-flow-body' + (propertiesOpen && !storyEditing ? '' : ' properties-hidden')}>
@@ -638,7 +646,7 @@ function FlowBlueprint({ project, sceneId, selectedNodeId, selectedLineId, diagn
           onNodeDoubleClick={(event, node) => { if (!(event.target as HTMLElement).closest('.story-passage-text')) openNode(node); }} onMoveEnd={captureView}
           onBeforeDelete={async ({ nodes, edges: deletingEdges }) => {
             const removing = new Set(nodes.filter(node => node.type === 'story' && node.id !== project.entryId && node.data.story.kind !== 'start').map(node => node.id));
-            const problem = uiStoryPlaybackDeletionProblem(project, removing);
+            const { problem } = planStoryNodeRemoval(project, removing);
             if (problem) { setError(problem); return false; }
             const protectedSelection = getNodes().some(node => node.selected && node.type === 'storyContainer');
             return protectedSelection ? { nodes: nodes.filter(node => node.type !== 'storyContainer'), edges: deletingEdges.filter(edge => !cards.has(edge.source) && !cards.has(edge.target)) } : true;

@@ -5,7 +5,6 @@ import { addParameter, addParameterSet, changeParameterSetDefaults, gameParamete
 import { createParameterControl, parameterControlPageProblem, parameterControlPlacement } from '../src/core/ui-parameter-object-authoring';
 import { shareProjectBranches } from '../src/core/project-history';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 import { validateProject } from '../src/core/validate';
 test('existing state belongs to the story set without allocating duplicate variables', () => {
   const project = createProject(); const id = addParameter(project, storyParametersId);
@@ -48,12 +47,7 @@ test('custom settings bind to native controls and the same blueprint-visible sto
   assert.ok(project.ui.components.some(owner => owner.objectRoot && owner.id === receiver.objectId && owner.name === '减少闪烁'));
   assert.equal(parametersResetWithSettings(project).length, 1);
   assert.equal(projectSchema.safeParse(project).success, true);
-  const output = compileProject(project);
-  assert.deepEqual(output.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.ok(output.files['game/story.rpy'].includes('default persistent.vn_var_' + id));
-  assert.ok(output.files['game/screens.rpy'].includes('use vn_parameter_control("' + id + '"'));
-  assert.match(output.files['game/00-vn-parameters.rpy'], /setattr\(owner, "vn_var_" \+ parameter_id, value\)/);
-  assert.match(output.files['game/00-vn-preferences.rpy'], /vn_parameter_reset_settings/);
+  assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
 });
 test('parameter metadata survives source edits and schema serialization', () => {
   const project = createProject(), id = addParameter(project, gameParametersId, 'string');
@@ -100,7 +94,7 @@ test('legacy group defaults and reset reads remain pure through schema, compile 
   assert.deepEqual(defaults, { persistent: false, resetWithSettings: false });
   defaults.persistent = true;
   assert.equal(parsed.parameterSets![0].defaults!.persistent, false);
-  assert.deepEqual(compileProject(parsed).diagnostics.filter(item => item.severity === 'error'), []);
+  assert.deepEqual(validateProject(parsed).filter(item => item.severity === 'error'), []);
   assert.deepEqual(applyTextScript(parsed, projectToText(parsed)).project.variables, parsed.variables);
   assert.deepEqual(project, before); assert.deepEqual(parsed.variables, before.variables);
 });

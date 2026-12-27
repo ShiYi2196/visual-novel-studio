@@ -1,6 +1,6 @@
 import { effectiveUiTheme, uiComponentLimit, type Project, type UiComponent } from './model';
 import { stageController } from './stage-viewport';
-import { templatePage } from './ui-component-templates';
+import { templatePage } from './ui-object-authoring';
 import { componentName, uiStageDisplayName } from './ui-names';
 import { addUiObjectPageMedia, addUiObjectStageDisplay, insertUiObject } from './ui-objects';
 import { uiPageMediaNames } from './ui-page-media';

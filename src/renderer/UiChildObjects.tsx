@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { UiPropertyGroup } from './UiPropertyGroup';
 import { NumberInput } from './NumberInput';
 import { effectiveUiComponents, localUiComponents, uiComponentLimit, type Project, type UiComponent } from '../core/model';
@@ -10,26 +10,24 @@ import { uiInspectorChildScope } from '../core/ui-inspector-layout';
 import { insertUiAuthoringObject } from '../core/ui-object-recipes';
 import { uiObjectComponentHasInput } from '../core/ui-object-projection';
 import { Field } from './components';
-import { UiAssetSelect } from './AssetPicker';
-import type { AssetUrl } from './StageEditor';
 import { componentName } from './UiNames';
 import type { Commit } from './editor';
 
 type ChildObjectsProps = {
   project: Project; component: UiComponent; peers: UiComponent[]; commit: Commit;
   edit: (change: (c: UiComponent) => void) => void; select?: (id?: string) => void;
-  section?: 'all' | 'parent' | 'parent-slot' | 'parent-advanced' | 'children' | 'background'; assetUrl?: AssetUrl;
+  section?: 'all' | 'parent' | 'parent-slot' | 'parent-advanced' | 'children';
   /** The caller already provides a named inspector group. */
   embedded?: boolean;
 };
 
-export function UiChildObjects({ project, component, peers, commit, edit, select, section = 'all', embedded = false, assetUrl }: ChildObjectsProps) {
+export function UiChildObjects({ project, component, peers, commit, edit, select, section = 'all', embedded = false }: ChildObjectsProps) {
   const [failure, setFailure] = useState<{ id: string; message: string }>();
-  const subtree = uiSubtreeIds(peers, component.id), ordered = uiListOrder(peers.filter(c => !c.objectId && c.page === component.page)), children = ordered.filter(c => c.parentId === component.id);
+  const subtree = uiSubtreeIds(peers, component.id), ordered = uiListOrder(peers.filter(item => item.objectRoot && item.page === component.page)), children = ordered.filter(item => item.parentId === component.id);
   const ancestors = uiAncestors(peers, component.id), parent = ancestors[0];
   const inputOwners = new Set(peers.filter(item => item.objectId && item.kind === 'button').map(item => item.objectId));
   const independentInput = component.objectRoot && peers.some(item => item.objectId === component.id && uiObjectComponentHasInput(item));
-  const buttonAncestor = ancestors.some(item => item.kind === 'button' || inputOwners.has(item.id)), scope = uiInspectorChildScope(component);
+  const buttonAncestor = ancestors.some(item => inputOwners.has(item.id)), scope = uiInspectorChildScope(component);
   const customPage = project.ui.customPages.find(p => p.components.some(c => c.id === component.id));
   const pageId = customPage?.id ?? `ui:${component.page}`;
   const local = customPage?.components ?? localUiComponents(project.ui);
@@ -46,10 +44,10 @@ export function UiChildObjects({ project, component, peers, commit, edit, select
     if (!current.some(c => c.id === component.id && c.page === component.page)) throw new Error('此对象已删除、隐藏或移动，请重新选择。');
     return page?.components ?? localUiComponents(draft.ui);
   };
-  const add = (kind: 'image' | 'text' | 'button', background = false, assetId?: string) => {
+  const add = (kind: 'image' | 'text' | 'button', background = false) => {
     const patch: Partial<UiComponent> = { parentId: component.id, childLayer: background ? 'background' : 'foreground', inheritState: kind !== 'button',
       name: background ? '背景' : kind === 'image' ? '子图片' : kind === 'text' ? '子文字' : '子按钮', text: kind === 'text' ? '新的文字' : kind === 'button' ? '按钮' : '',
-      x: 0, y: 0, width: 1, height: 1, ...(kind === 'button' ? { action: undefined } : {}), ...(kind === 'image' ? { assetId } : {}),
+      x: 0, y: 0, width: 1, height: 1, ...(kind === 'button' ? { action: undefined } : {}), ...(kind === 'image' ? { assetId: undefined } : {}),
     };
     try {
       let added = false;
@@ -62,13 +60,6 @@ export function UiChildObjects({ project, component, peers, commit, edit, select
     } catch (error) { fail(error); }
   };
   const addProblem = locked ? '请先解锁对象。' : hasLayoutProblem ? '恢复布局版本后可添加子对象。' : '添加子对象需要非零宽高，且不能超过对象数量或层级深度上限。';
-  if (section === 'background' && assetUrl) {
-    const backgroundIds = new Set(children.filter(child => child.childLayer === 'background').map(child => child.id));
-    const images = peers.filter(item => item.kind === 'image' && backgroundIds.has(item.objectId ?? item.id));
-    return <><Field label="背景图">{images.length ? <div className="button-row">{images.map(child => <button key={child.id} type="button" className="text-button" disabled={!select} onClick={() => select?.(child.id)}><ArrowUpRight size={12} aria-hidden="true" />{project.assets.find(asset => asset.id === child.assetId)?.name || componentName(child)}</button>)}</div>
-      : canAdd ? <UiAssetSelect project={project} assetUrl={assetUrl} kind="image" category="all" label="面板背景图" empty="选择背景图片" onChange={id => { if (id) add('image', true, id); }} /> : <span>{addProblem}</span>}</Field>
-      {failure?.id === component.id && <p role="alert">{failure.message}</p>}</>;
-  }
   if (section === 'parent-slot') {
     if (!component.parentId) return null;
     return <div className="ui-child-objects ui-child-slot" data-ui-structure-section="parent-slot">
@@ -117,7 +108,7 @@ export function UiChildObjects({ project, component, peers, commit, edit, select
           if (copyId) { setFailure(undefined); select?.(copyId); }
         } catch (error) { fail(error); }
       }}>复制对象及其子对象</button>
-      <p className="ui-child-action-help">{component.template ? '副本保留字号的来源，标题和点击事件可以单独修改。' : '复制对象、它的组件、子对象和事件。素材和共用蓝图仍然共用。'}</p>
+      <p className="ui-child-action-help">复制对象、它的组件、子对象和事件。素材和共用蓝图仍然共用。</p>
     </UiPropertyGroup></>}
   </>;
   if (embedded) return <div className="ui-child-objects" data-ui-structure-section={section}>{content}</div>;

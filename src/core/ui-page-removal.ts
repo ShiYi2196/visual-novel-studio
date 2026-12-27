@@ -1,6 +1,7 @@
 import { cloneData } from './project-mutation';
 import type { Project } from './model';
-import { builtinUiPages, type BuiltinUiPage } from './ui-page-catalog';
+import { builtinUiPages, isOptionalUiPanel, uiActionPages, uiPageHiddenByDefault, type BuiltinUiPage } from './ui-page-catalog';
+import { uiClickPlanRows } from './ui-click-plan-structure';
 import { splitUiPageDocuments } from './ui-page-asset-document';
 import { projectIdentities, projectReferences, referenceKindNames } from './project-references';
 import { uiPageUsages } from './ui-page-usages';
@@ -9,17 +10,17 @@ import { systemLibraryPrefab, systemUiPrefabSource } from './ui-system-prefabs';
 import { uiAuthoringPages } from './ui-page-authoring-visibility';
 
 export function unusedBuiltinUiPages(project: Project) {
-  return uiAuthoringPages(project).filter(page => ['ui:pause', 'ui:voiceSettings', 'ui:staff', 'ui:keyboard'].includes(page.id));
+  return uiAuthoringPages(project).filter(page => isOptionalUiPanel(page.kind) || page.kind === 'keyboard');
 }
 
 export function canRemoveBuiltinUiPage(project: Project, pageId: string) {
   const page = pageId.slice(3) as BuiltinUiPage;
   return pageId.startsWith('ui:') && Object.hasOwn(builtinUiPages, page)
-    && (!!builtinUiPages[page].authoringRetired || !!project.ui.disabledPages?.includes(page));
+    && (uiPageHiddenByDefault(page) || !!project.ui.disabledPages?.includes(page));
 }
 
 function removalCandidate(project: Project, pageId: string): Project {
-  if (!canRemoveBuiltinUiPage(project, pageId)) throw Error('仅可删除已停用页面或已撤下的内置布局。');
+  if (!canRemoveBuiltinUiPage(project, pageId)) throw Error('仅可删除按需创建的系统页面、已停用页面或旧版布局。');
   const page = pageId.slice(3) as BuiltinUiPage;
   if (project.extensions?.adoptions.some(adoption => adoption.slot === page)) throw Error('此页面仍由扩展管理，请先解除页面与扩展的关联。');
   if ([project.ui, ...(project.ui.instances ?? [])].some(theme => theme.components.some(component => component.page === page && component.editor?.locked))) throw Error('此页面包含锁定对象，请先解锁再删除。');
@@ -63,6 +64,22 @@ function candidateProblem(project: Project, next: Project, pageId: string) {
     if (reference.role !== 'use' || reference.path[0] === 'contentBrowser') continue;
     if (reference.kind === 'builtinPage' && reference.id === page || removed.get(reference.kind)?.has(reference.id)) {
       return `${referenceKindNames[reference.kind]}仍被其他内容引用（${reference.path.join('.')}）。请先更换或清除引用。`;
+    }
+  }
+  for (const plan of next.ui.clickPlans ?? []) {
+    for (const step of uiClickPlanRows(plan)) {
+      if (step.kind === 'builtin' && uiActionPages[step.action] === page) return '点击步骤「' + plan.name + '」仍引用该页面。请先更换或移除该操作。';
+    }
+  }
+  for (const owner of [next.ui, ...(next.ui.instances ?? []), ...next.ui.customPages]) {
+    for (const component of owner.components) {
+      if (component.action && uiActionPages[component.action] === page) {
+        return '按钮「' + (component.name || component.id) + '」仍引用该页面。请先更换或移除该操作。';
+      }
+      const controller = component.controller;
+      if (controller && [...controller.routes, ...(controller.openSlots ?? [])].some(route => route.kind === 'action' && uiActionPages[route.action] === page)) {
+        return '「' + (component.name || component.id) + '」的控制器仍引用该页面。请先更换或移除该操作。';
+      }
     }
   }
   const used = uiPageUsages(next, pageId).find(use => use.dynamic || use.setting !== 'menuShortcut' && use.pageId !== pageId && !use.system);

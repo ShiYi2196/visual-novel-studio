@@ -12,15 +12,17 @@ import { createTimelinePreset, timelineWrapperCall } from '../src/core/timeline-
 import { createVisualObject } from '../src/core/visual-object';
 import { projectToText } from '../src/core/text-script';
 import { storyParametersId } from '../src/core/parameter-sets';
-import { saveProject } from '../src/desktop/project-store';
+import { loadProject, saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
+import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
 
 // Prepared for the coordinator's final acceptance pass. This script neither
 // builds the editor nor starts a dev server; it requires the completed build.
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Use the isolated compiled development editor.');
 const root = path.resolve('.');
+const graphOnly = process.argv.includes('--blueprint-timeline');
 const output = path.resolve('artifacts/editor-refinements-2026-11-10/blueprint-workspace', 'editor-' + new Date().toISOString().replaceAll(':', '-') + '-' + randomUUID().slice(0, 8));
 const projectFile = path.join(output, 'project/project.vns.json'), profile = path.join(output, 'profile');
 const authorProject = path.resolve(process.env.VNS_AUTHOR_PROJECT ?? '../我的视觉小说1/project.vns.json');
@@ -90,10 +92,15 @@ const checks: { name: string; durationMs: number }[] = [], errors: string[] = []
 const processes: { pid?: number; exited: boolean }[] = [];
 const evidence: Record<string, unknown> = {};
 const report: Record<string, unknown> = {
-  status: 'running', renderer: 'compiled', authorProject, checks, errors, traces, processes, evidence,
+  status: 'running', scope: graphOnly ? 'blueprint-timeline' : 'all', renderer: 'compiled', authorProject, checks, errors, traces, processes, evidence,
   temporaryPaths: [path.dirname(projectFile), profile], fixture: { ids, clipId: fixture.clipId, assetFilesRequired: false },
 };
-const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+const read = async () => {
+  const session = await loadProject(projectFile, fixture.project.id, null);
+  assert.equal(session.recovered, false);
+  assert.equal(session.project.id, fixture.project.id);
+  return projectSchema.parse(session.project);
+};
 const button = (name: string) => page!.getByRole('button', { name, exact: true });
 const topTab = (name: 'blueprint' | 'assets' | 'variables' | 'characters' | 'ui') => page!.locator(`[data-workspace-tab="${name}"]`);
 const toolbar = () => page!.locator('.performance-context-toolbar');
@@ -174,7 +181,7 @@ async function graphIs(id: string) {
   await expect(preview()).toHaveCount(0);
   await expect(page!.locator('.performance-workspace-timeline, .timeline-scroll, .timeline')).toHaveCount(0);
   await expect(timelinePicker()).toHaveCount(0);
-  await expect(toolbar().getByRole('button', { name: '新建时间轴预设', exact: true })).toHaveCount(0);
+  await expect(toolbar().getByRole('button', { name: '新建时间轴', exact: true })).toHaveCount(0);
   await noTopInspector();
 }
 async function graphContents(id: string, expected: Project = original) {
@@ -191,7 +198,7 @@ async function timelineIs(id: string = ids.timeline) {
   await expect(timelinePicker()).toHaveValue('graph:' + id);
   await expect(preview()).toBeVisible(); await expect(page!.getByLabel('时间轴画布', { exact: true })).toBeVisible();
   await expect(page!.locator('.performance-authoring.graph')).toHaveCount(0);
-  await expect(toolbar().getByRole('button', { name: '新建时间轴预设', exact: true })).toBeVisible();
+  await expect(toolbar().getByRole('button', { name: '新建时间轴', exact: true })).toBeVisible();
 }
 async function enterCall(graphId: string, callId: string) {
   await chooseGraph(graphId); await graphNode(callId).locator('.graph-node-title strong').dblclick();
@@ -205,11 +212,12 @@ async function openResource(graph: BlueprintGraph) {
   await browser.locator(`[data-content-key="${graphResourceKey(graph)}"]`).dblclick();
 }
 async function unchanged() {
-  await expect(page!.locator('.dirty-dot')).toHaveCount(0);
+  await expectWorkbenchSaved(page!);
   assert.equal(sha256(await fs.readFile(projectFile)), navigationHash, 'Navigation and preview must not write the isolated project.');
+  assert.deepEqual(protectedResources(await read()), protectedResources(original));
 }
 async function save() {
-  await button('保存工程').click(); await expect(page!.locator('.dirty-dot')).toHaveCount(0); return read();
+  await saveWorkbenchProject(page!, 30_000); return read();
 }
 async function undo() { await button('撤销').click(); await settle(); }
 async function saveUi() {
@@ -223,7 +231,7 @@ try {
   report.buildBefore = await builtFiles();
   await fs.mkdir(path.dirname(projectFile), { recursive: true }); await saveProject(projectFile, fixture.project);
   original = await read(); navigationHash = sha256(await fs.readFile(projectFile));
-  await fs.copyFile(projectFile, path.join(output, 'input-project.json')); await launch();
+  await fs.writeFile(path.join(output, 'input-project.json'), JSON.stringify(original, null, 2)); await launch();
 
   await check('顶部蓝图默认进入普通节点图，预览和时间轴预设入口不占用画布', async () => {
     await topTab('blueprint').click(); await graphIs(ids.ordinary); await graphContents(ids.ordinary); await fitBlueprintCanvas(page!);
@@ -272,11 +280,12 @@ try {
     await expect(page!.locator(`.timeline-clip[data-node-id="${fixture.clipId}"]`)).toBeVisible();
     await playhead().focus(); await playhead().press('Home'); await playhead().press('ArrowRight');
     await expect(preview().locator(`[data-visual-instance="${ids.visual}"]`)).toContainText(previewText);
-    await preview().getByRole('button', { name: '播放预览', exact: true }).click();
-    await expect(preview().getByRole('button', { name: '暂停预览', exact: true })).toBeVisible();
+    const transport = page!.getByRole('group', { name: '预览播放控制', exact: true });
+    await transport.getByRole('button', { name: '播放预览', exact: true }).click();
+    await expect(transport.getByRole('button', { name: '暂停预览', exact: true })).toBeVisible();
     await expect.poll(async () => Number(await playhead().getAttribute('aria-valuenow')), { timeout: 6000 }).toBeGreaterThan(.1);
-    await preview().getByRole('button', { name: '暂停预览', exact: true }).click(); await screenshot('04-existing-call-preview');
-    await preview().getByRole('button', { name: '停止预览', exact: true }).click();
+    await transport.getByRole('button', { name: '暂停预览', exact: true }).click(); await screenshot('04-existing-call-preview');
+    await transport.getByRole('button', { name: '停止预览', exact: true }).click();
     await toolbar().getByRole('button', { name: '返回蓝图', exact: true }).click();
     await graphIs(ids.ordinary); await graphContents(ids.ordinary); await unchanged();
   });
@@ -299,16 +308,17 @@ try {
 
   await check('时间轴的查看组件连线只打开节点图，主动返回时间轴后恢复轨道和预览', async () => {
     await openResource(fixture.timeline); await timelineIs();
-    await toolbar().getByRole('button', { name: '查看组件连线', exact: true }).click();
+    await toolbar().getByRole('button', { name: '时间轴选项', exact: true }).click();
+    await page!.getByRole('dialog', { name: '时间轴选项', exact: true }).getByRole('button', { name: '查看组件连线', exact: true }).click();
     await expect(page!.getByRole('region', { name: '蓝图工作区', exact: true })).toBeVisible();
     await expect(timelinePicker()).toHaveValue('graph:' + ids.timeline); await expect(preview()).toHaveCount(0);
     await expect(page!.locator('.timeline-scroll')).toHaveCount(0);
-    await expect(toolbar().getByRole('button', { name: '新建时间轴预设', exact: true })).toHaveCount(0);
+    await expect(toolbar().getByRole('button', { name: '新建时间轴', exact: true })).toHaveCount(0);
     await graphContents(ids.timeline); await toolbar().getByRole('button', { name: '返回时间轴编辑', exact: true }).click();
     await timelineIs(); await topTab('blueprint').click(); await graphIs(ids.ordinary); await unchanged();
   });
 
-  await check('旧章节演出的显式编辑入口仍能解开包装图，返回保留原包装结构', async () => {
+  if (!graphOnly) await check('旧章节演出的显式编辑入口仍能解开包装图，返回保留原包装结构', async () => {
     await topTab('ui').click(); await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '设计', exact: true }).click();
     await button('更多内置页面').click();
     const entries = page!.getByRole('region', { name: '章节演出入口', exact: true });
@@ -326,7 +336,7 @@ try {
       return value.startsWith('graph:') && !projectGraphs(before).some(graph => 'graph:' + graph.id === value);
     }).toBe(true);
     const id = (await graphPicker().inputValue()).slice(6); assert.ok(id && !projectGraphs(before).some(graph => graph.id === id));
-    await graphIs(id); await expect(page!.locator('.dirty-dot')).toHaveCount(1);
+    await graphIs(id); await expect(workbenchSaveState(page!)).toHaveAttribute('data-unsaved', 'true');
     const saved = await save(); assert.equal(saved.blueprints.length, before.blueprints.length + 1);
     assert.deepEqual(saved.timelinePresets, before.timelinePresets); assert.deepEqual(saved.nodes, before.nodes);
     await graphContents(id, saved); await undo(); const restored = await save();
@@ -334,7 +344,39 @@ try {
     await topTab('blueprint').click(); await graphIs(ids.ordinary);
   });
 
-  await check('参数集顶栏不显示旧属性开关，参数自己的属性仍能修改保存和撤销', async () => {
+  await check('试算后打开时间轴，返回同一示例时丢弃临时值，撤销仅移除新增蓝图', async () => {
+    const before = await read();
+    await toolbar().getByRole('button', { name: '更多蓝图类型', exact: true }).click();
+    await button('试算示例 · 达标判断').click();
+    const trial = page!.getByRole('region', { name: '蓝图试算', exact: true });
+    const score = trial.getByRole('spinbutton', { name: '试算参数 · 当前积分', exact: true });
+    const result = trial.locator('output[aria-label="试算结果 · 是否达标"]');
+    await expect(score).toHaveValue('49');
+    const exampleId = (await graphPicker().inputValue()).slice(6);
+    const saved = await save();
+    assert.equal(saved.blueprints.length, before.blueprints.length + 1);
+    await score.fill('50'); await trial.getByRole('button', { name: '运行一次', exact: true }).click();
+    await expect(result).toHaveText('是');
+    await enterCall(ids.ordinary, ids.ordinaryCall);
+    await expect(trial).toHaveCount(0);
+    await toolbar().getByRole('button', { name: '返回蓝图', exact: true }).click();
+    await graphIs(ids.ordinary); await graphContents(ids.ordinary);
+    await chooseGraph(exampleId); await graphContents(exampleId, saved);
+    await button('输入与输出').click();
+    await expect(button('试算蓝图')).toHaveAttribute('aria-expanded', 'false');
+    await button('试算蓝图').click(); await expect(score).toHaveValue('49'); await expect(result).toHaveCount(0);
+    await expect(trial.getByRole('button', { name: '运行一次', exact: true })).toBeInViewport({ ratio: .98 });
+    await trial.getByRole('button', { name: '运行一次', exact: true }).click(); await expect(result).toHaveText('否');
+    await expect(result).toBeInViewport({ ratio: .98 });
+    await expect(trial.getByRole('button', { name: /^执行路线/ })).toBeInViewport({ ratio: .98 });
+    await screenshot('trial-after-timeline');
+    await expectWorkbenchSaved(page!);
+    assert.deepEqual(await read(), saved);
+    await undo(); assert.deepEqual(protectedResources(await save()), protectedResources(before));
+    await topTab('blueprint').click(); await graphIs(ids.ordinary);
+  });
+
+  if (!graphOnly) await check('参数集顶栏不显示旧属性开关，参数自己的属性仍能修改保存和撤销', async () => {
     await topTab('variables').click(); await noTopInspector();
     await page!.locator(`[data-parameter-set-id="${storyParametersId}"]`).click();
     await page!.locator(`[data-parameter-id="${ids.variable}"]`).click();
@@ -345,7 +387,7 @@ try {
     await noTopInspector(); await screenshot('07-parameter-owned-inspector');
   });
 
-  await check('角色顶栏不显示旧属性开关，分类和角色自己的编辑面板保持可用', async () => {
+  if (!graphOnly) await check('角色顶栏不显示旧属性开关，分类和角色自己的编辑面板保持可用', async () => {
     await topTab('characters').click(); await noTopInspector();
     await page!.locator(`.character-library [data-character-id="${ids.character}"]`).click();
     const region = page!.getByRole('region', { name: '角色编辑工作区', exact: true });
@@ -360,7 +402,7 @@ try {
     await noTopInspector(); await screenshot('08-character-owned-inspector');
   });
 
-  await check('界面顶栏不显示旧属性开关，草稿撤销重做及保存后的工程撤销各自保留', async () => {
+  if (!graphOnly) await check('界面顶栏不显示旧属性开关，草稿撤销重做及保存后的工程撤销各自保留', async () => {
     await topTab('ui').click(); await noTopInspector();
     await page!.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '设计', exact: true }).click();
     await page!.getByLabel('设计页面', { exact: true }).selectOption('main');
@@ -397,7 +439,7 @@ try {
 
   await check('独立重开和窄窗保持正确入口，浏览和撤销后原图调用及其他资源全部保留', async () => {
     const before = await read(); assert.deepEqual(protectedResources(before), protectedResources(original));
-    await fs.copyFile(projectFile, path.join(output, 'saved-project.json')); await close(); await launch();
+    await fs.writeFile(path.join(output, 'saved-project.json'), JSON.stringify(before, null, 2)); await close(); await launch();
     await topTab('blueprint').click(); await graphIs(ids.ordinary); await graphContents(ids.ordinary);
     await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1100, 900)); await settle();
     const layout = async () => page!.evaluate(() => {
@@ -413,11 +455,11 @@ try {
       layouts.push({ mode, ...value }); await screenshot('10-reopened-' + mode + '-1100');
     }
     evidence.layouts = layouts; await topTab('blueprint').click(); await graphIs(ids.ordinary); await graphContents(ids.ordinary);
-    await expect(page!.locator('.dirty-dot')).toHaveCount(0); assert.deepEqual(protectedResources(await read()), protectedResources(original));
+    await expectWorkbenchSaved(page!); assert.deepEqual(protectedResources(await read()), protectedResources(original));
     evidence.finalProjectSha256 = sha256(await fs.readFile(projectFile));
   });
 
-  assert.equal(checks.length, 14); assert.deepEqual(errors, [], 'The renderer must not raise runtime errors.');
+  assert.equal(checks.length, graphOnly ? 11 : 15); assert.deepEqual(errors, [], 'The renderer must not raise runtime errors.');
   report.buildAfter = await builtFiles(); assert.deepEqual(report.buildAfter, report.buildBefore, 'Do not rebuild while this acceptance is running.');
   report.status = 'passed';
 } catch (error) {

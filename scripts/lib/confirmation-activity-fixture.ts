@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
+import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { compileBehaviorScript, behaviorScriptPins } from '../../src/core/behavior-script';
 import type { BlueprintGraph, BlueprintNode, CustomUiPage, Project, UiComponent } from '../../src/core/model';
 import { insertUiObjectRecipe } from '../../src/core/ui-object-recipes';
@@ -36,7 +36,9 @@ export function addActivityFixture(project: Project) {
     synchronizeBlueprintSignatures(project); assert.equal(connectBlueprintPins(graph, previous.id, output, next.id, input), undefined, `${graph.name}: ${previous.type}.${output} → ${next.type}.${input}`);
   };
   const increment = (graph: BlueprintGraph, variableId: string, previous = graph.nodes[0]) => {
-    const read = append(graph, 'getVariable', { variableId }), add = append(graph, 'math', { b: 1 }), write = append(graph, 'setVariable', { variableId });
+    const field: BlueprintNode['properties'] = graph.componentDefinition ? { fieldId: variableId } : { variableId };
+    const read = append(graph, graph.componentDefinition ? 'getComponentVariable' : 'getVariable', field);
+    const add = append(graph, 'math', { b: 1 }), write = append(graph, graph.componentDefinition ? 'setComponentVariable' : 'setVariable', field);
     connect(graph, read, 'value', add, 'a'); connect(graph, add, 'result', write, 'value'); connect(graph, previous, previous.type === 'event' ? 'exec' : 'exec_out', write); return write;
   };
   const counter = (name: string, id: string) => { const graph = makeGraph(name); increment(graph, id); return graph; };
@@ -51,7 +53,7 @@ export function addActivityFixture(project: Project) {
   };
   const root = insertUiObject(project, page.id, undefined, { name: '站台设备', x: .08, y: .19, width: .36, height: .34 });
   root.propertyControls = { active: { mode: 'sync', parameterId: 'qa_root_active' } };
-  const image = addUiObjectComponent(project, page.id, root.id, 'image', { name: '图像', style: { background: activitySurface } });
+  const image = addUiObjectComponent(project, page.id, root.id, 'image', { name: '图像', imageMode: 'color', style: { background: activitySurface } });
   const text = addUiObjectComponent(project, page.id, root.id, 'text', { name: '文字', text: '站台开门', style: { fontSize: 27, textColor: '#d8ffbd', align: 'center', textBox: 'caption' } });
   const click = addUiObjectComponent(project, page.id, root.id, 'button', { name: '点击交互', action: 'blueprint', blueprintId: counter('设备计次', 'qa_live_hits').id });
   const child = insertUiObjectRecipe(project, page.id, 'button', { parentId: root.id, name: '验票器', text: '验票器', x: .54, y: .64, width: .4, height: .27, layer: 2,
@@ -64,18 +66,38 @@ export function addActivityFixture(project: Project) {
   root.controller = { version: 1, routes: [{ kind: 'action', action: 'blueprint', blueprintId: counter('控制器记录', 'qa_controller_calls').id, targetId: source.id }] };
   idleOwner.controller = { version: 1, enabled: false, routes: [{ kind: 'action', action: 'blueprint', blueprintId: counter('备用控制器记录', 'qa_disabled_calls').id, targetId: disabledSource.id }] };
   const delayedSource = makeButton('启动延时任务', .52, .21);
-  const probe = (id: string, label: string, y: number): UiComponent => {
-    const view: UiComponent = { id, page: 'custom', name: label, kind: 'text', text: label, x: .08, y, width: .39, height: .075, style: { fontSize: 19 } };
-    page.components.push(view); return view;
+  const probe = (label: string, top: number): UiComponent => {
+    const owner = insertUiObject(project, page.id, undefined, { name: label, x: .08, y: top, width: .39, height: .075 });
+    return addUiObjectComponent(project, page.id, owner.id, 'text', { name: label, text: label, style: { fontSize: 19 } });
   };
-  const liveProbe = probe('qa_live_probe', '设备日志', .6), inactiveProbe = probe('qa_inactive_probe', '停用日志', .7), spareProbe = probe('qa_spare_probe', '备用日志', .8);
+  const liveProbe = probe('设备日志', .6), inactiveProbe = probe('停用日志', .7), spareProbe = probe('备用日志', .8);
   const script = makeGraph('记录一次触发'), body = 'function record(target: component): void { setText(target, getText(target) + "!"); }';
-  Object.assign(script, behaviorScriptPins(compileBehaviorScript(body)), { nodes: [], links: [], componentDefinition: { version: 2 }, script: { language: 'vns-ts', version: 1, source: body } });
-  const instance = (id: string, name: string, sourceId: string, probeId: string) => ({ version: 2 as const, id, name, definition: true as const, event: 'click' as const, graphId: script.id, sourceId, inputs: { target: { source: 'component' as const, componentId: probeId } } });
+  Object.assign(script, behaviorScriptPins(compileBehaviorScript(body, { version: 2 })), {
+    nodes: [], links: [], script: { language: 'vns-ts', version: 2, source: body },
+    componentDefinition: {
+      version: 2, fields: { target: { type: 'component', targetKind: 'text' } },
+      events: [{ id: 'record', event: 'click', scriptFunction: 'record' }], capabilities: { objects: [{ fieldId: 'target', access: 'write' }] },
+    },
+  });
+  const instance = (id: string, name: string, sourceId: string, probeId: string) => ({ version: 2 as const, id, name, definition: true as const, event: 'show' as const, graphId: script.id, eventSources: { record: sourceId }, inputs: { target: { source: 'component' as const, componentId: probeId } } });
   const liveScript = instance('qa_live_script', '设备日志脚本', source.id, liveProbe.id), disabledScript = { ...instance('qa_disabled_script', '停用日志脚本', source.id, inactiveProbe.id), enabled: false };
-  const delayGraph = makeGraph('延时验票'); delayGraph.componentDefinition = { version: 2 };
-  const begin = increment(delayGraph, 'qa_delayed_started'), delay = append(delayGraph, 'delay', { seconds: 2 }); connect(delayGraph, begin, 'exec_out', delay); increment(delayGraph, 'qa_delayed_done', delay);
-  root.scriptBehaviors = [liveScript, disabledScript, { version: 2 as const, id: 'qa_delayed_script', name: '延时验票', definition: true, event: 'click', graphId: delayGraph.id, sourceId: delayedSource.id, inputs: {} }];
+  const delayGraph = makeGraph('延时验票');
+  const countField = { type: 'variable', variableType: 'number', access: 'readWrite' } as const;
+  delayGraph.exposedInputs = [blueprintPin('started', '开始次数', 'input', 'string'), blueprintPin('done', '完成次数', 'input', 'string')];
+  delayGraph.componentDefinition = {
+    version: 2, fields: { started: countField, done: countField },
+    events: [{ id: 'verify', event: 'click', entryNodeId: delayGraph.nodes[0].id }],
+    capabilities: { variables: [{ fieldId: 'started', access: 'readWrite' }, { fieldId: 'done', access: 'readWrite' }] },
+  };
+  const begin = increment(delayGraph, 'started'), delay = append(delayGraph, 'delay', { seconds: 2 });
+  connect(delayGraph, begin, 'exec_out', delay); increment(delayGraph, 'done', delay);
+  root.scriptBehaviors = [liveScript, disabledScript, {
+    version: 2, id: 'qa_delayed_script', name: '延时验票', definition: true, event: 'show', graphId: delayGraph.id, eventSources: { verify: delayedSource.id },
+    inputs: {
+      started: { source: 'variable', variableId: 'qa_delayed_started', access: 'readWrite' },
+      done: { source: 'variable', variableId: 'qa_delayed_done', access: 'readWrite' },
+    },
+  }];
   idleOwner.scriptBehaviors = [instance('qa_spare_script', '备用日志脚本', disabledSource.id, spareProbe.id)];
   const makeControl = (name: string, x: number, y: number, id: string, property: string, value: boolean, writeMode = 'override') => makeButton(name, x, y, command(name, 'setUiProperty', { componentId: id, property, value, writeMode }));
   const imageOff = makeControl('停用图像', .52, .35, image.id, 'active', false), imageOn = makeControl('启用图像', .76, .35, image.id, 'active', true);

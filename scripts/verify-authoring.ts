@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { projectSchema, type Project, type NodeKind } from '../src/core/model';
 import { validateProject } from '../src/core/validate';
-import { runRenpy } from '../src/runtime/service';
+import { loadProject } from '../src/desktop/project-store';
 
 const require = createRequire(import.meta.url);
 const executeFile = promisify(execFile);
@@ -18,8 +18,6 @@ const runId = new Date().toISOString().replaceAll(':', '-');
 const output = path.join(studio, 'artifacts', 'authoring-verification', runId);
 const userData = path.join(output, 'user-data');
 const projectFile = path.join(output, 'created-project', 'project.vns.json');
-const exportDirectory = path.join(output, 'exports');
-const sdk = path.join(studio, 'resources', 'runtime');
 const checks: string[] = [];
 const errors: string[] = [];
 const events: { at: string; phase: string; kind: string; detail: unknown }[] = [];
@@ -36,7 +34,7 @@ for (const asset of example.assets) {
   await fs.copyFile(path.join(studio, 'resources/example', asset.path), destination);
   importFiles.push(destination);
 }
-const env: Record<string, string> = Object.fromEntries(Object.entries({ ...process.env, VNS_USER_DATA: userData, VNS_RENPY_SDK: sdk }).filter((entry): entry is [string, string] => entry[1] !== undefined));
+const env: Record<string, string> = Object.fromEntries(Object.entries({ ...process.env, VNS_USER_DATA: userData }).filter((entry): entry is [string, string] => entry[1] !== undefined));
 delete env.VNS_PROJECT_PATH;
 delete env.VNS_TEST_ROOT;
 delete env.VNS_DEV_URL;
@@ -66,11 +64,10 @@ async function launch(savePath = projectFile) {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: data.savePath });
     dialog.showOpenDialog = async (...args: unknown[]) => {
       const options = args.at(-1) as { title?: string };
-      const filePaths = options.title === '导入素材' ? data.importFiles
-        : options.title === '选择游戏导出目录' ? [data.exportDirectory] : [data.savePath];
+      const filePaths = options.title === '导入素材' ? data.importFiles : [data.savePath];
       return { canceled: false, filePaths };
     };
-  }, { savePath, importFiles, exportDirectory });
+  }, { savePath, importFiles });
 }
 const inspector = () => page.locator('.inspector');
 const field = (name: string) => inspector().locator('.field').filter({ has: page.locator('.field-label').filter({ hasText: new RegExp(`^${name}$`) }) }).locator('input, select, textarea').first();
@@ -97,7 +94,7 @@ async function target(label: string, name: string) {
 async function saved(): Promise<Project> {
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0, { timeout: 15000 });
-  return projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
+  return (await loadProject(projectFile, undefined, null)).project;
 }
 async function closeNormally(savePath?: string) {
   const current = application!;
@@ -265,58 +262,6 @@ try {
   await page.getByRole('button', { name: '关闭问题面板', exact: true }).click();
   checks.push('Saved and reloaded the complete project, displayed authored blueprint edges, and located a genuinely missing asset from build diagnostics.');
 
-  phase = 'native export';
-  await page.getByRole('button', { name: '导出', exact: true }).click();
-  await page.getByRole('dialog', { name: '作品设置', exact: true }).getByRole('button', { name: '选择目录并导出', exact: true }).click();
-  await expect(page.locator('.status-message')).toContainText('游戏已导出', { timeout: 300000 });
-  const archives = (await fs.readdir(exportDirectory)).filter(name => name.endsWith('-win.zip'));
-  if (!archives.length) throw new Error('Native export created no Windows package.');
-  const releaseRoot = path.join(userData, 'builds', authored.id, 'release');
-  const builds = await fs.readdir(releaseRoot);
-  const releaseBuild = path.join(releaseRoot, builds.at(-1)!);
-  const affection = authored.variables.find(v => v.name === '好感度')!.id;
-  const endingId = (name: string) => authored.nodes.find(n => n.name === name)!.id;
-  const testcases = `testsuite global:
-    before testcase:
-        $ _test.timeout = 10.0
-        $ _test.transition_timeout = 0.05
-        $ preferences.text_cps = 0
-        if not screen "main_menu":
-            run MainMenu(confirm=False)
-    teardown:
-        exit
-testcase alone:
-    click id "vn_main_start"
-    advance until screen "choice"
-    click "今天先回家"
-    assert eval vn_current_node == "${endingId('独自回家')}"
-    assert eval vn_var_${affection} == 0
-    assert "今天先回家，下次再见。"
-testcase friends:
-    click id "vn_main_start"
-    advance until screen "choice"
-    click "一起去图书室"
-    advance until screen "choice"
-    click "约好下次再来"
-    advance until eval vn_current_node == "${endingId('朋友结局')}"
-    assert eval vn_var_${affection} == 1
-    assert "我们约好了，下次再见。"
-testcase warm:
-    click id "vn_main_start"
-    advance until screen "choice"
-    click "一起去图书室"
-    advance until screen "choice"
-    click "留下来帮忙"
-    advance until eval vn_current_node == "${endingId('温暖结局')}"
-    assert eval vn_var_${affection} == 2
-    assert "雨后，我们的故事刚刚开始。"
-`;
-  await fs.writeFile(path.join(releaseBuild, 'game/testcases.rpy'), testcases);
-  const played = await runRenpy(sdk, releaseBuild, ['test'], { timeoutMs: 120000, savedir: path.join(output, 'game-test-saves') });
-  await fs.writeFile(path.join(output, 'authored-game-tests.log'), played.log);
-  if (played.code !== 0 || !/Test cases\s*:\s*3\s*\|\s*3 passed/.test(played.log) || !/Status:\s+PASSED/.test(played.log)) throw new Error(`Authored game test failed: ${played.log}`);
-  checks.push('Exported through the editor and executed all three authored endings in real RenPy (three cases).');
-
   phase = 'close and crash recovery';
   await openStoryMode(page, 'script');
   await selectScene('校门');
@@ -355,13 +300,13 @@ testcase warm:
   await expect(page.getByLabel('第1行对白', { exact: true })).toHaveValue('尚未选择保存位置的草稿。');
   await page.getByRole('button', { name: '保存工程', exact: true }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
-  const draftSaved = projectSchema.parse(JSON.parse(await fs.readFile(path.join(output, 'draft-saved/project.vns.json'), 'utf8')));
+  const draftSaved = (await loadProject(path.join(output, 'draft-saved/project.vns.json'), undefined, null)).project;
   assert.equal(draftSaved.name, '未保存草稿验收');
   assert.ok(draftSaved.nodes.some(node => node.kind === 'passage' && node.lines.some(line => line.text === '尚未选择保存位置的草稿。')));
   checks.push('A new project with no saved file was saved through the close prompt and reopened from that file.');
   await closeNormally();
   if (errors.length) throw new Error(errors.join('\n'));
-  const report = { passed: true, runId, projectFile, exportDirectory, archives, checks, errors, events, note: 'UI automation with supplied OS chooser responses and real Electron IPC/filesystem/runtime. This is not a human novice usability study.' };
+  const report = { passed: true, runId, projectFile, checks, errors, events, note: '真实编辑器界面、进程通信与文件读写，仅代答系统对话框。' };
   await fs.writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   await fs.writeFile(path.join(studio, 'artifacts/authoring-verification/verification-report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));

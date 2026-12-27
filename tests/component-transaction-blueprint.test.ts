@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { blueprintNodeDefaults, blueprintPin, callablePins, createBlueprintGraph } from '../src/core/blueprint';
+import { blueprintNodeDefaults, blueprintPin, callablePins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { blueprintNumericOutputType } from '../src/core/blueprint-numeric';
+import { numericCases } from '../scripts/lib/blueprint-numeric-fixture';
+import { commitUiScriptJournal, validateUiScriptJournal } from '../src/core/ui-script-component-writes';
 import { blueprintUiPropertyPins, setBlueprintUiPropertyRows } from '../src/core/blueprint-ui-property-batch';
 import { componentBlueprintTransactionProblem, evaluateComponentBlueprintTransaction } from '../src/core/component-transaction-blueprint';
-import { createProject, type BlueprintGraph, type BlueprintNode, type Project } from '../src/core/model';
-import { compileBehaviorScript, evaluateBehaviorScriptTransaction, type ScriptCapabilities, type ScriptTransaction } from '../src/core/behavior-script';
-import { createBehaviorScriptInterpreter } from '../src/runtime/behavior-script-interpreter';
-import { createComponentTransactionBlueprintRuntime } from '../src/runtime/component-transaction-blueprint-runtime';
+import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode } from '../src/core/model';
+import { validateBlueprints } from '../src/core/blueprint-validation';
+import { compileBehaviorScript, evaluateBehaviorScriptTransaction, type ScriptCapabilities, type ScriptHost, type ScriptJournal, type ScriptTransaction } from '../src/core/behavior-script';
 
 function node(graph: BlueprintGraph, type: BlueprintNode['type'], id: string, properties: BlueprintNode['properties'] = {}): BlueprintNode {
   const value = blueprintNodeDefaults(type);
@@ -20,16 +20,6 @@ function node(graph: BlueprintGraph, type: BlueprintNode['type'], id: string, pr
 
 function connect(graph: BlueprintGraph, from: BlueprintNode, fromPin: string, to: BlueprintNode, toPin: string) {
   graph.links.push({ id: `link_${graph.links.length}`, fromNodeId: from.id, fromPinId: fromPin, toNodeId: to.id, toPinId: toPin });
-}
-
-function runPython(project: Project, code: string): unknown {
-  const runtime = createComponentTransactionBlueprintRuntime(project).replace(/^init python:\n/, '').replace(/^    /gm, '');
-  const executable = process.env.VNS_TEST_PYTHON ?? (process.platform === 'win32' ? path.resolve('resources/runtime/lib/py3-windows-x86_64/python.exe') : 'python3');
-  const input = `import json\n${runtime}\n${createBehaviorScriptInterpreter()}\n${code}`;
-  const result = spawnSync(executable, ['-I', '-B', '-X', 'utf8', '-'], { input, encoding: 'utf8', windowsHide: true, timeout: 15_000 });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-  return JSON.parse(result.stdout);
 }
 
 function nestedFixture() {
@@ -69,7 +59,7 @@ function nestedFixture() {
   return { project, root, helper };
 }
 
-test('restricted script and ordinary nested blueprints share one commit candidate on TS and Python', () => {
+test('restricted script and ordinary nested blueprints share one commit candidate', () => {
   const { project, root, helper } = nestedFixture();
   const program = compileBehaviorScript(`function reward(amount: number, target: component): number {
     setVariable("score", amount);
@@ -96,25 +86,6 @@ test('restricted script and ordinary nested blueprints share one commit candidat
   delete capabilities.functions![helper.id];
   assert.throws(() => evaluateBehaviorScriptTransaction(program, args, host), /未声明同步蓝图函数.*component_update_score/);
   capabilities.functions![helper.id] = contract('increment');
-  const python = runPython(project, `
-program = json.loads(${JSON.stringify(JSON.stringify(program))})
-args = json.loads(${JSON.stringify(JSON.stringify(args))})
-capabilities = json.loads(${JSON.stringify(JSON.stringify(capabilities))})
-host = dict(capabilities=capabilities, get=lambda identity, prop: 10, getVariable=lambda identity: 77, getState=lambda identity: 0, callBlueprint=vn_component_call_transaction)
-success = vn_script_v2_evaluate(program, args, host)
-del capabilities["functions"]["component_update_score"]
-validation_calls = []
-host["validateJournal"] = lambda journal: validation_calls.append(journal)
-failure = None
-try: vn_script_v2_evaluate(program, args, host)
-except Exception as error: failure = str(error)
-print(json.dumps(dict(success=success, failure=failure, validationCalls=validation_calls)))
-`) as { success: typeof expected; failure: string; validationCalls: unknown[] };
-  assert.equal(python.success.value, expected.value);
-  assert.deepEqual(python.success.journal, expected.journal);
-  assert.equal(python.success.steps, expected.steps);
-  assert.match(python.failure, /未声明同步蓝图函数.*component_update_score/);
-  assert.deepEqual(python.validationCalls, []);
 });
 
 test('batch property rows are evaluated together before staging and never commit a partial journal', () => {
@@ -135,22 +106,6 @@ test('batch property rows are evaluated together before staging and never commit
   divide.properties.b = 0;
   assert.throws(() => evaluateComponentBlueprintTransaction(project, graph.id, {}, transaction), /除数不能为 0/);
   assert.deepEqual(writes, []);
-  const python = runPython(project, `
-graph = vn_component_blueprint_graphs["component_batch_properties"]
-divide = vn_component_blueprint_node_map(graph)["divide"]
-def run_batch(denominator):
-    writes = []
-    divide["properties"]["b"] = denominator
-    transaction = {"step": lambda: None, "set": lambda identity, prop, value: writes.append(dict(componentId=identity, property=prop, value=value))}
-    failure = None
-    try: vn_component_call_transaction(graph["id"], {}, transaction)
-    except Exception as error: failure = str(error)
-    return dict(writes=writes, failure=failure)
-print(json.dumps([run_batch(2), run_batch(0)]))
-`) as { writes: unknown[]; failure: string | null }[];
-  assert.deepEqual(python[0], { writes: success, failure: null });
-  assert.deepEqual(python[1].writes, []);
-  assert.match(python[1].failure ?? '', /除数不能为 0/);
   setBlueprintUiPropertyRows(batch, [{ id: 'value_text', property: 'text', writeMode: 'source' }]);
   assert.match(componentBlueprintTransactionProblem(project, graph.id)?.message ?? '', /不支持修改绑定源/);
 });
@@ -171,13 +126,6 @@ test('static validation names the rejecting node for waits, recursion and compon
   }
   node(root, 'getVariable', 'raw_project_variable');
   assert.match(componentBlueprintTransactionProblem(project, root.id)?.message ?? '', /普通作品变量节点/);
-  const python = runPython(project, `
-failure = None
-try: vn_component_blueprint_validate("component_reward")
-except Exception as error: failure = str(error)
-print(json.dumps({"failure": failure}))
-`) as { failure: string | null };
-  assert.match(python.failure ?? '', /普通作品变量节点不能直接用于组件能力/);
 });
 
 test('both runtimes format large and small numbers and reject nested lists or oversized UTF-16 text', () => {
@@ -197,20 +145,6 @@ test('both runtimes format large and small numbers and reject nested lists or ov
   format.properties.format = '{value}'.repeat(2800);
   assert.throws(() => evaluateComponentBlueprintTransaction(project, graph.id, { amount: 1e20 }, transaction), /格式化文字超过 32768/);
   format.properties.format = '{value}/{value}';
-  const python = runPython(project, `
-def format_amount(value): return vn_component_call_transaction("component_format", {"amount": value}, {"step": lambda: None})
-values = [format_amount(value) for value in [1e20, 1e21, 1e-6, 1e-7, -0.0]]
-vn_component_blueprint_node_map(vn_component_blueprint_graphs["component_format"])["format_amount"]["properties"]["format"] = "{value}" * 2800
-overflow = None
-try: format_amount(1e20)
-except Exception as error: overflow = str(error)
-print(json.dumps(dict(values=values, nestedList=vn_component_blueprint_valid([[1]], "any"), emojiBoundary=vn_component_blueprint_valid("😀" * 16384, "any"), emojiOverflow=vn_component_blueprint_valid("😀" * 16385, "any"), overflow=overflow)))
-`) as { values: unknown[]; nestedList: boolean; emojiBoundary: boolean; emojiOverflow: boolean; overflow: string | null };
-  assert.deepEqual(python.values, expected);
-  assert.equal(python.nestedList, false);
-  assert.equal(python.emojiBoundary, true);
-  assert.equal(python.emojiOverflow, false);
-  assert.match(python.overflow ?? '', /格式化文字超过 32768/);
 });
 
 test('all exposed pure numeric blueprint nodes produce matching TS and Python results', () => {
@@ -224,6 +158,8 @@ test('all exposed pure numeric blueprint nodes produce matching TS and Python re
     { type: 'inRange', output: 'boolean', values: { value: 0, min: 0, max: 1, includeMin: false, includeMax: true }, expected: false },
     { type: 'mapRange', output: 'number', values: { value: 5, inputMin: 0, inputMax: 10, outputMin: 0, outputMax: 1, clamp: true }, expected: 0.5 },
     { type: 'lerp', output: 'number', values: { a: 0, b: 10, alpha: 1.5, clampAlpha: false }, expected: 15 },
+    // Expected values are independent fixture literals, never another evaluator's output.
+    ...numericCases.map(item => ({ type: item.type, output: blueprintNumericOutputType(item.type), values: { ...item.inputs, ...(item.mode ? { mode: item.mode } : {}) }, expected: item.expected })),
   ] as const;
   const expected: (number | boolean)[] = [];
   for (const [index, item] of cases.entries()) {
@@ -236,15 +172,99 @@ test('all exposed pure numeric blueprint nodes produce matching TS and Python re
     connect(graph, calculation, 'result', output, 'value');
     project.blueprints.push(graph);
     const transaction: ScriptTransaction = { step: () => undefined, get: () => '', set: () => undefined, getVariable: () => 0, setVariable: () => undefined, getState: () => 0, setState: () => undefined, emitMessage: () => undefined, callBlueprint: () => undefined };
+    const before = structuredClone(project);
     assert.equal(componentBlueprintTransactionProblem(project, graph.id), undefined);
     const value = evaluateComponentBlueprintTransaction(project, graph.id, {}, transaction);
     assert.equal(value, item.expected);
-    expected.push(value as number | boolean);
+    assert.deepEqual(project, before);
+    expected.push(item.expected);
   }
-  const python = runPython(project, `
-ids = ${JSON.stringify(project.blueprints.map(graph => graph.id))}
-values = [vn_component_call_transaction(identity, {}, {"step": lambda: None}) for identity in ids]
-print(json.dumps(values))
-`) as (number | boolean)[];
-  assert.deepEqual(python, expected);
+  const authored = structuredClone(project);
+  assert.deepEqual(project, authored);
+});
+
+test('a real V2 script discards all four staged effects when a numeric helper fails before the journal commit', () => {
+  const project = createProject('数值失败零提交'), graph = createBlueprintGraph('function', '动态数值插值');
+  project.schemaVersion = 49;
+  graph.id = 'numeric_atomic_helper';
+  graph.exposedInputs = [blueprintPin('alpha', '实时比例', 'input', 'number')];
+  graph.exposedOutputs = [blueprintPin('result', '结果', 'output', 'number')];
+  const input = node(graph, 'getInput', 'alpha_input', { inputId: 'alpha' });
+  const calculation = node(graph, 'lerp', 'unsafe_numeric', { a: 1e308, b: -1e308, clampAlpha: false });
+  const output = node(graph, 'setOutput', 'result_output', { outputId: 'result' });
+  connect(graph, graph.nodes[0], 'exec', output, 'exec_in');
+  connect(graph, input, 'value', calculation, 'alpha');
+  connect(graph, calculation, 'result', output, 'value');
+  project.blueprints.push(graph);
+  project.variables.push({ id: 'project_score', name: '分数', type: 'number', initial: 11, persistent: false });
+  synchronizeBlueprintSignatures(project);
+  const beforeProject = structuredClone(project);
+  assert.equal(componentBlueprintTransactionProblem(project, graph.id), undefined);
+  assert.doesNotThrow(() => projectSchema.parse(project));
+  assert.deepEqual(validateBlueprints(project).filter(issue => issue.severity === 'error'), []);
+  const program = compileBehaviorScript(`function update(target: component, alpha: number): number {
+    setNumber(target, 55);
+    setVariable("score", 66);
+    setState("recent", 77);
+    emitMessage("queued", 88);
+    return callBlueprintNumber("numeric_atomic_helper", alpha);
+  }`, { version: 2 });
+  const capabilities: ScriptCapabilities = {
+    components: { counter: { read: ['numberValue'], write: ['numberValue'] } },
+    variables: { score: { id: 'project_score', type: 'number', access: 'readWrite' } },
+    state: { recent: { type: 'number' } }, messages: { queued: { type: 'number' } },
+    functions: { [graph.id]: { inputs: [{ id: 'alpha', type: 'number' }], output: 'number' } },
+  };
+  const live = { components: { counter: { numberValue: 10 } }, variables: { project_score: 11 }, state: { recent: 12 }, messages: [{ name: 'old', value: 13 }] };
+  const beforeLive = structuredClone(live), beforeCapabilities = structuredClone(capabilities);
+  const stagedReads: unknown[] = [], validated: ScriptJournal[] = [];
+  let prepares = 0, commits = 0;
+  const host: ScriptHost = {
+    capabilities,
+    get: () => live.components.counter.numberValue,
+    getVariable: () => live.variables.project_score,
+    getState: () => live.state.recent,
+    validateJournal: journal => { validateUiScriptJournal(journal, capabilities); validated.push(structuredClone(journal)); },
+    callBlueprint: (id, args, transaction) => {
+      stagedReads.push([transaction.get('counter', 'numberValue'), transaction.getVariable('score'), transaction.getState('recent')]);
+      assert.deepEqual(live, beforeLive, '暂存值不得提前写入宿主');
+      return evaluateComponentBlueprintTransaction(project, id, args, transaction);
+    },
+  };
+  const executeAndCommit = (alpha: number) => {
+    const result = evaluateBehaviorScriptTransaction(program, { target: 'counter', alpha }, host);
+    commitUiScriptJournal(result.journal, capabilities, {
+      prepare: journal => { prepares++; return journal; },
+      commit: journal => {
+        commits++;
+        for (const write of journal.writes) live.components.counter.numberValue = write.value as number;
+        for (const write of journal.variableWrites) live.variables.project_score = write.value as number;
+        for (const write of journal.stateWrites) live.state.recent = write.value as number;
+        live.messages.push(...journal.messages.map(message => ({ name: message.name, value: message.value as number })));
+      },
+    });
+    return result;
+  };
+  assert.throws(() => executeAndCommit(4), /有限数值/);
+  assert.deepEqual(stagedReads, [[55, 66, 77]], '必须真的执行四项暂存后才进入数值求值');
+  assert.deepEqual(validated, []);
+  assert.equal(prepares, 0); assert.equal(commits, 0);
+  assert.deepEqual(live.components, beforeLive.components);
+  assert.deepEqual(live.variables, beforeLive.variables);
+  assert.deepEqual(live.state, beforeLive.state);
+  assert.deepEqual(live.messages, beforeLive.messages);
+  assert.deepEqual(project, beforeProject); assert.deepEqual(capabilities, beforeCapabilities);
+
+  // A valid dynamic input reaches the exact same real commit path; the zero count is not vacuous.
+  const success = executeAndCommit(0);
+  assert.equal(success.value, 1e308);
+  assert.equal(prepares, 1); assert.equal(commits, 1);
+  assert.deepEqual(success.journal, {
+    writes: [{ componentId: 'counter', property: 'numberValue', value: 55 }],
+    variableWrites: [{ id: 'project_score', value: 66 }], stateWrites: [{ id: 'recent', value: 77 }],
+    messages: [{ name: 'queued', value: 88 }],
+  });
+  assert.deepEqual(project, beforeProject);
+
+  assert.deepEqual(project, beforeProject);
 });

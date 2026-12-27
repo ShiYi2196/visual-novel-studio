@@ -34,9 +34,9 @@ async function fixture({ projectFile }: DesktopAcceptanceFixture) {
   assert.deepEqual(validateProject(project).filter(item => item.severity === 'error'), []);
   return withAuthorWorkflowFormat(project);
 }
-async function openAnimations(page: Page) {
+async function openAnimations(page: Page, characterId = 'hero') {
   await page.locator('[data-workspace-tab="characters"]').click();
-  await page.locator('.character-item[data-character-id="hero"] > button:first-child').click();
+  await page.locator(`.character-item[data-character-id="${characterId}"] > button:first-child`).click();
   await page.getByRole('tab', { name: '角色动画', exact: true }).click();
   return page.getByRole('tabpanel', { name: '角色动画', exact: true });
 }
@@ -145,4 +145,55 @@ async function compositionChecks(context: DesktopAcceptanceContext) {
     await context.capture('05-composition-light');
   });
 }
-await runDesktopAcceptance({ label: '角色动画编排', artifactFolder: 'character-animation-composition-2026-12-01', modules: { composition: { fixture, run: compositionChecks }, menus: { fixture, run: verifyAnimationMenus } } });
+async function starterChecks(context: DesktopAcceptanceContext) {
+  const { page } = context;
+  const panel = await openAnimations(page, 'guest');
+  const name = panel.getByLabel('动画名称', { exact: true });
+  const starter = panel.getByLabel('从常用动作新建动画', { exact: true });
+  const library = (project: Project) => project.characters.find(item => item.id === 'guest')!.actorMotions!;
+  await context.check('空动画库可用键盘新建点头，预览先下移再回到原位', async () => {
+    const empty = panel.getByRole('group', { name: '常用动作' });
+    await expect(empty.getByRole('button')).toHaveCount(5);
+    await expect(page.locator('.dirty-dot')).toHaveCount(0);
+    await context.capture('01-starters-dark');
+    await empty.getByRole('button', { name: /点头/ }).press('Enter');
+    await expect(name).toHaveValue('点头');
+    const actor = panel.locator('[data-stage-character="guest"]');
+    const top = () => actor.evaluate((element: HTMLElement) => parseFloat(element.style.top));
+    await expect(actor).toBeVisible();
+    const initial = await top();
+    await number(panel, '播放头（秒）', .2);
+    await expect.poll(top).toBeGreaterThan(initial + 2);
+    await number(panel, '播放头（秒）', .48);
+    await expect.poll(top).toBeCloseTo(initial, 4);
+    await name.fill('回应客人');
+    await name.press('Tab');
+    await context.capture('02-starter-edit');
+  });
+  await context.check('已有动画不被覆盖，常用动作支持撤销重做、窄屏、保存和重开', async () => {
+    await context.setTheme('codexLight');
+    await context.setWindowWidth(1024);
+    await starter.selectOption('hop');
+    await expect(name).toHaveValue('轻跳');
+    await button(page, '撤销').click();
+    await expect(name).toHaveValue('回应客人');
+    await button(page, '重做').click();
+    await expect(name).toHaveValue('轻跳');
+    await context.assertNoHorizontalOverflow('角色动画工具栏', panel.locator('.actor-motion-library-toolbar'));
+    await context.capture('03-starter-light');
+    const saved = await context.save();
+    assert.deepEqual(library(saved).map(item => item.name), ['回应客人', '轻跳']);
+    assert.equal(library(saved)[1].curves.y?.length, 5);
+    assert.equal(motionOf(saved).name, '摇摆');
+    assert.deepEqual(validateProject(saved).filter(item => item.severity === 'error'), []);
+    await context.reopen();
+    const restored = await openAnimations(context.page, 'guest');
+    await restored.getByLabel('编辑角色动画', { exact: true }).selectOption(library(saved)[1].id);
+    await expect(restored.getByLabel('动画名称', { exact: true })).toHaveValue('轻跳');
+    assert.deepEqual(library(await context.read()), library(saved));
+  });
+}
+
+await runDesktopAcceptance({ label: '角色动画编排', artifactFolder: 'character-animation-composition-2026-12-01', modules: {
+  starters: { fixture, run: starterChecks }, composition: { fixture, run: compositionChecks }, menus: { fixture, run: verifyAnimationMenus },
+} });

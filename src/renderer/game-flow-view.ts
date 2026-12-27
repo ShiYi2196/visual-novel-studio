@@ -100,7 +100,8 @@ export function gameFlowCanvasNodes(project: Project, _sceneId?: string): GameFl
       const id = flowStepNodeId(step.id);
       const order = route.findIndex(item => item.id === step.id);
       const settings = step.kind === 'page' ? flowPageOpening(project, step) : undefined;
-      const description = settings ? uiPageOpeningSummary(settings) : step.kind === 'video' ? '视频 · 播放完成后继续' : '蓝图演出 · 调用完成后继续';
+      const received = step.kind === 'blueprint' ? Object.keys(step.outputs ?? {}).length : 0;
+      const description = settings ? uiPageOpeningSummary(settings) : step.kind === 'video' ? '视频 · 播放完成后继续' : received ? '蓝图演出 · 接收 ' + received + ' 项结果' : '蓝图演出 · 调用完成后继续';
       const detail = order < 0 ? '尚未接入入口 · ' + description : description;
       nodes.push({ id, kind: step.kind, name: step.name || (step.kind === 'blueprint' ? graphs.get(step.graphId)?.name : undefined) || flowNodeName(project, id), detail,
         position: { x: (phase === 'beforeTitle' ? left : newGameX) + ((order < 0 ? index : order) + 1) * 340, y: top + (order < 0 ? 520 : 0) }, phase, step, inputEditable: true,

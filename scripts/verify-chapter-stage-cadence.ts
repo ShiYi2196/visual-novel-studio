@@ -327,7 +327,7 @@ try {
   const documents = path.join(profile, 'documents'), temp = path.join(profile, 'temp');
   await fs.mkdir(documents, { recursive: true }); await fs.mkdir(temp, { recursive: true });
   const env = Object.fromEntries(Object.entries({ ...process.env, VNS_PROJECT_PATH: file, VNS_USER_DATA: profile, VNS_TEST_ROOT: projectDir, VNS_SKIP_PROJECT_HUB: '1', VNS_TEST_DISCARD_ON_CLOSE: '1',
-    VNS_CONTENT_ROOT: contentRoot, VNS_RENPY_SDK: path.join(contentRoot, 'runtime'), VNS_DEV_URL: '', TEMP: temp, TMP: temp }).filter((entry): entry is [string, string] => entry[1] !== undefined));
+    VNS_CONTENT_ROOT: contentRoot, VNS_DEV_URL: '', TEMP: temp, TMP: temp }).filter((entry): entry is [string, string] => entry[1] !== undefined));
   delete env.ELECTRON_RUN_AS_NODE; delete env.VNS_STARTER_PROJECT_PATH;
   app = await _electron.launch({ args: [`--user-data-dir=${profile}`, main], cwd: buildRoot, env, timeout: 60000 });
   page = await app.firstWindow({ timeout: 45000 }); page.setDefaultTimeout(18000); page.on('pageerror', error => errors.push(error.message));

@@ -4,7 +4,7 @@ import { makeInvestigationPoint, maxInvestigationPoints, type InvestigationPoint
 import type { Project } from '../core/model';
 import { UiAssetSelect } from './AssetPicker';
 import { IconButton } from './components';
-import { useGamePresetAssetUrl } from './GamePresetFields';
+import { useGamePresetAssetUrl } from './GamePresetAssetField';
 import { InvestigationSceneCanvas } from './InvestigationSceneCanvas';
 import { NumberInput } from './NumberInput';
 import { EditorPageTextInput } from './EditorPageTextInput';

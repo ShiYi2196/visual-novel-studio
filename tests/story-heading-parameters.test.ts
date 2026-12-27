@@ -8,7 +8,6 @@ import { beginTextParameterDraft, confirmTextParameterDraft } from '../src/core/
 import { applyTextDocumentEdit, refreshTextReferenceNames, textDocument } from '../src/core/text-document';
 import { headingParametersSchema, readHeadingParameters, storyHeadingParameterHints } from '../src/core/story-heading-parameters';
 import { pageAndBindingFormat, withStoredTextFormat } from '../src/core/project-format';
-import { compileProject } from '../src/runtime/compiler';
 import { splitResourceAssetDocuments, joinResourceAssetDocuments } from '../src/core/resource-asset-document';
 
 const source = '#章节(类型="主线",等级=3,隐藏=否,编号="003",空值="")：甲【chapter_one】\n#小章节(类型="回忆",地点="港口")：潮声【scene_one】\n#段落(类型="开场",权重=0)：见面【passage_one】\n旁白：夜潮。\n#章节：乙【chapter_two】\n#小章节：夜色【scene_two】\n#段落：未填写【passage_two】\n旁白：远方的灯。';
@@ -129,7 +128,6 @@ test('旧流程图参数和样式身份保持兼容，普通参数不改变执�
   assert.equal(parsed.project.chapters[0].flowchart?.styleId, 'main_style');
   const plain = structuredClone(parsed.project);
   delete plain.chapters[0].headingParameters;
-  assert.deepEqual(compileProject(parsed.project), compileProject(plain));
 });
 test('段落首行是结束操作时，通用目录参数仍跟随其实际节点', () => {
   const parsed = applyTextScript(createProject(), '#章节：甲\n#段落(类型="收尾")：结尾【ending】\n@返回标题界面');

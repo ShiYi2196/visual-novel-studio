@@ -3,17 +3,13 @@ import { defaultPageParts } from '../scripts/lib/default-page-parts';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createProject, projectSchema, uiInstanceSchema, type UiComponent } from '../src/core/model';
-import { blueprintNodeDefaults, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { addGameFlowStep, createCustomUiPage, createPageCall } from '../src/core/game-flow';
-import { flowPageOpening, setBlueprintPageOpening, setFlowPageOpening, uiPageOpeningDefaults, uiPageOpeningPresets, uiPageOpeningProblem } from '../src/core/ui-page-opening';
+import { flowPageOpening, setFlowPageOpening, uiPageOpeningDefaults, uiPageOpeningPresets, uiPageOpeningProblem } from '../src/core/ui-page-opening';
 import { setUiFlowTarget, uiFlowEventStatus, uiFlowTargetKey, uiPageFlowEvents } from '../src/core/ui-page-flow';
 import { nativeMainButtons } from '../src/core/ui-native-main';
 import { gameFlowCanvasEdges, pageFlowCanvas } from '../src/renderer/game-flow-view';
-import { applyTextScript, projectToText } from '../src/core/text-script';
-import { mutateProject } from '../src/core/project-mutation';
 import { previewUiLogic, type UiPreviewEvent } from '../src/core/ui-logic-preview';
 import { uiFlowOverlayFixture } from '../scripts/lib/ui-flow-overlay-fixture';
-import { compileProject } from '../src/runtime/compiler';
 import { storyScopeBreadcrumbs, storyScopeKey, validStoryScope } from '../src/core/story-graph';
 
 test('menu exits reflect actual authored buttons, preserve stable native identity when retargeted, and use one behavior source', () => {
@@ -118,9 +114,8 @@ test('reconnecting a menu to its current page preserves opening overrides and on
   const eventId = uiPageFlowEvents(p, 'ui:main').find(event => event.nativeSlot === 'main:preferences')!.id;
   const target = { kind: 'page' as const, pageId: page.id }, opening = { ...uiPageOpeningPresets.dialog.value, autoClose: 4.5, closeOnEscape: false };
   setUiFlowTarget(p, 'ui:main', eventId, target, opening);
-  const before = structuredClone(p), beforeFiles = compileProject(p).files;
   setUiFlowTarget(p, 'ui:main', eventId, target);
-  assert.deepEqual(p, before); assert.deepEqual(compileProject(p).files, beforeFiles);
+
   const buttonId = uiPageFlowEvents(p, 'ui:main').find(event => event.id === eventId)!.componentId!;
   const preview = previewUiLogic(p, p.ui.components, 'ui:main', {}, [{ kind: 'click', componentId: buttonId }], { timed: true });
   assert.deepEqual(preview.layers.find(layer => layer.pageId === page.id)?.opening, opening);
@@ -190,12 +185,4 @@ test('modal overlay waits and blocks lower controls; closing resumes once; game 
   const hud = previewUiLogic(f.project, f.parent.components, f.parent.id, {}, [click(f.openHud.component.id), click(f.openHud.component.id), click(defaultPageParts(f.parent).closeInput.id)], { timed: true });
   assert.equal(hud.variables.hud_shows, 1); assert.equal(hud.variables.shown_returns, 2); assert.equal(hud.layers.some(p => p.pageId === f.hud.id), true);
   assert.equal(hud.layers.some(p => p.pageId === f.parent.id), false); assert.equal(hud.pageResults.some(p => p.reason === 'alreadyOpen'), false);
-});
-
-test('compiled opening captures runtime defaults and preserves shared lifecycle and transparent drawing', () => {
-  const f = uiFlowOverlayFixture(), source = compileProject(f.project);
-  assert.deepEqual(source.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(source.files['game/story.rpy'], /vn_ui_opening\([^\n]+, None, /);
-  assert.match(source.files['game/screens.rpy'], /get\("presentation"[^\n]+ != "overlay"/);
-  assert.match(source.files['game/story.rpy'], /vn_ui_pages_enter_scene/);
 });

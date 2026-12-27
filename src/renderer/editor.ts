@@ -15,7 +15,7 @@ import {
 } from "../core/model";
 import { expandStageAction } from "../core/text-script";
 import { pruneStoryGroups } from '../core/story-groups';
-import { uiStoryPlaybackDeletionProblem } from '../core/ui-story-playback-target';
+import { planStoryNodeRemoval } from '../core/story-modules';
 import type { ExtensionEditGuard } from '../core/extension-edit-guard';
 import { useExtensionEditGuard } from './useExtensionEditGuard';
 import { ProjectEditHistory, type CommitOptions } from './project-edit-history';
@@ -37,6 +37,7 @@ export const nodeNames: Record<StoryNode["kind"], string> = {
   end: "返回标题界面",
   chapterTitle: "独立演出",
   interaction: "点击互动",
+  exploration: "自由探索",
   minigame: "小游戏",
 };
 export const actionNames: Record<StageAction["kind"], string> = {
@@ -84,14 +85,16 @@ export function useProjectHistory(initial?: Project, permissionGuard?: Extension
 
 export function removeNodes(project: Project, ids: string[]) {
   const removed = new Set(ids);
-  const playbackProblem = uiStoryPlaybackDeletionProblem(project, removed);
-  if (playbackProblem) throw new Error(playbackProblem);
+  const { problem, successors } = planStoryNodeRemoval(project, removed);
+  if (problem) throw new Error(problem);
   project.nodes = project.nodes
     .filter((n) => !removed.has(n.id))
     .map((node) => {
       let next = node;
       for (const edge of targets(node)) {
-        if (edge.target && removed.has(edge.target)) next = connectNode(next, edge.port);
+        if (!edge.target || !removed.has(edge.target)) continue;
+        const successor = successors.get(edge.target);
+        next = connectNode(next, edge.port, successor?.id, successor?.storyOwnerId);
       }
       return next;
     });

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createProject, projectSchema, type BlueprintGraph, type BlueprintNode, type Project } from '../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { createCustomUiPage } from '../src/core/game-flow';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 
@@ -37,7 +37,7 @@ wire(p, conditional, conditional.nodes[0], decide); wire(p, conditional, input, 
 const falseValue = node(events, 'literal', { value: false }), trueValue = node(events, 'literal', { value: true });
 falseValue.pins[0].dataType = trueValue.pins[0].dataType = 'boolean';
 Object.assign(falseValue, { x: 900, y: 60 }); Object.assign(trueValue, { x: 900, y: 380 });
-expect(compileProject(p).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+expect(validateProject(p).filter(issue => issue.severity === 'error')).toEqual([]);
 await saveProject(projectFile, p);
 const original = await fs.readFile(projectFile, 'utf8');
 const checks: string[] = [], errors: string[] = [], processes: { pid?: number; alive: boolean }[] = [];
@@ -45,7 +45,7 @@ let app: ElectronApplication | undefined, page: Page | undefined, phase = 'launc
 const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
 const graphNode = (id: string) => page!.locator('.react-flow__node[data-id="' + id + '"]');
 async function open(file = projectFile, profileName = 'profile') {
-  app = await launchDesktopFixture({ root, profile: path.join(output, profileName), projectFile: file, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, profile: path.join(output, profileName), projectFile: file });
   page = await app.firstWindow(); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(p.name);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 960));
@@ -121,8 +121,8 @@ try {
   let saved = await read(), storedGraph = saved.blueprints.find(g => g.id === events.id)!;
   expect(storedGraph.nodes.find(n => n.id === callId)?.properties.graphId).toBe(safe.id);
   expect(storedGraph.links.some(l => l.fromNodeId === events.nodes[0].id && l.toNodeId === callId)).toBe(true);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
-  checks.push('安全模块从实际 OnShow 自动接线；插入与连线一同撤销/重做，保存后编译无错误。');
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
+  checks.push('安全模块从实际 OnShow 自动接线；插入与连线一同撤销/重做，保存后工程校验无错误。');
 
   phase = 'explicit character insertion';
   await graphNode(callId).click();
@@ -132,7 +132,7 @@ try {
   await save(); saved = await read(); storedGraph = saved.blueprints.find(g => g.id === events.id)!;
   expect(storedGraph.nodes.find(n => n.id === showId)?.properties.characterId).toBe('explicit_actor');
   expect(storedGraph.links.some(l => l.fromNodeId === callId && l.toNodeId === showId)).toBe(true);
-  expect(compileProject(saved).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   await page!.getByRole('button', { name: '输入与输出', exact: true }).click();
   const summary = page!.locator('.blueprint-note').filter({ hasText: '主调用入口（默认参数）运行要求' });
   await expect(summary).toContainText('剧情舞台'); await expect(summary).not.toContainText('小游戏会话'); await expect(summary).not.toContainText('当前台词');
@@ -171,7 +171,7 @@ try {
   phase = 'standalone UI diagnostic navigation';
   const invalid = await read(), invalidGraph = invalid.blueprints.find(g => g.id === events.id)!;
   const badCall = node(invalidGraph, 'callFunction', { graphId: unsafe.id }); wire(invalid, invalidGraph, invalidGraph.nodes[0], badCall);
-  const issue = compileProject(invalid).diagnostics.find(d => d.code === 'blueprint.path.capability' && d.nodeId === culprit.id)!;
+  const issue = validateProject(invalid).find(candidate => candidate.code === 'blueprint.path.capability' && candidate.nodeId === culprit.id)!;
   expect(issue).toBeTruthy(); expect(issue.gameFlow).toBeUndefined();
   const invalidFile = path.join(output, 'invalid/project.vns.json'); await fs.mkdir(path.dirname(invalidFile), { recursive: true }); await saveProject(invalidFile, invalid);
   const invalidOriginal = await fs.readFile(invalidFile, 'utf8');

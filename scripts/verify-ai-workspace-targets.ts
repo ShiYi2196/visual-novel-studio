@@ -7,7 +7,6 @@ import { performanceTimeline, arrangePerformanceTimeline } from '../src/core/per
 import { createBlueprintGraph, blueprintNodeDefaults } from '../src/core/blueprint';
 import { createUiParameterBinding } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'node:http';
@@ -29,7 +28,7 @@ const mock=createServer(async(req,res)=>{for await(const chunk of req){}requests
 mock.listen(0,'127.0.0.1');await once(mock,'listening');
 await fs.writeFile(path.join(profile,'ai-settings.json'),JSON.stringify({version:1,config:{...defaultAiConfig,baseUrl:'http://127.0.0.1:'+(mock.address() as {port:number}).port+'/v1',model:'local-mock',rememberKey:false}}));
 const server=await createViteServer({root,server:{host:'127.0.0.1',port:0,watch:{ignored:['**/artifacts/**','**/resources/**','**/release/**']}}});await server.listen();
-const app=await launchDesktopFixture({root,profile,projectFile,sdkRoot:path.resolve(root,'..'),devUrl:process.env.VNS_TEST_COMPILED?undefined:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
+const app=await launchDesktopFixture({root,profile,projectFile,devUrl:process.env.VNS_TEST_COMPILED?undefined:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
 try{
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});const before=await fs.readFile(projectFile,'utf8');const opened=app.waitForEvent('window');await page.getByRole('button',{name:'AI 助手',exact:true}).click();assistant=await opened;
  await assistant.getByLabel('发给 AI 的内容',{exact:true}).fill('定位素材并打开指定组件的高级UI');await assistant.getByRole('button',{name:'发送',exact:true}).click();const click=async(name:string)=>assistant!.getByRole('button',{name,exact:true}).click();

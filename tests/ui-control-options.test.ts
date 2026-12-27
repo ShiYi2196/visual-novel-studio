@@ -8,8 +8,6 @@ import { uiPropertyDefault, uiOperationApplies } from '../src/core/ui-properties
 import { blueprintNodeDefaults, synchronizeBlueprintSignatures } from '../src/core/blueprint';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { declaredUiComponents, projectSchema } from '../src/core/model';
-import { compileProject } from '../src/runtime/compiler';
-import { uiControlOptionEditExpression } from '../src/runtime/ui-control-options-runtime';
 import { blueprintTaskProblems } from '../src/core/blueprint-tasks';
 
 const click = (name: string): UiPreviewEvent => ({ kind: 'click', componentId: 'option_act_' + name });
@@ -161,15 +159,13 @@ test('operation changes remove only inapplicable pins, while unknown versions re
   const roundtrip = projectSchema.parse(JSON.parse(JSON.stringify(f.project))); assert.deepEqual(roundtrip.blueprints.find(graph => graph.id === f.editGraph.id)!.nodes.find(node => node.id === unknown.id)!.properties, unknown.properties);
 });
 
-test('front/background generation shares only active operands, scalar reads, and saved page-owned list records', () => {
-  const f = createUiControlOptionsFixture(), original = structuredClone(f.project), compiled = compileProject(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []); assert.deepEqual(f.project, original);
-  const source = Object.values(compiled.files).join('\n');
-  assert.match(source, /def vn_ui_control_edit_options/); assert.match(source, /class VnSelectControlOption/); assert.match(source, /default vn_ui_control_option_overrides = {}/);
-  assert.ok(source.includes('vn_ui_control_option("choice", 0, "string", 1)'));
-  assert.ok(source.includes('value="任务"')); assert.ok(source.includes('create_native=False')); assert.ok(source.includes('substitute False'));
-  const readPins: string[] = []; const edit = blueprintNodeDefaults('editUiControlOptions'); edit.properties.operation = 'remove';
-  const expression = uiControlOptionEditExpression(edit, pin => { readPins.push(pin); return pin; }); assert.deepEqual(readPins.sort(), ['componentId', 'index']); assert.ok(!expression.includes('label='));
+test('移除选项只读取控件和索引，移动选项还需要目标索引', () => {
+  const edit = blueprintNodeDefaults('editUiControlOptions');
+  const inputs = () => uiControlOptionPins(edit)!.filter(pin => pin.direction === 'input' && pin.dataType !== 'exec').map(pin => pin.id);
+  edit.properties.operation = 'remove';
+  assert.deepEqual(inputs(), ['componentId', 'index']);
+  edit.properties.operation = 'move';
+  assert.deepEqual(inputs(), ['componentId', 'index', 'toIndex']);
 });
 
 test('early-development exec identities survive synchronization and continue into following actions', () => {
@@ -182,9 +178,6 @@ test('early-development exec identities survive synchronization and continue int
   assert.ok(f.operations.append.pins.some(pin => pin.id === 'exec' && pin.direction === 'output'));
   const foreground = sample(f, [click('append')]); assert.equal(foreground.incomplete, false); assert.equal(foreground.variables.observed_count, 3);
   const background = sample(f, [click('background'), { kind: 'advance', seconds: .5 }]); assert.equal(background.incomplete, false); assert.equal(background.variables.job_done, true);
-  const source = Object.values(compileProject(f.project).files).join('\n'); assert.ok(source.includes('return ("next", ["exec"])'));
-  assert.doesNotMatch(source, /text_substitute/);
-  assert.match(source, /textbutton vn_ui_literal\(option\["label"\]\)[^\n]+ substitute False/);
 });
 
 test('numeric choice rows remain present but cannot select outside the current local range', () => {

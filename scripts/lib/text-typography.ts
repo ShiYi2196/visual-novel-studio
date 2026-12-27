@@ -77,13 +77,6 @@ export function assertGlyphChange(before: PNG, after: PNG, kind: 'bold' | 'itali
   return evidence;
 }
 
-export async function preserveRenpyScreenshots(game: string, destination: string) {
-  for (const relative of ['tests/screenshots', 'game/tests/screenshots']) {
-    const directory = path.join(game, relative);
-    if (await fs.stat(directory).then(stat => stat.isDirectory()).catch(() => false)) await fs.cp(directory, destination, { recursive: true });
-  }
-}
-
 export async function findScreenshot(directory: string, name: string): Promise<string | undefined> {
   for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);

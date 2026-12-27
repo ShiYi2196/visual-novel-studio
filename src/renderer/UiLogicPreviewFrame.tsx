@@ -17,7 +17,7 @@ import { CompositionEditingContext } from './CompositionEditingContext';
 import type { Project, UiComponent } from '../core/model';
 import { uiPreviewKeyboardKey, type previewUiLogic, type UiPreviewEvent } from '../core/ui-logic-preview';
 import { UiParameterControlPreview } from './UiParameterControlPreview';
-import { UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
+import { renderUiComponentRows, UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
 import { uiFontFamily } from './UiAppearance';
 import { GalleryPreview, UiCollectionPreview } from './UiCollectionPreview';
 import { collectionComponentAtSize, collectionSupports } from '../core/ui-collection-layout';
@@ -103,10 +103,9 @@ export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl
       const imageId = settings?.backgroundId ?? (['main', 'say', 'choice'].includes(page) ? layerProject.ui.menuBackgroundId : undefined);
       const nativeIds = new Set(layer.nativeLayout?.components.map(c=>c.id)), bodyIds = new Set(layer.nativeLayout?.bodyIds);
       const transparentStage = layer.systemRole === 'say' || layer.systemRole === 'choice' || layer.pageId === 'ui:say' || layer.pageId === 'ui:choice';
-      const attachedTitles = new Map(layer.components.flatMap(({ component: c, visible }) => visible && c.parentId && (c.templatePart === 'title' || c.objectId) && c.kind === 'text' ? [[c.parentId, c.text] as const] : []));
+      const attachedTitles = new Map(layer.components.flatMap(({ component, visible }) => visible && component.objectId && component.kind === 'text' ? [[component.objectId, component.text] as const] : []));
       const componentsById = new Map(layer.components.map(({ component }) => [component.id, component]));
       const authored = layer.repeatComponents ?? [];
-      const clickHosts = new Set(layer.components.flatMap(({ component: c }) => c.objectId && c.kind === 'button' ? [c.objectId] : c.templatePart === 'button' && c.parentId ? [c.parentId] : []));
       const hovered = layer.components.find(row => row.visible && (row.state === 'hover' || row.state === 'pressed') && row.component.kind === 'button');
       const cancelBackdrop = (event: React.MouseEvent<HTMLElement>) => {
         if (!layer.backdropCancel || !layer.interactive || layer.closing || layer.closeRequested) return;
@@ -116,19 +115,16 @@ export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl
         if (point && layer.components.some(row => content.has(row.component.id) && row.visible && row.geometry && uiGeometryContains(row.geometry, point))) return;
         onEvent({ kind: 'confirmBackdrop', requestId: layer.instance });
       };
-      const isClickDecoration = (c: UiComponent) => !!c.objectRoot || !!c.objectId && !uiObjectComponentHasInput(c) || clickHosts.has(c.id) || !!c.parentId && (c.templatePart === 'icon' || c.templatePart === 'title') && (clickHosts.has(c.parentId) || componentsById.get(c.parentId)?.kind === 'button');
-      const buttonTitle = (button: UiComponent) => {
-        const ownTitle = attachedTitles.get(button.id);
-        if (ownTitle !== undefined || button.templatePart !== 'button' || !button.parentId) return ownTitle;
-        const host = componentsById.get(button.parentId);
-        return attachedTitles.get(button.parentId) ?? (host?.kind === 'text' ? host.text : undefined);
-      };
+      const isClickDecoration = (component: UiComponent) => !!component.objectRoot || !!component.objectId && !uiObjectComponentHasInput(component);
+      const buttonTitle = (button: UiComponent) => button.objectId ? attachedTitles.get(button.objectId) : undefined;
       return <UiPreviewLayer key={layer.instance} pageId={layer.pageId} theme={layerProject.ui} instance={layer.instance} hidden={layer.hidden || !!compositionEditing?.isolate} interactive={layer.interactive && !compositionEditing?.isolate} focus={!compositionEditing?.isolate && layer.mode !== 'root' && layer.focused && layer.interactive && !detail} zIndex={index+1}>
       {layer.opening.presentation !== 'overlay' && !transparentStage && <div style={{ position: 'absolute', inset: 0, background: settings?.background ?? layerProject.ui.background, opacity: custom ? 1 : uiPageBackgroundOpacity(layerProject.ui, page), pointerEvents: 'none' }} />}
       {imageId && layer.opening.presentation !== 'overlay' && !transparentStage && <img src={assetUrl(imageId)} alt="预演页面背景" draggable={false} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none', opacity: custom ? 1 : uiPageBackgroundOpacity(layerProject.ui, page) }} />}
       {layer.backdropCancel && !layer.nativeConfirm && <div aria-hidden="true" onClick={cancelBackdrop} style={{ position: 'absolute', inset: 0, pointerEvents: 'auto' }}/>}
       {layer.nativeConfirm && <UiConfirmationPreview project={layerProject} message={layer.message??''} scale={scale} slots={{...nativeConfirmationSlots(layer.components.map(row => row.component), layerProject.ui.pageInterfaces?.[layer.pageId]), ...(layer.canCancel===false ? {no:false} : {})}} motion={{ preset: layer.motionPreset, progress: layer.motionProgress }} onBackdrop={cancelBackdrop} onAnswer={value=>onEvent({kind:'confirm',requestId:layer.instance,value})}/>}
-      {[true,false].map(body=>{const children=layer.components.filter(row => row.visible&&(!uiRepeatRow(authored, row.component)||row.component.repeat)&&bodyIds.has(row.component.id)===body).map(({ component, state, geometry }) => {
+      {[true,false].map(body=>{
+        const rows = layer.components.filter(row => row.visible && (!uiRepeatRow(authored, row.component) || row.component.repeat) && bodyIds.has(row.component.id) === body);
+        const children = renderUiComponentRows(rows, { project: layerProject, assetUrl, scale }, ({ component, state, geometry }, deferBadge) => {
         if (component.repeat) {
           const row = authored.find(item => item.id === component.id), area = layer.components.find(part => part.component.id === row?.parentId);
           if (!row?.repeat || !geometry || !area?.geometry || area.geometry.clippedOut) return null;
@@ -153,7 +149,7 @@ export function UiLogicPreviewFrame({ project, previewProject, preview, assetUrl
           : ['preference', 'preferenceChoice'].includes(component.kind) && (uiControllerPageOutput(component) || project.variables.some(v => v.id === component.parameterId) || (!component.parameterId && component.preference && (component.preference !== 'characterVolume' || !component.preferenceCharacterId || project.characters.some(c => c.id === component.preferenceCharacterId))))
             ? <UiParameterControlPreview key={`${component.parameterId ?? component.preference}:${component.preferenceCharacterId ?? ''}`} project={layerProject} component={component} assetUrl={assetUrl} scale={scale} state={state} value={preview.controlValues[component.id]} options={preview.controlOptions[component.id]} onFocusChange={focused => onEvent({ kind: 'focus', componentId: component.id, pageInstance: layer.instance, focused })} onChange={(value, selection) => onEvent({ kind: 'control', componentId: component.id, pageInstance: layer.instance, listItemId: layer.managedItems[component.id], value, ...selection })} onCommit={method=>onEvent({kind:'textCommit',componentId:component.id,pageInstance:layer.instance,method})} />
             : component.kind === 'spine' && preview.spineProblems[component.id] ? <span className="spine-preview-error" role="status">{preview.spineProblems[component.id]}</span>
-            : <UiComponentContent project={layerProject} component={component} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} bindings={{ confirmation: layer.message, effectiveStates:layer.effectiveStates, parameterValues: preview.variables, dialogue: preview.storyData.dialogue, speaker: preview.storyData.speaker, tooltip: hovered && uiTooltip(hovered.component) }} spineFeedback={preview.spineRequests[component.id] ? { request: preview.spineRequests[component.id], onReport: report => onEvent({ kind: 'spine', componentId: component.id, ...report }) } : undefined} videoFeedback={preview.videoRequests[component.id] ? { request: preview.videoRequests[component.id], onReport: report => onEvent({ kind: 'video', componentId: component.id, ...report }) } : undefined} imageFeedback={!layer.hidden && preview.imageRequests[component.id] ? { request: preview.imageRequests[component.id], onReport: report => onEvent({ kind: 'image', componentId: component.id, ...report }) } : undefined} />}
+            : <UiComponentContent project={layerProject} component={component} geometry={geometry} assetUrl={assetUrl} scale={scale} state={state} deferBadge={deferBadge} bindings={{ confirmation: layer.message, effectiveStates:layer.effectiveStates, parameterValues: preview.variables, dialogue: preview.storyData.dialogue, speaker: preview.storyData.speaker, tooltip: hovered && uiTooltip(hovered.component) }} spineFeedback={preview.spineRequests[component.id] ? { request: preview.spineRequests[component.id], onReport: report => onEvent({ kind: 'spine', componentId: component.id, ...report }) } : undefined} videoFeedback={preview.videoRequests[component.id] ? { request: preview.videoRequests[component.id], onReport: report => onEvent({ kind: 'video', componentId: component.id, ...report }) } : undefined} imageFeedback={!layer.hidden && preview.imageRequests[component.id] ? { request: preview.imageRequests[component.id], onReport: report => onEvent({ kind: 'image', componentId: component.id, ...report }) } : undefined} />}
       </div>;});return body?children.length>0&&layer.nativeLayout&&layer.nativeLayout.kind!=='shortcut'?<div key="native-body" aria-label={layer.nativeLayout.kind==='music'?'标准音乐滚动区域':layer.nativeLayout.kind==='history'?'标准历史区域':layer.nativeLayout.kind==='voices'?'标准语音收藏区域':'标准设置滚动区域'} tabIndex={0} style={{position:'absolute',left:0,right:0,top:layer.nativeLayout.top*scale,height:layer.nativeLayout.height*scale,overflowY:'auto',overflowX:'hidden',pointerEvents:'auto',background:layer.nativeLayout.kind==='history'?'transparent':'#222a2d'}}><div data-ui-layout-plane style={{position:'relative',width:'100%',height:layer.nativeLayout.contentHeight*scale}}>{children}</div></div>:null:<Fragment key="components">{children}</Fragment>;})}
     </UiPreviewLayer>; })}
     {detail && detailLayer && !compositionEditing?.isolate && <div style={{ position: 'absolute', inset: 0, zIndex: preview.layers.length+1 }}><UiGalleryDetailPreview key={`${detailLayer.instance}:${detail.componentId}:${detail.groupId}:${detailLayer.repeatGalleryGeneration??''}`} detail={detail} assetUrl={assetUrl} scale={scale} onAction={action => {

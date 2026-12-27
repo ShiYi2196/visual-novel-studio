@@ -8,7 +8,6 @@ import { withAuthorWorkflowFormat } from '../src/core/project-format';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { textAssistance } from '../src/core/text-completion';
 import { actionText, textCommandAction } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 
 function fixture() {
   const project = createProject(); project.width = 800; project.height = 500;
@@ -93,6 +92,4 @@ test('封装蓝图、数据线、TS 预演和游戏编译采用同一站位与�
   project.blueprints.push(graph);
   const emitted = expandPreviewActions(project, [{ kind: 'blueprint', blueprintId: graph.id }], previewActionContext(project))[0];
   assert.ok(emitted.kind === 'show'); assert.equal(emitted.scale, resolveShowAction(project, { ...action, framingId: 'full' }).scale);
-  const native = compileProject(withAuthorWorkflowFormat(project)); assert.deepEqual(native.diagnostics.filter(item => item.severity === 'error'), []);
-  assert.match(native.files['game/story.rpy'], /vn_bp_show_speaker\(/);
 });

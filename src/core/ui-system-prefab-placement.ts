@@ -3,7 +3,7 @@ import { mutateProject, projectReadSnapshot } from './project-mutation';
 import { pageAndBindingFormat, requireProjectFormat } from './project-format';
 import { uiActionAvailable } from './ui-availability';
 import { withDialogueDisplayDefinition } from './ui-dialogue-display';
-import { assertUnlocked, templatePage } from './ui-component-templates';
+import { assertUnlocked, templatePage } from './ui-object-authoring';
 import { confirmationPageInterface, confirmationPageProblem, isConfirmationPage } from './ui-confirmation';
 import { editableConfirmationInterface } from './ui-dialog-contract';
 import { resolveUiControllerPage } from './ui-controller-routes';

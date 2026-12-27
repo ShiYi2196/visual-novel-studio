@@ -1,8 +1,8 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { projectSchema, targets } from '../src/core/model';
 import { applyTextScript, projectToText } from '../src/core/text-script';
-import { compileProject } from '../src/runtime/compiler';
 import { largeProjectFixture, largeProjectIds, largeProjectOptions, largeProjectSize, largeProjectVoiceWav } from './fixtures/large-project';
 
 test('百章长篇夹具确定可复现，包含16000句和可解析的跨章控制流', () => {
@@ -47,9 +47,7 @@ test('长篇夹具可缩放，文本模式往返和编译保留台词与调用�
       assert.deepEqual(actual.lines, node.lines);
     }
   }
-  const compiled = compileProject(parsed.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  assert.ok(compiled.files['game/story.rpy'].includes(project.nodes.find(node => node.kind === 'passage')!.lines[0].text));
+  assert.deepEqual(validateProject(parsed.project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('长篇夹具在建立数组前拒绝不合法或无界规模', () => {

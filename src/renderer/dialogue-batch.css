@@ -1,0 +1,33 @@
+dialog.author-dialog-host > .dialog.batch-dialog {
+  display: grid; width: min(880px, 94vw); max-height: 94vh; overflow-y: auto; padding: 20px; gap: 16px;
+}
+.batch-dialog :is(.dialog-header, footer) { display: flex; align-items: center; gap: 10px; margin: 0; }
+.batch-dialog :is(h2, footer > span) { flex: 1; margin: 0; min-width: 0; }
+.batch-dialog :is(footer > span, .batch-speaker-field > span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-content { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; height: clamp(335px, 56vh, 530px); }
+.batch-content section { display: flex; flex-direction: column; gap: 9px; min-width: 0; min-height: 0; font-size: 13px; }
+.batch-dialog :is(p, small, footer > span) { margin: 0; font-weight: 400; font-size: 12px; color: var(--editor-panel-muted); line-height: 1.55; }
+.batch-dialog .batch-content :is(strong, label[for=batch-source]) { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-weight: 600; }
+.batch-dialog .batch-text textarea, .batch-dialogue-list {
+  width: 100%; min-height: 90px; flex: 1; line-height: 1.8; resize: none; overflow-y: auto;
+  padding: 10px 12px; background: var(--editor-input); border: 1px solid var(--editor-border); border-radius: 6px;
+}
+.batch-dialog .batch-text textarea { font: inherit; line-height: 1.8; }
+.batch-dialogue-list > div { display: grid; align-items: baseline; grid-template-columns: 25px minmax(50px, 23%) 1fr; gap: 6px; padding-block: 8px; overflow-wrap: anywhere; }
+.batch-dialogue-list > div + div { border-top: 1px solid var(--editor-border); }
+.batch-dialogue-list b { color: var(--editor-panel-muted); font-weight: 500; }
+.batch-dialogue-list [data-speaker=true] b { color: var(--editor-text); font-weight: 600; }
+.batch-dialogue-list b svg { margin-left: 4px; vertical-align: middle; }
+.batch-dialogue-list span { white-space: pre-wrap; }
+.batch-dialogue-list > p { margin-top: 30px; text-align: center; }
+.batch-assignments { max-height: 36%; flex: 0 1 auto; min-height: 35px; overflow-y: auto; }
+.batch-dialog .batch-speaker-field { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(125px, 52%); align-items: center; gap: 7px; margin: 0; padding: 2px; }
+.batch-speaker-field select { width: 100%; min-width: 0; font-size: 12px; height: 30px; }
+.batch-dialog .batch-portraits { display: flex; align-items: center; gap: 6px; margin: 0; }
+.batch-dialog .batch-portraits > input { width: auto; margin: 0; }
+.batch-dialog p[role=alert] { color: light-dark(#a43526, #ffac9f); }
+@media (max-width: 750px) {
+  .batch-content { grid-template-columns: 1fr; height: auto; }
+  .batch-assignments { max-height: 135px; }
+  .batch-dialog .batch-text textarea, .batch-dialogue-list { flex: auto; height: 165px; }
+}

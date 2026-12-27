@@ -4,7 +4,6 @@ import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type U
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
 
-/** One authored fixture for interpreter, desktop authoring, and real Ren'Py checks. */
 export function createBlueprintFlowControlFixture() {
   const project = createProject('通用状态控制节点验收'); project.id = 'blueprint_flow_control_lifecycle';
   const counters = ['once_hits', 'once_blocked', 'once_resets', 'gate_hits', 'gate_blocked', 'gate_updates', 'local_hits', 'local_blocked', 'shared_hits', 'shared_blocked', 'wait_started', 'wait_done', 'wait_blocked', 'saved_hits', 'saved_blocked', 'saved_done', 'native_done', 'rearm_hits', 'rearm_blocked', 'rearm_done', 'busy_hits', 'busy_blocked', 'busy_done'];

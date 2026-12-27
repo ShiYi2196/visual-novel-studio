@@ -16,7 +16,6 @@ const root = path.resolve('.');
 const argument = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const original = path.resolve(root, argument('--source') ?? 'resources/templates/aihong/project.vns.json');
 const appRoot = path.resolve(root, argument('--app-root') ?? root);
-const sdkRoot = path.join(root, 'resources/runtime');
 const baseline = process.argv.includes('--baseline');
 const linesArgument = argument('--lines');
 const requestedLines = linesArgument === undefined ? 0 : Number(linesArgument);
@@ -45,7 +44,7 @@ const screenshots: { originalPath: string; thumbnailPath?: string; width: number
 const projectFile = path.join(output, 'project/project.vns.json');
 await fs.mkdir(path.dirname(projectFile), { recursive: true });
 await fs.writeFile(projectFile, JSON.stringify(project));
-const app = await launchDesktopFixture({ root: appRoot, sdkRoot, projectFile, profile: path.join(output, 'profile') });
+const app = await launchDesktopFixture({ root: appRoot, projectFile, profile: path.join(output, 'profile') });
 const page = await app.firstWindow();
 const errors: string[] = [], checks: string[] = [];
 const metrics: Record<string, unknown> = {};
@@ -152,7 +151,7 @@ try {
   const input = page.locator(`#line-${line.id} textarea`);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.waitForTimeout(400);
-  metrics.fixture = { source: original, originalHash, appRoot, sdkRoot, requestedLines: requestedLines || undefined,
+  metrics.fixture = { source: original, originalHash, appRoot, requestedLines: requestedLines || undefined,
     sceneLines: project.nodes.filter(node => node.sceneId === passage.sceneId).reduce((n, node) => n + (node.kind === 'passage' ? node.lines.length : 0), 0),
     assets: project.assets.length, characters: project.characters.length, domNodes: await page.locator('*').count() };
   const cdp = await page.context().newCDPSession(page);
@@ -520,10 +519,10 @@ try {
   await stopSampling();
   assert.equal(hash(await fs.readFile(original)), originalHash);
   assert.deepEqual(errors, []);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: baseline ? 'baseline' : 'passed', appRoot, sdkRoot, ownedTemporaryPaths, screenshots, metrics, checks, errors }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: baseline ? 'baseline' : 'passed', appRoot, ownedTemporaryPaths, screenshots, metrics, checks, errors }, null, 2));
 } catch (error) {
   await saveScreenshot('failure.png').catch(() => undefined);
-  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, appRoot, sdkRoot, ownedTemporaryPaths, screenshots, metrics, checks, errors, error: String(error) }, null, 2));
+  await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'failed', phase, appRoot, ownedTemporaryPaths, screenshots, metrics, checks, errors, error: String(error) }, null, 2));
   throw error;
 } finally {
   await stopSampling().catch(() => undefined);

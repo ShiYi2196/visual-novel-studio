@@ -3,7 +3,7 @@ import { normalizeProjectResources, projectGraphs, withProjectGraphs } from './p
 import { canInterleaveTimeline } from './timeline-interleave';
 import { canLaunchTimeline } from './timeline-launch';
 import { makeId, actionSchema, type BlueprintGraph, type BlueprintNode, type Project, type StageAction, type VisualObject } from './model';
-import { blueprintInputValue, blueprintNodeDefaults, connectBlueprintPins } from './blueprint';
+import { blueprintCatalog, blueprintInputValue, blueprintNodeDefaults, connectBlueprintPins } from './blueprint';
 import { performanceNode, savedBlueprintAction, rawSavedBlueprintAction } from './blueprint-authoring';
 import { setVisualPropertiesAt, syncVisualPins, visualInputFields, type VisualCurveProperty } from './visual-object';
 import { visualInstancePath } from './visual-selection';
@@ -14,6 +14,15 @@ import { placeTimelineClip, timelineOverlap } from './timeline-editing';
 import { timelineSamplingGraphIds } from './timeline-sampling-scope';
 
 export const timelineNodeTypes = ['startDialogue', 'showBackground', 'showCharacter', 'hideCharacter', 'showChapter', 'camera', 'shake', 'playMusic', 'playSound', 'stopMusic', 'setMusicVolume'] as const;
+export const timelineCommandTypes = [...timelineNodeTypes, 'hideInterface', 'showInterface'] as const;
+export type TimelineCommandType = typeof timelineCommandTypes[number];
+
+export function timelineCommandName(type: TimelineCommandType) {
+  if (type === 'hideInterface') return '隐藏界面';
+  if (type === 'showInterface') return '显示界面';
+  return blueprintCatalog[type].name;
+}
+
 export interface TimelineClip { nodeId: string; trackId: string; at: number; duration: number; entranceDuration?: number }
 export interface TimelineTrack { id: string; name: string }
 export interface TimelineLifetime { nodeId: string; instanceId: string; name: string; kind: 'actor' | 'visual'; at: number; until: number; openEnded: boolean; persistent?: boolean; depth?: number; objectPath?: number[] }
@@ -161,7 +170,13 @@ export function insertTimelineAction(project: Project, graph: BlueprintGraph, ac
 }
 const executable = (node: BlueprintNode) => node.pins.some(pin => pin.dataType === 'exec');
 const execLink = (graph: BlueprintGraph, id: string, pin: string) => graph.nodes.find(node => node.id === id)?.pins.find(p => p.id === pin)?.dataType === 'exec';
-const supported = (node: BlueprintNode, project?: Project) => (node.type === 'callFunction' && !!projectGraphs(project).some(graph => graph.id === node.properties.graphId && (graph.timelineComponent || graph.timeline))) || node.type === 'savedAction' && ['audioClip', 'visual', 'camera', 'show', 'playActorMotion'].includes(savedBlueprintAction(node)?.kind ?? '') || (timelineNodeTypes as readonly string[]).includes(node.type) || (node.type === 'savedAction' && savedBlueprintAction(node)?.kind === 'animate' && !(savedBlueprintAction(node) as Extract<StageAction, { kind: 'animate' }>).repeat);
+function supported(node: BlueprintNode, project?: Project) {
+  if (node.type === 'callFunction') return projectGraphs(project).some(graph => graph.id === node.properties.graphId && (graph.timelineComponent || graph.timeline));
+  if (node.type !== 'savedAction') return (timelineNodeTypes as readonly string[]).includes(node.type);
+  const action = savedBlueprintAction(node);
+  if (action?.kind === 'animate') return !action.repeat;
+  return !!action && ['audioClip', 'visual', 'camera', 'show', 'playActorMotion', 'hideInterface', 'showInterface'].includes(action.kind);
+}
 
 /** A track is an ordinary execution chain; branching and interactive graphs stay intact. */
 export function timelinePath(graph: BlueprintGraph, project?: Project) {
@@ -279,6 +294,7 @@ function numberedActorTrackId(characterId: string, number: number): string {
 function trackFor(project: Project, node: BlueprintNode, actions: StageAction[]): TimelineTrack {
   const type = node.type;
   const visual = savedBlueprintAction(node);
+  if (visual?.kind === 'hideInterface' || visual?.kind === 'showInterface') return { id: 'track_interface', name: '界面' };
   if (visual?.kind === 'audioClip') return { id: 'audio_' + visual.bus, name: { music: '音乐', sound: '音效', voice: '语音' }[visual.bus] };
   if (visual?.kind === 'visual') return { id: visual.instanceId, name: visual.name };
   if (visual?.kind === 'camera') return { id: 'track_camera', name: '镜头' };
@@ -471,7 +487,7 @@ export function arrangePerformanceTimeline(project: Project, graph: BlueprintGra
     }
     if (node.type === 'savedAction') {
       const action = actionSchema.parse(JSON.parse(String(node.properties.action)));
-      node.properties.action = JSON.stringify({ ...action, wait: false });
+      if (action.kind !== 'hideInterface' && action.kind !== 'showInterface') node.properties.action = JSON.stringify({ ...action, wait: false });
     } else node.properties.wait = false;
     // An exposed wait flag would contradict an absolute clip start.
     graph.links = graph.links.filter(link => !(link.toNodeId === node.id && link.toPinId === 'wait'));

@@ -3,7 +3,8 @@ import { Boxes, Library, Plus, SquareDashed } from 'lucide-react';
 import type { Project, UiComponent } from '../core/model';
 import { preferenceInfo, sliderPreferences } from '../core/preferences';
 import { uiComponentCatalog, uiPaletteKinds } from '../core/ui-component-catalog';
-import { uiPartParameterCandidates } from '../core/ui-component-parts';
+import { uiPlaybackComponent, uiPlaybackGuidance, uiPlaybackPlacementHint } from '../core/ui-player-capabilities';
+import { uiParameterCandidates } from '../core/ui-parameter-object-authoring';
 import { uiObjectRecipeKinds, uiObjectRecipeProblem, uiObjectRecipes, type UiObjectRecipeKind } from '../core/ui-object-recipes';
 
 interface Props {
@@ -18,17 +19,21 @@ export function UiAddMenu({ project, page, pageId, canAdd, add, addPreset, openP
   const id = useId(), menu = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [parameterId, setParameterId] = useState(''), [open, setOpen] = useState(false);
   const presets = useMemo(() => open && pageId ? uiObjectRecipeKinds.map(key => ({ key, ...uiObjectRecipes[key], problem: uiObjectRecipeProblem(project, pageId, key) })) : [], [open, project, pageId]);
-  const parameters = useMemo(() => open ? uiPartParameterCandidates(project) : [], [open, project]);
+  const parameters = useMemo(() => open ? uiParameterCandidates(project) : [], [open, project]);
   const search = query.trim().normalize('NFKC').toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const matches = (...labels: string[]) => search.every(term => labels.join(' ').normalize('NFKC').toLocaleLowerCase().includes(term));
   const create = (run: () => void) => { menu.current?.hidePopover(); run(); };
   const showEmpty = matches('空对象', '布局区域 容器 自定义');
   const showLibrary = openPrefabLibrary && matches('预制体库', '预制件 复用 官方基础界面');
   const visiblePresets = presets.filter(preset => matches(preset.name, preset.summary, '对象预设'));
-  const items: { kind: UiComponent['kind']; name: string; problem?: string; patch?: Partial<UiComponent> }[] = [];
+  const playbackHint = open ? uiPlaybackPlacementHint(project, page, pageId) : undefined;
+  const items: { kind: UiComponent['kind']; name: string; problem?: string; hint?: string; patch?: Partial<UiComponent> }[] = [];
   const item = (kind: UiComponent['kind'], name = uiComponentCatalog[kind].name, patch?: Partial<UiComponent>) => {
     const definition = uiComponentCatalog[kind];
-    if (matches(name, definition.name, '单组件对象', kind === 'image' ? '图片 底图 底板 地板 色块 背景 边框 圆角' : '')) items.push({ kind, name, patch, problem: definition.asset && definition.asset !== 'image' && !project.assets.some(asset => asset.kind === definition.asset) ? `请先导入${definition.name}素材` : undefined });
+    if (!matches(name, definition.name, definition.description, '单组件对象', kind === 'image' ? '图片 底图 底板 地板 色块 背景 边框 圆角' : '')) return;
+    const hint = uiPlaybackComponent(kind) ? playbackHint : undefined;
+    const missing = definition.asset && definition.asset !== 'image' && !project.assets.some(asset => asset.kind === definition.asset);
+    items.push({ kind, name, patch, hint, problem: missing ? '请先导入' + definition.name + '素材' : undefined });
   };
   for (const kind of uiPaletteKinds(page)) if (!Object.hasOwn(uiObjectRecipes, kind)) item(kind);
   for (const preference of sliderPreferences) item('preference', preferenceInfo(project, preference).name, { preference, text: '' });
@@ -56,7 +61,10 @@ export function UiAddMenu({ project, page, pageId, canAdd, add, addPreset, openP
         </button>)}
       </div>}
       {!!items.length && <div role="group" aria-label="带单个组件的对象"><strong className="ui-add-group-title">创建对象并装上一个组件</strong>
-        {items.map(({ kind, name, patch, problem }) => <button key={`${kind}/${name}`} type="button" data-ui-create-kind={kind} disabled={!canAdd || !!problem} title={problem ?? `创建带${uiComponentCatalog[kind].name}组件的对象`} onClick={() => create(() => add(kind, patch))}>{name}</button>)}
+        {items.map(({ kind, name, patch, problem, hint }) => <button key={kind + '/' + name} type="button" className="ui-add-template" data-ui-create-kind={kind}
+          disabled={!canAdd || !!problem} aria-label={name} aria-description={hint}
+          title={[problem, hint ? uiPlaybackGuidance : uiComponentCatalog[kind].description].filter(Boolean).join('。')}
+          onClick={() => create(() => add(kind, patch))}><span>{name}{hint && <small>{hint}</small>}</span></button>)}
       </div>}
       {showParameter && <div role="group" aria-label="变量输入控件"><strong className="ui-add-group-title">带变量输入组件的对象</strong>
         <select aria-label="新控件关联变量" value={parameterId} onChange={event => setParameterId(event.target.value)}><option value="">请选择要控制的变量…</option>{parameters.map(parameter => <option key={parameter.id} value={parameter.id}>{parameter.name} · {parameter.type === 'number' ? '数值' : parameter.type === 'boolean' ? '开关' : '文字'}</option>)}</select>

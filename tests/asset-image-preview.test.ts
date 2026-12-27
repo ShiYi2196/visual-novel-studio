@@ -31,7 +31,7 @@ test('image copy accepts bounded PNGs and never replaces an existing name, inclu
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'vns-image-copy-'));
   const file = path.join(directory, 'picture.png');
   try {
-    await assert.rejects(writeImageCopy(path.join(directory, 'picture.rpy'), png), /\.png/);
+    await assert.rejects(writeImageCopy(path.join(directory, 'picture.gd'), png), /\.png/);
     const writes = await Promise.allSettled([writeImageCopy(file, png), writeImageCopy(file, png)]);
     assert.equal(writes.filter(result => result.status === 'fulfilled').length, 1);
     const conflict = writes.find(result => result.status === 'rejected');

@@ -6,8 +6,6 @@ import { galleryLayout } from '../src/core/gallery-layout';
 import { resolveUiLayout } from '../src/core/ui-layout';
 import { uiPageControllerProjection } from '../src/core/ui-logic';
 import { storyFlowLayout } from '../src/core/story-flow';
-import { compileProject } from '../src/runtime/compiler';
-import { pythonLiteral } from '../src/runtime/literals';
 import { validateProject } from '../src/core/validate';
 
 test('template flow viewport and scrollbar retain the extracted independent geometry', () => {
@@ -32,9 +30,7 @@ test('flow navigation edits serialize, export image paths and diagnose missing a
   flow.list!.flowCurrentMarker = { assetId: 'idle', rect: { x: -.05, y: -.1, width: 1.1, height: 1.2 } };
   const restored = projectSchema.parse(JSON.parse(JSON.stringify(project)));
   assert.deepEqual(restored.ui.components.find(c => c.id === 'flow')!.list, flow.list);
-  const result = compileProject(restored);
-  assert.deepEqual(result.diagnostics.filter(d => d.severity === 'error'), []);
-  for (const name of ['rail', 'idle', 'hover', 'pressed', 'disabled']) assert.ok(result.files['game/screens.rpy'].includes(`assets/${name}.png`));
+  assert.deepEqual(validateProject(restored).filter(d => d.severity === 'error'), []);
   flow.list!.flowScrollbar!.trackId = 'missing_rail';
   flow.list!.flowScrollbar!.thumb!.disabled = 'missing_disabled';
   flow.list!.flowCurrentMarker!.assetId = 'missing_current_marker';
@@ -62,7 +58,6 @@ test('original gallery cards, thumbnails and staggered second row use prefab coo
     assert.ok(cell.x >= 0 && cell.x + cell.width <= 1);
     assert.ok(cell.y + cell.height < layout.navigation.y);
   }
-  assert.ok(compileProject(project).files['game/screens.rpy'].includes(pythonLiteral(layout)), '导出的画廊也必须按实际对象区域计算图格');
 });
 
 test('story map preserves hidden branches, shared destinations, merges and loop exits', () => {

@@ -9,37 +9,31 @@ import { findUiControlEvent, ownsUiEventGraph, uiPageGraphs } from '../core/ui-l
 import { uiControlValueType } from '../core/ui-control-events';
 import { uiPropertyControlFor } from '../core/ui-property-control';
 import { uiRepeatDataProblem, uiRepeatSiblings, uiRepeatSource } from '../core/ui-repeat';
+import { uiPlaybackComponent, uiPlaybackRowProblem } from '../core/ui-player-capabilities';
 import { gameListEntry } from '../core/game-data';
 import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
-import { ensureUiInspectorEvent, uiClickHandlerHasContent, uiConditionDescription, uiInspectorControlEvents, uiInspectorInteractionSummary as legacyInteractionSummary, uiInspectorPageId, type UiInspectorControlEvent } from '../core/ui-inspector-interaction';
+import { ensureUiInspectorEvent, uiClickHandlerHasContent, uiConditionDescription, uiInspectorControlEvents, uiInspectorPageId, type UiInspectorControlEvent } from '../core/ui-inspector-interaction';
+import { uiInspectorSourceSummary } from '../core/ui-inspector-content';
+import { uiInspectorButtonEventsTitle, uiInspectorConditionLabels, uiInspectorConditionNames, uiInspectorConditionProperties, uiInspectorDiagnosticsTitle, uiInspectorFlowExitLabels, uiInspectorMoreSearchLabels, uiInspectorMoreTitle } from '../core/ui-inspector-search';
 import { uiPageFlowEvents } from '../core/ui-page-flow';
 import { preferenceInfo } from '../core/preferences';
 import { uiHasInteractionSounds } from '../core/ui-sound';
 import { uiClickExecutionSteps, type UiClickExecutionStep } from '../core/ui-component-click-order';
-import { findUiClickPlan, uiButtonClickPlan, uiClickStepLabel } from '../core/ui-click-steps';
+import { uiButtonClickPlan } from '../core/ui-click-steps';
 import { UiClickSteps } from './UiClickSteps';
 import { NewGameFields } from './NewGameFields';
 import { UiInteractionSoundGroup } from './UiButtonBehaviorFields';
 import { ConditionEditor, Field } from './components';
 import { UiPreferenceFields } from './PlayerPreferences';
 import { UiPropertyGroup } from './UiPropertyGroup';
+import { useUiInspectorContext } from './UiInspectorContext';
 import { useShowComponentSwitches } from './UiComponentSwitches';
 import type { Commit, EditUiComponent as EditComponent } from './editor';
 import type { AssetUrl } from './StageEditor';
 import { UiPageControllerLinkNotice, type UiInspectorSelectSource, type UiPageControllerLink } from './UiPageControllerInspector';
 import './ui-control-authoring.css';
 
-export function uiInspectorInteractionSummary(project: Project, component: UiComponent, pageId?: string, includeVisibility = true) {
-  const stack = component.kind === 'button' && uiButtonClickPlan(project.ui, component);
-  if (!stack) return legacyInteractionSummary(project, component, pageId, includeVisibility);
-  if (stack.mount.enabled === false) return '旧点击操作已停用';
-  if (!stack.plan) return '点击操作引用失效';
-  const steps = stack.plan.steps;
-  if (!steps.length) return '无操作';
-  if (steps.length > 1) return `${steps.length} 项点击操作`;
-  const step = steps[0];
-  return step.kind === 'builtin' ? uiActionInfo[step.action].name : step.kind === 'plan' ? findUiClickPlan(project.ui, step.planId)?.name ?? '旧步骤调用' : uiClickStepLabel(project, step);
-}
+export { uiInspectorInteractionSummary } from '../core/ui-inspector-interaction';
 
 export function uiInspectorClickExecutionSteps(project: Project, pageId: string, component: UiComponent) {
   const clickPlan = uiButtonClickPlan(project.ui, component);
@@ -50,7 +44,6 @@ export function uiInspectorClickExecutionSteps(project: Project, pageId: string,
 
 type OpenGraph = (graphId: string, nodeId?: string) => void;
 const clickSourceNames: Record<UiClickExecutionStep['source'], string> = { component: '自定义组件', beforeClick: '页面接入', event: '点击事件图', callback: '绑定事件', action: '主操作', pageLogic: '页面逻辑', clickPlan: '点击操作' };
-const flowExitChoices = '按钮流程图出口 自动判断 公开为流程图出口 只在页面内部使用';
 const flowExitName = '按钮流程图出口名称';
 
 export function UiInspectorInteraction({ project, component, pageId, edit, commit, assetUrl, onOpenGraph, onOpenDefinition, onSelectComponent, onParameter, includeVisibility = true, controllerLinks = [], controlledInput, compact = false, extraSecondary }: {
@@ -64,19 +57,23 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
   const [notice, setNotice] = useState('');
   useEffect(() => setNotice(''), [component.id, pageId]);
   const owner = uiInspectorPageId(project, component, pageId);
-  const sounds = uiHasInteractionSounds(component) && <UiInteractionSoundGroup key={JSON.stringify([project.id, project.ui.activeInstanceId, owner, component.id])} project={project} component={component} edit={edit} assetUrl={assetUrl} />;
+  const searching = !!useUiInspectorContext()?.query.trim();
   const button = component.kind === 'button';
+  const sounds = uiHasInteractionSounds(component) && <UiInteractionSoundGroup key={JSON.stringify([project.id, project.ui.activeInstanceId, owner, component.id])} project={project} component={component} edit={edit} assetUrl={assetUrl} inline={compact && !button} />;
   const drivenAction = controllerLinks.find(({ route }) => route.kind === 'action');
   const actionDriven = !!drivenAction;
   const eventComponent = controlledInput ?? component;
+  const acceptsInput = !!uiControlValueType(project, eventComponent);
+  const canOperate = button || acceptsInput;
   const recordSource = uiRepeatSource(project, component), recordList = recordSource && gameListEntry(recordSource);
+  const mediaProblem = uiPlaybackComponent(component.kind) ? uiPlaybackRowProblem(project, uiRepeatSiblings(project, component.id), component) : undefined;
   const events = uiInspectorControlEvents(project, eventComponent, owner).map(event => {
     const existing = owner ? findUiControlEvent(project, owner, component.id, event.type, event.trigger) : undefined;
     return { ...event, existing, command: `${existing ? '编辑' : '添加'}${event.label}事件` };
   });
   const primaryEvents = events.filter(event => event.type !== 'eventButton');
   const extraEvents = events.filter(event => event.type === 'eventButton');
-  const actionGroups = uiActionGroups(project, component, owner), actions = actionGroups.flatMap(group => group.actions);
+  const actionGroups = button ? uiActionGroups(project, component, owner) : [], actions = actionGroups.flatMap(group => group.actions);
   const actionInfo = component.action && uiActionInfo[component.action];
   const clickAttachment = button ? uiButtonClickPlan(project.ui, component) : undefined;
   const clickOrder = useMemo(() => owner && button ? uiInspectorClickExecutionSteps(project, owner, component) : [], [project, owner, button, component]);
@@ -96,9 +93,9 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
     const existing = event.existing;
     const inherited = existing && owner && !ownsUiEventGraph(project, existing.g, owner);
     return <div key={event.id} className={inClickList ? 'ui-click-steps-external-row' : 'ui-inspector-event-row'} title={compact || inClickList ? event.description : undefined}>
-      <span>{event.label}</span><button type="button" className={inClickList ? 'icon-button' : 'small-button'} disabled={!owner || !onOpenGraph || event.type === 'eventClick' && component.clickMode === 'replace' && !existing} onClick={() => openEvent(event)} aria-label={event.command} title={inClickList ? event.command : undefined}>{inClickList ? <ArrowUpRight size={13} aria-hidden="true" /> : existing ? '编辑事件' : '添加事件'}</button>
+      <span>{event.label}</span><button type="button" className={inClickList ? 'icon-button' : 'small-button'} disabled={!owner || !onOpenGraph || !existing && (!!mediaProblem || event.type === 'eventClick' && component.clickMode === 'replace')} onClick={() => openEvent(event)} aria-label={event.command} title={inClickList ? event.command : !existing ? mediaProblem : undefined}>{inClickList ? <ArrowUpRight size={13} aria-hidden="true" /> : existing ? '编辑事件' : '添加事件'}</button>
       {!compact && !inClickList && event.description && <small className="ui-inspector-event-description">{event.description}</small>}
-      {inherited && <div className="ui-inspector-event-inherited"><span>来自{existing.g.uiInstanceId === 'base' ? '基础界面' : existing.g.uiInstanceId ? '上级方案' : '共用蓝图'}；编辑会影响使用它的内容。</span><button type="button" className="text-button" disabled={!onOpenGraph} onClick={() => openEvent(event, true)}>为{owner!.startsWith('ui:') ? '当前方案' : '当前页面'}添加事件</button></div>}
+      {inherited && <div className="ui-inspector-event-inherited"><span>来自{existing.g.uiInstanceId === 'base' ? '基础界面' : existing.g.uiInstanceId ? '上级方案' : '共用蓝图'}；编辑会影响使用它的内容。</span><button type="button" className="text-button" disabled={!onOpenGraph || !!mediaProblem} title={mediaProblem} onClick={() => openEvent(event, true)}>为{owner!.startsWith('ui:') ? '当前方案' : '当前页面'}添加事件</button></div>}
     </div>;
   };
   const graphForSource = (step: UiClickExecutionStep) => step.instanceId ? onOpenDefinition ?? onOpenGraph : onOpenGraph;
@@ -138,7 +135,7 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
       })()}
     </div>}
   </li>) : undefined;
-  const actionEditor = !actionDriven && !clickAttachment && (!clickEntries || !!component.action) && <>
+  const actionEditor = button && !actionDriven && !clickAttachment && (!clickEntries || !!component.action) && <>
     <Field label="点击时" title={actionInfo ? actions.includes(component.action!) ? actionInfo.description : '原动作已保留，当前页面不可用。' : undefined}><select aria-label="点击动作" data-popup-result={component.action === 'confirmYes' || component.action === 'confirmNo' || undefined} value={component.action ?? ''} onChange={event => edit(target => {
       target.action = event.target.value as UiComponent['action'] || undefined;
       if (target.action !== 'start') delete target.newGame;
@@ -153,14 +150,30 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
     {component.action === 'setPlayerPreference' && <UiPreferenceFields project={project} component={component} edit={edit} assetUrl={assetUrl} section="interaction" onParameter={onParameter} />}
   </>;
   const inactiveEvents = owner ? uiPageGraphs(project, owner).flatMap(graph => graph.nodes.filter(node => [...(recordList ? ['eventClick'] : []), 'eventValueChanged', 'eventTextCommitted', 'eventButton', 'eventImage', 'eventVideo', 'eventSpine'].includes(node.type) && node.properties.componentId === component.id && !events.some(event => event.type === node.type && (event.trigger === undefined || event.trigger === node.properties.trigger))).map(node => ({ graph, node }))) : [];
-  const flowAndInactiveEvents = (!recordList && button || inactiveEvents.length > 0) && <UiPropertyGroup id="interaction-existing-graphs" title={button ? '流程出口与事件诊断' : '当前绑定不适用的事件'} searchKeywords={[
-    button && owner ? `${flowExitChoices} ${flowExitName} 在页面流程图中显示此出口` : '', ...(inactiveEvents.length ? ['当前绑定不适用的事件', ...inactiveEvents.map(({ node }) => node.name)] : []),
+  const flowAndInactiveEvents = (!recordList && button || inactiveEvents.length > 0) && <UiPropertyGroup id="interaction-existing-graphs" title={button ? uiInspectorDiagnosticsTitle : '当前绑定不适用的事件'} searchKeywords={[
+    ...(!recordList && button && owner ? uiInspectorFlowExitLabels : []), ...(inactiveEvents.length ? ['当前绑定不适用的事件', ...inactiveEvents.map(({ node }) => node.name)] : []),
   ]}>
     {button && component.clickMode === 'replace' && <p className="muted ui-field-help">此旧配置停用原点击事件，保留页面接入与主操作；自定义组件的点击事件仍先执行。</p>}
     {inactiveEvents.length > 0 && <div className="ui-inspector-inactive-events">{button && <strong>当前绑定不适用的事件</strong>}{inactiveEvents.map(({ graph, node }) => <button key={node.id} type="button" className="text-button" disabled={!onOpenGraph} onClick={() => onOpenGraph?.(graph.id, node.id)}>{node.name}</button>)}<p className="muted ui-field-help">事件保留在原蓝图中；更换组件来源后可能重新适用。</p></div>}
     {button && !recordList && owner && <UiFlowExitFields project={project} component={component} pageId={owner} edit={edit} />}
     {button && component.nativeSlot && <p className="muted ui-field-help">此组件替代原系统按钮。修改点击行为后，系统按钮的位置仍由此组件占用。</p>}
   </UiPropertyGroup>;
+  const extraEventLabels = ['鼠标', '更多按钮事件', ...extraEvents.flatMap(event => [event.label, '添加' + event.label + '事件', '编辑' + event.label + '事件'])];
+  const additionalEvents = extraEvents.length > 0 && <UiPropertyGroup id="interaction-button-events" title={uiInspectorButtonEventsTitle} searchKeywords={extraEventLabels}>
+    {extraEvents.map(event => eventRow(event))}
+    {!compact && <p className="muted ui-field-help">按钮接受 Enter／空格确认时，也依次触发按下、松开、点击；快捷键组件的按键只触发点击。</p>}
+  </UiPropertyGroup>;
+  const secondary = <>
+    {actionDriven && openClickEvent && <button type="button" className="text-button" onClick={openClickEvent}>编辑点击事件图</button>}
+    {compact && sounds}
+    {extraSecondary}
+    {compact && additionalEvents}
+    {canOperate && <UiConditionRule project={project} component={component} field="enabledWhen" edit={edit} />}
+    {button && <UiConditionRule project={project} component={component} field="selectedWhen" edit={edit} />}
+    {!compact && !button && sounds}
+    {!button && recordList && component.events?.onShow && <p role="alert">行模板不能绑定显示事件蓝图。<button type="button" className="text-button" onClick={() => edit(target => { if (target.events) delete target.events.onShow; }, { separate: true })}>移除行模板的显示事件</button></p>}
+    {flowAndInactiveEvents}
+  </>;
   return <div className="ui-inspector-interaction">
     {notice && <p role="alert" className="ui-field-help">{notice}</p>}
     {button && <>
@@ -182,37 +195,21 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
     </>}
     {!button && <UiPreferenceFields project={project} component={eventComponent} edit={edit} assetUrl={assetUrl} section="interaction" onParameter={onParameter} controllerDriven={!!controlledInput} />}
     {!button && primaryEvents.length > 0 && <div className="ui-inspector-events" aria-label="控件事件">{primaryEvents.map(event => eventRow(event))}</div>}
-    {!compact && extraEvents.length > 0 && <UiPropertyGroup id="interaction-button-events" title="其他触发时机" searchKeywords={['鼠标 更多按钮事件', ...extraEvents.map(event => `${event.label} ${event.command}`)]}>{extraEvents.map(event => eventRow(event))}<p className="muted ui-field-help">按钮接受 Enter／空格确认时，也依次触发按下、松开、点击；快捷键组件的按键只触发点击。</p></UiPropertyGroup>}
-    {!button && !compact && uiControlValueType(project, eventComponent) && <p className="muted ui-field-help">值改变事件由玩家输入触发；蓝图赋值不会伪造玩家操作。</p>}
-    {(button || uiControlValueType(project, eventComponent)) && <Field label="允许玩家操作" uiProperty="enabled"><input aria-label="允许玩家操作" type="checkbox" checked={!component.disabled} onChange={event => edit(target => { target.disabled = !event.target.checked; })} /></Field>}
+    {!compact && additionalEvents}
+    {!compact && acceptsInput && <p className="muted ui-field-help">值改变事件由玩家输入触发；蓝图赋值不会伪造玩家操作。</p>}
+    {canOperate && <Field label="允许玩家操作" uiProperty="enabled"><input aria-label="允许玩家操作" type="checkbox" checked={!component.disabled} onChange={event => edit(target => { target.disabled = !event.target.checked; })} /></Field>}
     {includeVisibility && <UiInspectorVisibilityRule project={project} component={component} edit={edit} />}
-    {compact && <UiPropertyGroup id={`interaction-more-${component.id}`} title="更多交互设置" searchKeywords={['点击事件图 音效、提示、快捷键与更多 声音反馈 点击音效 悬停音效 悬停提示 快捷键 鼠标 其他触发时机 可操作条件 选中状态条件 已有蓝图 流程图出口 在页面流程图中显示此出口', ...extraEvents.map(event => `${event.label} ${event.command}`)]}>
-      {actionDriven && openClickEvent && <button type="button" className="text-button" onClick={openClickEvent}>编辑点击事件图</button>}
-      {compact && <>
-      {sounds}
-      {extraSecondary}
-      {extraEvents.length > 0 && <UiPropertyGroup id="interaction-button-events" title="其他触发时机" searchKeywords={['鼠标 更多按钮事件', ...extraEvents.map(event => `${event.label} ${event.command}`)]}>{extraEvents.map(event => eventRow(event))}</UiPropertyGroup>}
-      {(button || uiControlValueType(project, eventComponent)) && <UiConditionRule project={project} component={component} field="enabledWhen" edit={edit} />}
-      {button && <UiConditionRule project={project} component={component} field="selectedWhen" edit={edit} />}
-      {!button && recordList && component.events?.onShow && <p role="alert">行模板不能绑定显示事件蓝图。<button type="button" className="text-button" onClick={() => edit(target => { if (target.events) delete target.events.onShow; }, { separate: true })}>移除行模板的显示事件</button></p>}
-      {flowAndInactiveEvents}
-      </>}
-    </UiPropertyGroup>}
-    {!compact && <>
-      {actionDriven && openClickEvent && <button type="button" className="text-button" onClick={openClickEvent}>编辑点击事件图</button>}
-      {(button || uiControlValueType(project, eventComponent)) && <UiConditionRule project={project} component={component} field="enabledWhen" edit={edit} />}
-      {button && <UiConditionRule project={project} component={component} field="selectedWhen" edit={edit} />}
-      {!button && sounds}
-      {!button && recordList && component.events?.onShow && <p role="alert">行模板不能绑定显示事件蓝图。<button type="button" className="text-button" onClick={() => edit(target => { if (target.events) delete target.events.onShow; }, { separate: true })}>移除行模板的显示事件</button></p>}
-      {flowAndInactiveEvents}
-    </>}
+    {compact && canOperate ? <UiPropertyGroup id={`interaction-more-${component.id}`} title={uiInspectorMoreTitle} searchChildren="title"
+      searchKeywords={searching ? [...uiInspectorMoreSearchLabels(project, eventComponent), ...extraEventLabels, ...inactiveEvents.map(({ node }) => node.name)] : []}>
+      {secondary}
+    </UiPropertyGroup> : secondary}
   </div>;
 }
 
 function UiBoundGraphField({ project, label, ariaLabel = label, hint, value, onChange, onOpenGraph, disabled, empty = '不执行' }: { project: Project; label: string; ariaLabel?: string; hint?: string; value?: string; onChange: (id?: string) => void; onOpenGraph?: OpenGraph; disabled?: boolean; empty?: string }) {
-  const graphs = blueprintResources(project), existing = projectGraphs(project).find(graph => graph.id === value);
+  const graphs = blueprintResources(project).filter(graph => !graph.native), existing = projectGraphs(project).find(graph => graph.id === value);
   return <Field label={label} hint={hint}><div className="ui-inspector-graph-field"><select aria-label={ariaLabel} value={value ?? ''} disabled={disabled} onChange={event => onChange(event.target.value || undefined)}>
-    <option value="">{empty}</option>{value && !graphs.some(graph => graph.id === value) && <option value={value} disabled>{existing ? existing.name + '（当前引用）' : '蓝图已删除'}</option>}{graphs.map(graph => <option key={graph.id} value={graph.id}>{graph.name}</option>)}
+    <option value="">{empty}</option>{value && !graphs.some(graph => graph.id === value) && <option value={value} disabled>{existing?.native ? existing.name + '（旧脚本已停用）' : existing ? existing.name + '（当前引用）' : '蓝图已删除'}</option>}{graphs.map(graph => <option key={graph.id} value={graph.id}>{graph.name}</option>)}
   </select>{existing && onOpenGraph && <button type="button" className="small-button" aria-label={'打开' + label} onClick={() => onOpenGraph(existing.id)}>打开</button>}</div></Field>;
 }
 
@@ -238,23 +235,26 @@ function UiConditionRule({ project, component, field, edit }: { project: Project
   const [draft, setDraft] = useState<Condition>();
   useEffect(() => setDraft(undefined), [component.id]);
   const condition = component[field], value = condition ?? draft;
-  const label = { visibleWhen: '显示', enabledWhen: '可操作', selectedWhen: '选中状态' }[field];
+  const label = uiInspectorConditionNames[field];
   const inherited = field === 'visibleWhen' ? component.visible === false ? '默认隐藏' : '始终显示' : field === 'enabledWhen' ? component.disabled ? '已手动禁用' : '允许时可操作' : '跟随按钮功能';
   const description = condition ? uiConditionDescription(project, condition) : inherited;
-  const property = ({ visibleWhen: 'visible', enabledWhen: 'enabled', selectedWhen: 'selected' } as const)[field];
+  const property = uiInspectorConditionProperties[field];
   const propertyControl = uiPropertyControlFor(project, component, property)?.control;
-  const parameter = propertyControl && project.variables.find(variable => variable.id === propertyControl.parameterId);
-  const summary = propertyControl ? `${propertyControl.mode === 'sync' ? '同步' : '跟随'}：${parameter?.name ?? '参数已删除'}` : description;
+  const persistent = !!project.gameRuntime?.pageId && uiInspectorPageId(project, component) === project.gameRuntime.pageId;
+  const combined = persistent && field === 'visibleWhen' && !!propertyControl;
+  const source = uiInspectorSourceSummary(project, component, property);
+  const summary = combined && condition && source ? source + '，且' + description : source ?? description;
   // A record's value is offered only to the controls of a row of its list.
   const siblings = useMemo(() => uiRepeatSiblings(project, component.id), [project, component.id]);
-  const readable = (variable: Variable) => !uiRepeatDataProblem(project, siblings, component, variable.id);
+  const readable = (variable: Variable) => persistent ? !variable.source : !uiRepeatDataProblem(project, siblings, component, variable.id);
   const first = project.variables.find(readable);
   return <UiPropertyGroup id={'interaction-condition-' + field} className="ui-inspector-condition" title={label + '条件'} summary={summary} searchKeywords={[
-    field, property, '参数 规则', field === 'visibleWhen' ? '显示状态' : field === 'enabledWhen' ? '启用 禁用' : '选中条件',
-    `${condition ? '清除' : draft ? '应用' : '添加'}${label}条件`, value ? '条件组合方式 状态比较 全部满足 任一满足 不满足' : '', draft && !condition ? '取消' : '',
+    ...uiInspectorConditionLabels(project, component, field), '参数 规则', value ? '条件组合方式 状态比较 全部满足 任一满足 不满足' : '', draft && !condition ? '取消' : '',
   ]}>
     {field === 'selectedWhen' && <Field label="选中状态" uiProperty={property} hint="默认由下方条件或控件功能决定；也可右键指定参数。"><span>{description}</span></Field>}
-    {propertyControl && <p className="muted ui-field-help">当前{label}状态由关联参数决定；下面的默认条件已保留，恢复默认设置后生效。</p>}
+    {propertyControl && <p className="muted ui-field-help">{combined
+      ? '关联开关开启且显示条件满足时，游戏中才会显示。'
+      : '当前' + label + '状态由关联参数决定。解除关联后使用默认条件。'}</p>}
     {value ? <>
       {condition && field === 'enabledWhen' && <p className="muted ui-field-help">{description}{component.disabled ? '；默认设置中，此控件仍处于手动禁用状态。' : ''}</p>}
       {condition && field === 'selectedWhen' && !propertyControl && <p className="muted ui-field-help">此条件会替代按钮功能自身的选中规则。</p>}
@@ -267,7 +267,7 @@ function UiConditionRule({ project, component, field, edit }: { project: Project
 function UiFlowExitFields({ project, component, pageId, edit }: { project: Project; component: UiComponent; pageId: string; edit: EditComponent }) {
   const actual = uiPageFlowEvents(project, pageId).find(event => event.componentId === component.id);
   const hasName = !!(actual || component.flowEvent?.name);
-  return <UiPropertyGroup id="interaction-flow-exit" title="在页面流程图中显示此出口" summary={actual ? '已显示' : '未显示'} searchKeywords={[flowExitChoices, '在页面流程图中显示此出口', hasName ? flowExitName : '']}>
+  return <UiPropertyGroup id="interaction-flow-exit" title="在页面流程图中显示此出口" summary={actual ? '已显示' : '未显示'} searchKeywords={uiInspectorFlowExitLabels}>
     <Field label="在页面流程图中显示此出口" hint="自动根据真实导航行为决定；手动禁用的按钮默认不显示。"><select aria-label="按钮流程图出口" value={component.flowEvent?.visible === undefined ? 'auto' : component.flowEvent.visible ? 'show' : 'hide'} onChange={event => edit(target => { target.flowEvent = { ...target.flowEvent, visible: event.target.value === 'auto' ? undefined : event.target.value === 'show' }; })}><option value="auto">自动判断</option><option value="show">公开为流程图出口</option><option value="hide">只在页面内部使用</option></select></Field>
     {hasName && <Field label="出口名称"><input aria-label={flowExitName} maxLength={120} placeholder={component.name || component.text || '沿用按钮名称'} value={component.flowEvent?.name ?? ''} onChange={event => edit(target => { target.flowEvent = { ...target.flowEvent, name: event.target.value || undefined }; })} /></Field>}
     {actual?.problem && <p className="muted ui-field-help">{actual.problem}</p>}

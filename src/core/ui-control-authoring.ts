@@ -52,7 +52,6 @@ export function changeUiControlBinding(project: Project, component: UiComponent,
     delete component.preferenceValue;
     delete component.preferenceCharacterId;
   } else {
-    if (component.templatePart === 'parameterControl') throw new Error('变量输入组件只能绑定作品变量；内置音量请使用音量滑条组件。');
     if (!Object.hasOwn(playerPreferences, binding)) throw new Error('请选择有效的玩家设置。');
     const preference = binding as PlayerPreference;
     if (component.kind === 'preference' && playerPreferences[preference].type !== 'number') throw new Error('此滑条只能绑定数值玩家设置。');

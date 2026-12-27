@@ -1,6 +1,6 @@
 import { createUiParameterBinding } from '../src/core/ui-logic';
 import { previewUiLogic } from '../src/core/ui-logic-preview';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createServer } from 'node:http';
@@ -25,7 +25,7 @@ const mock=createServer(async(req,res)=>{let raw='';for await(const chunk of req
 mock.listen(0,'127.0.0.1');await once(mock,'listening');
 await fs.writeFile(path.join(profile,'ai-settings.json'),JSON.stringify({version:1,config:{...defaultAiConfig,baseUrl:'http://127.0.0.1:'+(mock.address() as {port:number}).port+'/v1',model:'local-mock',rememberKey:false}}));
 const server=await createViteServer({root,server:{host:'127.0.0.1',port:0,watch:{ignored:['**/artifacts/**','**/resources/**','**/release/**']}}});await server.listen();
-const app=await launchDesktopFixture({root,profile,projectFile,sdkRoot:path.resolve(root,'..'),devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
+const app=await launchDesktopFixture({root,profile,projectFile,devUrl:'http://127.0.0.1:'+(server.httpServer!.address() as {port:number}).port});const page=await app.firstWindow();let assistant:Page|undefined;
 try {
  await expect(page.locator('.project-title strong')).toHaveText(project.name,{timeout:45000});const before=await fs.readFile(projectFile,'utf8');
  const opened=app.waitForEvent('window');await page.getByRole('button',{name:'AI 助手',exact:true}).click();assistant=await opened;
@@ -35,10 +35,10 @@ try {
  await proposal.getByRole('button',{name:'应用选中的 4 项修改',exact:true}).click();await expect(proposal).toContainText('已应用修改');
  await assistant.getByRole('button',{name:'保存工程',exact:true}).click();await expect(assistant.locator('.ai-editor-commands')).toContainText('保存工程 · 已完成');
  const saved=JSON.parse(await fs.readFile(projectFile,'utf8'));expect(saved.parameterSets.find((x:any)=>x.id==='ai_group').name).toBe('界面参数');expect(saved.blueprints.find((x:any)=>x.id===graph.id).links.length).toBe(4);
- const component=saved.ui.components.find((x:any)=>x.id===label.id);const sample=previewUiLogic(saved,[component],'ui:main',{ai_caption:'AI 创建的联动已生效'});expect(sample.incomplete).toBe(false);expect(sample.components[0].component.text).toBe('AI 创建的联动已生效');expect(compileProject(saved).files['game/story.rpy']).toBeTruthy();
+ const component=saved.ui.components.find((x:any)=>x.id===label.id);const sample=previewUiLogic(saved,[component],'ui:main',{ai_caption:'AI 创建的联动已生效'});expect(sample.incomplete).toBe(false);expect(sample.components[0].component.text).toBe('AI 创建的联动已生效');expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
  await assistant.getByRole('button',{name:'打开参数集',exact:true}).click();await expect(page.locator('[data-workspace-tab="variables"]')).toHaveClass(/active/);
  await page.getByRole('button',{name:'撤销',exact:true}).click();await page.getByRole('button',{name:'保存工程',exact:true}).click();await expect(page.locator('.dirty-dot')).toHaveCount(0);
  const undone=JSON.parse(await fs.readFile(projectFile,'utf8'));expect(undone.blueprints.some((x:any)=>x.id===graph.id)).toBe(false);expect(undone.variables.some((x:any)=>x.id===variable.id)).toBe(false);expect(undone.ui.components.some((x:any)=>x.id===label.id)).toBe(false);
- await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['独立AI窗口接收四项互相引用的修改','应用前磁盘不变且保存按钮禁用','应用后真实保存全部对象和四条连线','保存数据驱动UI文字更新并通过编译','打开参数集','一次撤销移除参数、组件和蓝图'],requests},null,2));console.log(output);
+ await fs.writeFile(path.join(output,'report.json'),JSON.stringify({status:'passed',externalApiCalled:false,checks:['独立AI窗口接收四项互相引用的修改','应用前磁盘不变且保存按钮禁用','应用后真实保存全部对象和四条连线','保存数据驱动UI文字更新并通过工程校验','打开参数集','一次撤销移除参数、组件和蓝图'],requests},null,2));console.log(output);
 } catch(error){await page.screenshot({path:path.join(output,'failure.png')});await assistant?.screenshot({path:path.join(output,'failure-assistant.png')});throw error;}
-finally {await page.evaluate(()=>window.studio?.controlPreview?.('stop')).catch(()=>undefined);await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}
+finally {await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(window=>window.destroy())).catch(()=>undefined);await app.close();await server.close();mock.closeAllConnections();mock.close();}

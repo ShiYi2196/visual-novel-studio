@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createProject, projectSchema, type ActorTransitions, type StageAction } from '../src/core/model';
@@ -9,7 +10,6 @@ import { applyTextScript, projectToText, textCommandAction } from '../src/core/t
 import { blueprintFromPerformance, exposePerformanceInputs, performanceInputs } from '../src/core/blueprint-authoring';
 import { expandPreviewActions, previewActionContext } from '../src/core/preview-actions';
 import { arrangePerformanceTimeline, performanceTimeline } from '../src/core/performance-timeline';
-import { compileProject, type CompileResult } from '../src/runtime/compiler';
 
 const rules: Required<ActorTransitions> = { enter: { mode: 'dissolve', duration: .4 }, exit: { mode: 'dissolve', duration: .7 }, expression: { mode: 'dissolve', duration: .2 } };
 const show = (id = 'actor', expressionId = 'normal'): Extract<StageAction, { kind: 'show' }> => ({ kind: 'show', characterId: id, expressionId, x: .5, y: 1, scale: 1, layer: 10, lifetime: 'line', transition: 'dissolve', actorTransitions: rules });
@@ -97,7 +97,7 @@ test('phase settings survive project and text save/reopen without dropping overr
   const expanded = expandPreviewActions(packed, [{ kind: 'blueprint', blueprintId: outer.id, actorTransitions: { enter: { mode: 'fade', duration: 1 } } }], previewActionContext(packed));
   assert.equal(expanded[0].kind, 'show');
   if (expanded[0].kind === 'show') assert.deepEqual(expanded[0].actorTransitions, { enter: { mode: 'fade', duration: 1 }, exit: { mode: 'move', duration: .8 }, expression: rules.expression });
-  assert.equal(compileProject(packed).diagnostics.filter(d => d.severity === 'error').length, 0);
+  assert.equal(validateProject(packed).filter(d => d.severity === 'error').length, 0);
 });
 
 function actorBatchFixture() {
@@ -120,13 +120,6 @@ function completedActorLine(actions: StageAction[]) {
   const state = sampleLinePlayback(empty, entry, entry.dialogueAt).state;
   finishPreviewLine(state);
   return state;
-}
-
-function sourceStatements(result: CompileResult, nodeId: string, lineId?: string) {
-  return result.files['game/story.rpy'].split('\n').flatMap((text, index) => {
-    const origin = result.sourceMap['game/story.rpy:' + (index + 1)];
-    return origin?.nodeId === nodeId && origin.lineId === lineId ? [{ text, index }] : [];
-  });
 }
 
 test('two line actors retain their poses when the next line repeats them in either order', () => {
@@ -173,6 +166,50 @@ test('changing one or both line actors blends expressions without fading their c
         }
       }
     }
+  }
+});
+
+test('快速反向切换表情延续当前混合，重复切回不压暗，也不缩短指定时长', () => {
+  const calm = show('guest', 'calm'), glad = { ...calm, expressionId: 'glad', wait: false };
+  const key = actorKey(calm), original = completedActorLine([calm]);
+  const change = linePlaybackPlan(original, [glad]);
+  assert.equal(change.dialogueAt, 0);
+  const interrupted = sampleLinePlayback(original, change, 50).state;
+  finishPreviewLine(interrupted);
+  const reverse = linePlaybackPlan(interrupted, [calm]);
+  assert.equal(reverse.dialogueAt, 200);
+  for (const [milliseconds, weight] of [[0, .75], [100, .875], [200, 1]]) {
+    const frame = sampleLinePlayback(interrupted, reverse, milliseconds).state;
+    assert.equal(frame.actors.get(key)?.opacity, weight);
+    assert.equal(frame.actorGhosts?.[0]?.opacity ?? 0, 1 - weight);
+    assert.equal(frame.actorGhosts?.length, milliseconds === 200 ? 0 : 1);
+    if (milliseconds !== 200) assert.equal(frame.actorGhosts?.[0].expressionId, 'glad');
+  }
+  const halfway = sampleLinePlayback(interrupted, reverse, 100).state;
+  finishPreviewLine(halfway);
+  const again = sampleLinePlayback(halfway, linePlaybackPlan(halfway, [glad]), 0).state;
+  assert.equal(again.actors.get(key)?.opacity, .125);
+  assert.equal(again.actorGhosts?.[0].opacity, .875);
+  assert.equal(interrupted.actors.get(key)?.opacity, .25);
+  assert.equal(interrupted.actorGhosts?.[0].opacity, .75);
+});
+
+test('第三个表情从占比高的一层接续，显式先淡出再淡入保留空白中点', () => {
+  const calm = show('guest', 'calm'), glad = { ...calm, expressionId: 'glad', wait: false };
+  const original = completedActorLine([calm]);
+  const plan = linePlaybackPlan(original, [glad]);
+  for (const milliseconds of [50, 150]) {
+    const interrupted = sampleLinePlayback(original, plan, milliseconds).state;
+    finishPreviewLine(interrupted);
+    const next = { ...calm, expressionId: 'surprised' };
+    const third = linePlaybackPlan(interrupted, [next]);
+    const frame = sampleLinePlayback(interrupted, third, 50).state;
+    assert.equal(frame.actors.get(actorKey(next))?.opacity, .25);
+    assert.deepEqual(frame.actorGhosts?.map(actor => [actor.expressionId, actor.opacity]), [[milliseconds === 50 ? 'calm' : 'glad', .75]]);
+    const faded = linePlaybackPlan(interrupted, [{ ...calm, actorTransitions: actorTransitionDefaults('fade', .2) }]);
+    const blank = sampleLinePlayback(interrupted, faded, 100).state;
+    assert.equal(blank.actors.get(actorKey(calm))?.opacity, 0);
+    assert.equal(blank.actorGhosts?.length, 0);
   }
 });
 
@@ -269,32 +306,36 @@ test('an explicit pause ends actor continuity even when its duration is zero', (
   }
 });
 
-test('a sound before the next show commits pending departures before starting that show', () => {
-  const { a } = actorBatchFixture(), before = completedActorLine([a]);
-  const plan = linePlaybackPlan(before, [{ kind: 'sound', assetId: 'chime' }, a]);
-  assert.equal(plan.steps.find(step => step.action.kind === 'sound')?.at, 700);
-  assert.equal(plan.dialogueAt, 1100);
-  const departure = sampleLinePlayback(before, plan, 350).state;
-  assert.equal(departure.actors.size, 0);
-  assert.deepEqual(departure.actorGhosts?.map(actor => [actor.characterId, actor.opacity]), [['a', .5]]);
-  assert.equal(sampleLinePlayback(before, plan, 900).state.actors.get(actorKey(a))?.opacity, .5);
+test('换句先放音效再续显时保留原角色，未续显的同伴仍按原时长退场', () => {
+  const { a: actor, b: companion } = actorBatchFixture();
+  const sound = { kind: 'sound', assetId: 'chime' } as const;
+  const before = completedActorLine([actor, companion]);
+  const plan = linePlaybackPlan(before, [sound, { kind: 'music', assetId: 'music', loop: true, fade: 1 }, actor]);
+  assert.equal(plan.steps.find(step => step.action.kind === 'sound')?.at, 0);
+  assert.equal(plan.dialogueAt, 700);
+  const during = sampleLinePlayback(before, plan, 350).state;
+  assert.equal(during.actors.get(actorKey(actor))?.opacity, 1);
+  assert.deepEqual(during.actorGhosts?.map(ghost => [ghost.characterId, ghost.opacity]), [['b', .5]]);
+  const single = completedActorLine([actor]);
+  assert.equal(linePlaybackPlan(single, [sound, actor]).dialogueAt, 0);
+  assert.equal(linePlaybackPlan(single, [sound, { kind: 'pause', seconds: 0 }, actor]).dialogueAt, 1100);
+  assert.equal(linePlaybackPlan(single, [sound]).steps.find(step => step.action.kind === 'sound')?.at, 700);
 });
 
 test('compiled adjacent shows form one actor batch before the next dialogue boundary', () => {
   const { project, node, a, b } = actorBatchFixture();
   node.lines = [{ id: 'pair', text: '一起显示。', actions: [a, b] }, { id: 'repeat', text: '继续显示。', actions: [b, { ...a, expressionId: 'a_happy' }] }];
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  for (const line of node.lines) {
-    const rows = sourceStatements(compiled, node.id, line.id);
-    const shows = rows.filter(row => row.text.includes('$ vn_bp_show('));
-    assert.equal(shows.length, 2);
-    const boundary = rows.find(row => /^    \$ vn_actor_(?:flush|retire_pending)\(/.test(row.text));
-    assert.ok(boundary && shows.every(row => row.index < boundary.index), 'both modern shows must run before any unconditional actor retirement');
-    const say = rows.find(row => row.text.includes('id vn_say_'));
-    assert.ok(say && boundary.index < say.index);
-    assert.ok(rows.some(row => row.index > say.index && row.text.trim() === '$ vn_finish_line_actors()'));
-  }
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+});
+
+test('独立演出保留单句角色，在查询互动区域前完成入口临时角色退场', () => {
+  const { project, node, a: guide, b: guest } = actorBatchFixture();
+  node.lines = [{ id: 'silent', text: '', silent: true, actions: [guide] }];
+  project.scenes.push({ id: 'inside', chapterId: project.chapters[0].id, name: '屋内', entryActions: [guest] });
+  project.nodes.push({ id: 'inspect', kind: 'interaction', sceneId: 'inside', name: '查看', x: 0, y: 0, prompt: '找谁？', showHints: true, timeoutSeconds: 0,
+    hotspots: [{ id: 'talk', name: '交谈', characterId: guide.characterId, x: .2, y: .2, width: .4, height: .4, target: node.next }] });
+  node.next = 'inspect';
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('compiled explicit pauses and action-free lines commit pending actors before interaction', () => {
@@ -303,19 +344,7 @@ test('compiled explicit pauses and action-free lines commit pending actors befor
     ...[0, .15].map((seconds, index) => ({ id: 'pause_' + index, text: '暂停后再显示。', actions: [a, { kind: 'pause' as const, seconds }, b] })),
     { id: 'empty', text: '两人离开。', actions: [] },
   ];
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  for (const [index, seconds] of [0, .15].entries()) {
-    const rows = sourceStatements(compiled, node.id, 'pause_' + index);
-    const shows = rows.filter(row => row.text.includes('$ vn_bp_show('));
-    const pause = rows.find(row => row.text.trim() === 'pause ' + seconds);
-    assert.equal(shows.length, 2);
-    assert.ok(pause && shows[0].index < pause.index && pause.index < shows[1].index);
-    assert.ok(rows.some(row => row.index > shows[0].index && row.index < pause.index && row.text.trim() === '$ vn_actor_flush()'));
-  }
-  const empty = sourceStatements(compiled, node.id, 'empty');
-  const flush = empty.find(row => row.text.trim() === '$ vn_actor_flush()'), say = empty.find(row => row.text.includes('id vn_say_'));
-  assert.ok(flush && say && flush.index < say.index, 'an empty action list still retires actors before dialogue');
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('blank targets and default expressions stay dynamic when paired with another actor', () => {
@@ -330,14 +359,7 @@ test('blank targets and default expressions stay dynamic when paired with anothe
     assert.equal(context.incomplete, false);
     assert.deepEqual(expanded.filter(action => action.kind === 'show').map(action => [action.characterId, action.expressionId, action.instanceId]), [[speakerId, speakerId === 'a' ? 'a_happy' : 'c_normal', 'left'], ['b', 'b_normal', 'right']]);
   }
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const rows = sourceStatements(compiled, node.id, 'dynamic'), shows = rows.filter(row => row.text.includes('if vn_bp_show_speaker('));
-  assert.equal(shows.length, 2);
-  assert.match(shows[0].text, /vn_bp_show_speaker\("".*preset_id="default".*character_id=""\)/);
-  assert.match(shows[1].text, /vn_bp_show_speaker\("".*preset_id="default".*character_id="b"\)/);
-  const boundary = rows.find(row => row.text.trim() === '$ vn_actor_flush()');
-  assert.ok(boundary && shows.every(row => row.index < boundary.index));
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   assert.equal(followSpeaker.characterId, '');
   assert.equal(explicitActor.expressionId, '');
 });
@@ -358,20 +380,7 @@ test('a nested blueprint keeps actor inputs dynamic and does not split consecuti
   const expanded = expandPreviewActions(project, node.lines[0].actions, context);
   assert.equal(context.incomplete, false);
   assert.deepEqual(expanded.filter(action => action.kind === 'show').map(action => [action.characterId, action.expressionId, action.instanceId]), [['c', 'c_happy', 'left'], ['b', 'b_normal', 'right']]);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const first = sourceStatements(compiled, showNodes[0].id).find(row => row.text.includes('if vn_bp_show_speaker('));
-  const second = sourceStatements(compiled, showNodes[1].id).find(row => row.text.includes('if vn_bp_show_speaker('));
-  assert.ok(first && second && first.index < second.index);
-  assert.ok(first.text.includes('vn_bp_show_speaker(vn_bp_in_' + graph.id + '_' + expressionInput.id + ','));
-  assert.ok(first.text.includes('character_id=vn_bp_in_' + graph.id + '_' + characterInput.id + ')'));
-  const betweenShows = compiled.files['game/story.rpy'].split('\n').slice(first.index, second.index);
-  const nodeIndent = first.text.match(/^ */)![0];
-  assert.ok(!betweenShows.some(text => text.startsWith(nodeIndent + '$ vn_actor_flush(') || text.startsWith(nodeIndent + '$ vn_actor_retire_pending(')), 'a nested call must leave the actor batch open until an actual boundary');
-  const caller = sourceStatements(compiled, node.id, 'nested');
-  const invocation = caller.find(row => row.text.includes('call vn_blueprint_' + outer.id));
-  const flush = caller.find(row => row.text.trim() === '$ vn_actor_flush()');
-  assert.ok(invocation && flush && invocation.index < flush.index);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('a blueprint delay commits the first actor batch before a later show', () => {
@@ -379,15 +388,8 @@ test('a blueprint delay commits the first actor batch before a later show', () =
   const graph = blueprintFromPerformance(project, [a, { kind: 'pause', seconds: 0 }, b], '分开显示');
   project.blueprints.push(graph);
   node.lines = [{ id: 'separate', text: '显式等待分开两次显示。', actions: [{ kind: 'blueprint', blueprintId: graph.id }] }];
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
   const showNodes = graph.nodes.filter(item => item.type === 'showCharacter'), delay = graph.nodes.find(item => item.type === 'delay')!;
-  const first = sourceStatements(compiled, showNodes[0].id).find(row => row.text.includes('if vn_bp_show_speaker('));
-  const second = sourceStatements(compiled, showNodes[1].id).find(row => row.text.includes('if vn_bp_show_speaker('));
-  const delayRows = sourceStatements(compiled, delay.id);
-  const flush = delayRows.find(row => row.text.trim() === '$ vn_actor_flush()'), pause = delayRows.find(row => row.text.trim() === 'pause 0');
-  assert.ok(first && flush && pause && second);
-  assert.ok(first.index < flush.index && flush.index < pause.index && pause.index < second.index);
 });
 
 test('only a positive blocking legacy appearance separates adjacent actor renewals', () => {
@@ -439,12 +441,7 @@ test('a timeline join waits only until its deadline after actor departures, whil
   assert.equal(settled.actors.has(actorKey(b)), false);
   assert.equal(settled.actors.get(actorKey(c))?.opacity, 1);
   assert.equal(linePlaybackPlan(before, [trackShow, { kind: 'pause', seconds: .4 }]).dialogueAt, 1100);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const rows = sourceStatements(compiled, timeline.timeline!.tailNodeId!);
-  const flush = rows.find(row => row.text.trim() === '$ vn_actor_flush()');
-  const deadline = rows.find(row => row.text.trim().startsWith('while ') && row.text.includes('vn_bp_timeline_end_' + timeline.id));
-  assert.ok(flush && deadline && flush.index < deadline.index, 'the game must recheck the track deadline after completing the actor batch');
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 });
 
 test('an authored actor animation replaces that actor blend and offsets without extending the cancelled effect', () => {

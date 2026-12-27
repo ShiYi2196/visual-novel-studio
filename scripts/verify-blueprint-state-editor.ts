@@ -8,7 +8,7 @@ import { launchDesktopFixture } from './lib/desktop-fixture';
 import { fitBlueprintCanvas } from './lib/blueprint-canvas';
 import { projectSchema, type Project, type BlueprintVariable, type VariableValue } from '../src/core/model';
 import { saveProject } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { cleanVerificationDirectories, type VerificationCleanup } from './lib/verification-cleanup';
 
 if (process.env.VNS_INSTALLED_EXE) throw new Error('Only isolated development verification is permitted.');
@@ -27,7 +27,7 @@ const dialog = () => page!.getByRole('dialog', { name: '确认状态修改', exa
 const read = async () => projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8')));
 const record = (text: string) => { checks.push(text); console.log('PASS ' + checks.length + ': ' + text); };
 async function launch() {
-  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl, sdkRoot: 'E:/Tools/renpy-8.5.3-sdk' });
+  app = await launchDesktopFixture({ root, profile: path.join(output, 'profile'), projectFile, devUrl });
   page = await app.firstWindow(); page.setDefaultTimeout(14000); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 }); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000));
   if (builtRenderer) expect(fileURLToPath(page.url())).toBe(path.join(root, 'dist/index.html'));
@@ -175,7 +175,7 @@ try {
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1600, 1000));
   await chooseStateType(panel(), '状态类型 ' + captured.name, 'boolean'); await dialog().getByRole('button', { name: '确认修改', exact: true }).click();
   saved = await save(); expect(graph(saved).localVariables!.find(variable => variable.id === 'captured')).toMatchObject({ type: 'boolean', initial: false });
-  expect(graph(saved).links).toEqual(graph(beforeType).links); expect(compileProject(saved).diagnostics.some(issue => issue.severity === 'error')).toBe(true);
+  expect(graph(saved).links).toEqual(graph(beforeType).links); expect(validateProject(saved).some(issue => issue.severity === 'error')).toBe(true);
   await page!.getByRole('button', { name: '撤销', exact: true }).click(); saved = await save(); expect(graph(saved)).toEqual(graph(beforeType));
   await page!.getByRole('button', { name: '重做', exact: true }).click(); saved = await save(); expect(graph(saved).localVariables![0].type).toBe('boolean');
   await page!.getByRole('button', { name: '撤销', exact: true }).click(); await save();
@@ -192,7 +192,7 @@ try {
     await expect(inspector().getByLabel(item.name + ' · 状态变量', { exact: true })).toHaveValue(local.id);
     await inspector().getByLabel(item.name + ' · 状态变量', { exact: true }).selectOption('captured');
   }
-  saved = await save(); expect(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+  saved = await save(); expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   expect(saved.scriptText?.content).toBe(original.scriptText?.content);
   record('删除保留失效读写节点，可撤销重做；带失效引用的工程保存重开后可在原节点重新选变量修复，不改写剧本。');
 
@@ -262,10 +262,10 @@ try {
   await row(library(), templateVariable.id).scrollIntoViewIfNeeded();
   await expect(library().getByLabel('状态初始值 同名页面开关', { exact: true })).toHaveValue('false');
   await expect(page!.getByRole('button', { name: '保存界面', exact: true })).toBeDisabled();
-  saved = await read(); expect(compileProject(saved).diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+  saved = await read(); expect(validateProject(saved).filter(issue => issue.severity === 'error')).toEqual([]);
   expect(saved.scriptText?.content).toBe(original.scriptText?.content); expect(errors).toEqual([]);
   await page!.screenshot({ path: path.join(output, 'template-page-state-reopened.png') });
-  record('保存重开后页面定义、引用和作用域完整保留，浏览不制造脏状态，原剧本文本未改写，无脚本异常且最终编译无错误。');
+  record('保存重开后页面定义、引用和作用域完整保留，浏览不制造脏状态，原剧本文本未改写，无脚本异常且最终工程校验无错误。');
 } catch (error) {
   failure = (error instanceof Error ? error.stack ?? error.message : String(error));
   console.error('FAIL [' + phase + ']: ' + failure);

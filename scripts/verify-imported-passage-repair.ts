@@ -5,7 +5,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { assetFiles, type Project } from '../src/core/model';
 import { assetSourcePath } from '../src/desktop/project-store';
-import { compileProject } from '../src/runtime/compiler';
+import { validateProject } from '../src/core/validate';
 import { enterFixtureProject, launchDesktopFixture } from './lib/desktop-fixture';
 import { openStoryMode } from './lib/story-workspace';
 
@@ -30,10 +30,12 @@ const first = rows.find(row => row.line.text === firstText), second = rows.find(
 assert.ok(first && second); assert.equal(rows.indexOf(second), rows.indexOf(first) + 1);
 if (!baseline) {
   assert.equal(first.nodeId, second.nodeId);
-  const compiled = compileProject(project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []);
-  const block = compiled.files['game/story.rpy'].split(`label vn_line_${first.nodeId}_${first.line.id}:`)[1].split('\nlabel ')[0];
-  assert.ok(block.includes(`jump vn_line_${second.nodeId}_${second.line.id}`), 'The runtime must advance directly to the following dialogue');
+  const passage = project.nodes.find(node => node.id === first.nodeId);
+  assert.ok(passage?.kind === 'passage');
+  const firstIndex = passage.lines.findIndex(line => line.id === first.line.id);
+  assert.ok(firstIndex >= 0);
+  assert.equal(passage.lines[firstIndex + 1]?.id, second.line.id, '合并后两句对白应在同一段落内连续排列。');
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
 }
 const errors: string[] = [], checks: string[] = [];
 const app = await launchDesktopFixture({ root, projectFile: file, profile: path.join(output, 'profile') });

@@ -1,6 +1,6 @@
 import type { BlueprintGraph, CustomUiPage, Diagnostic, MinigameDefinition, Project } from './model';
-import { variableAssetKind } from './model';
 import { uiBehaviorDefinitionV2Schema, type UiScriptBehavior } from './behavior-script-schema';
+import { componentParameterValueProblem } from './component-parameter';
 import { componentDefinitionV2, componentFieldForPin, componentFieldPinType, componentFieldValueProblem, componentInputDefault, componentReferenceValueProblem, uiComponentArguments, uiComponentEvents } from './component-v2-contract';
 import type { ComponentEvent, ComponentField, ComponentValue } from './component-v2-schema';
 import { componentScriptCapabilities } from './component-v2-execution';
@@ -52,17 +52,17 @@ function inputProblems(project: Project, page: CustomUiPage | undefined, graph: 
     const field = componentFieldForPin(graph, pin), input = behavior.inputs[pin.id];
     const add = (problem: string) => problems.push(`字段“${pin.name}”：${problem}`);
     if (!field) { add('没有字段类型声明。'); continue; }
-    const expected = componentFieldPinType(field), fallback = componentInputDefault(graph, pin, field);
+    const fallback = componentInputDefault(graph, pin, field);
     if (!input && !pin.required && fallback === '' && references.has(field.type)) continue;
     if (input?.source === 'self' || input?.source === 'source') { add(`“${input.source === 'source' ? '触发对象' : '自身'}”是舞台对象，不能作为界面对象或组件字段；请在蓝图中使用“获取当前舞台对象”。`); continue; }
     if (input?.source === 'messageName' && field.type === 'variable') { add('消息名称是文字，不能作为作品变量引用。'); continue; }
     if (input?.source === 'parameter') {
-      const variable = project.variables.find(variable => variable.id === input.parameterId);
-      if (!variable || !parameterSuits(variable) || variable.type !== expected) add('参数来源不存在、类型不符，或属于舞台不可读取的本行数据。');
-      else if (field.type === 'asset' && field.assetKind && variableAssetKind(variable) !== field.assetKind) add('素材参数的素材类型与字段不一致。');
+      const problem = componentParameterValueProblem(project, field, input.parameterId, '参数来源不存在、类型不符，或属于舞台不可读取的本行数据。');
+      if (problem) add(problem);
       if (field.type === 'variable') add('作品变量字段需要选择变量引用，不能只传变量的当前值。');
       continue;
     }
+    const expected = componentFieldPinType(field);
     if (input?.source === 'pageInput') {
       const parameter = project.ui.pageInterfaces?.[input.pageId]?.inputs.find(parameter => parameter.id === input.parameterId);
       if (!page || input.pageId !== page.id || !parameter || parameter.dataType !== expected) add('页面输入必须来自此小游戏的页面，且类型一致。');
@@ -97,7 +97,7 @@ function inputProblems(project: Project, page: CustomUiPage | undefined, graph: 
   return problems;
 }
 
-export function stageObjectProblems(project: Project): Diagnostic[] {
+export function stageObjectProblems(project: Project, options: { retiredScriptsReported?: boolean } = {}): Diagnostic[] {
   const games = project.minigames.filter(game => game.stageObjects?.length);
   if (!games.length) return [];
   const out: Diagnostic[] = [], graphs = new Map(projectGraphs(project).map(graph => [graph.id, graph]));
@@ -113,7 +113,7 @@ export function stageObjectProblems(project: Project): Diagnostic[] {
         help: '在小游戏页面的舞台对象设置中，检查目标对象、组件定义及字段来源；舞台组件只在独立小游戏会话中运行。' });
     };
     const scopeProblem = minigameScopeProblem(project, game, graphs);
-    if (scopeProblem) add('object.scope', scopeProblem);
+    if (scopeProblem && !(game.mode === 'script' && options.retiredScriptsReported)) add('object.scope', scopeProblem);
     const parsed = stageObjectMountsSchema.safeParse(game.stageObjects);
     if (!parsed.success) {
       for (const problem of parsed.error.issues) add('component.schema', `${problem.path.length ? `配置 ${problem.path.join('.')}：` : ''}${problem.message}`);
@@ -157,11 +157,16 @@ export function stageObjectProblems(project: Project): Diagnostic[] {
   return out;
 }
 
+export function isStagePlayBlueprint(graph: BlueprintGraph) {
+  return graph.kind === 'minigame' && !graph.uiPageId && !graph.uiInstanceId && !graph.native && !graph.script && !graph.componentDefinition
+    && !graph.performanceKind && !graph.visualComposition && !graph.compositionContainer && !isTimelineResource(graph);
+}
+
+export const retiredMinigameProblem = 'Godot 无法运行已停用的 Ren’Py 脚本玩法。请改绑独立的小游戏逻辑蓝图，或将剧情调用改为玩法预设后移除旧玩法定义。';
+
 function minigameScopeProblem(project: Project, game: MinigameDefinition, graphs: ReadonlyMap<string, BlueprintGraph>): string | undefined {
+  if (game.mode === 'script') return retiredMinigameProblem;
   if (!project.ui.customPages.some(page => page.id === game.uiPageId)) return '舞台试点必须绑定独立小游戏的自定义页面。';
-  if (game.mode === 'blueprint') {
-    const graph = graphs.get(game.blueprintId ?? '');
-    if (!graph || graph.kind !== 'minigame' || graph.uiPageId || graph.uiInstanceId || graph.native || graph.script || graph.componentDefinition
-      || graph.performanceKind || graph.visualComposition || graph.compositionContainer || isTimelineResource(graph)) return '舞台试点必须绑定独立的“小游戏逻辑”蓝图，不能使用剧情、界面事件或组件定义。';
-  } else if (!game.script?.entry || !project.assets.some(asset => asset.id === game.script?.assetId && asset.kind === 'script')) return '舞台试点的脚本小游戏需要有效的 Ren’Py 脚本素材和入口 Label。';
+  const graph = graphs.get(game.blueprintId ?? '');
+  if (!graph || !isStagePlayBlueprint(graph)) return '舞台试点必须绑定独立的“小游戏逻辑”蓝图，不能使用剧情、界面事件或组件定义。';
 }

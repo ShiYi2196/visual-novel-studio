@@ -4,19 +4,24 @@ import { createProject, effectiveUiComponents, projectSchema, type Project, type
 import { hideInheritedUiObject, removeUiObject, restoreInheritedUiObject } from '../src/core/ui-hierarchy-edit';
 import { uiHierarchyDepthLimit, uiHierarchyProblems } from '../src/core/ui-hierarchy';
 import { mutateProject } from '../src/core/project-mutation';
+import { parseProject } from '../src/desktop/project-store';
 
 const control = (id: string, patch: Partial<UiComponent> = {}): UiComponent => ({
-  id, kind: 'panel', page: 'main', text: '', x: .1, y: .1, width: .6, height: .5, ...patch,
+  id, kind: 'panel', objectRoot: true, page: 'main', text: '', x: .1, y: .1, width: .6, height: .5, ...patch,
 });
 
 function fixture() {
   const project = createProject();
-  project.ui.components = [control('parent'), control('child', { kind: 'text', text: '原文字', parentId: 'parent' }), control('sibling')];
+  project.schemaVersion = 13;
+  const child = control('child', { name: '基础子对象', parentId: 'parent' });
+  const label: UiComponent = { id: 'child_text', kind: 'text', objectId: child.id, page: 'main', text: '原文字', x: 0, y: 0, width: 1, height: 1 };
+  project.ui.components = [control('parent', { name: '基础父对象' }), child, label, control('sibling')];
   project.ui.instances = [
     { id: 'ancestor_scheme', name: '上级方案', components: [control('ancestor_only')] },
     { id: 'active_scheme', name: '当前方案', baseUiId: 'ancestor_scheme', components: [
-      control('parent', { x: .35, style: { background: '#345678' } }),
-      control('child', { kind: 'text', text: '本地修改', parentId: 'parent' }),
+      control('parent', { name: '本地父对象', x: .35, style: { background: '#345678' } }),
+      { ...child, name: '本地子对象' },
+      { ...label, text: '本地修改' },
       control('local_child', { parentId: 'child' }),
       control('local_only'),
     ] },
@@ -44,7 +49,8 @@ test('explicit hiding preserves local overrides and restores their authored valu
 
   const restored = mutateProject(hidden, draft => { active(draft).hiddenComponentIds = active(draft).hiddenComponentIds!.filter(id => id !== 'parent'); });
   assert.equal(visible(restored).find(component => component.id === 'parent')!.x, .35);
-  assert.equal(visible(restored).find(component => component.id === 'child')!.text, '本地修改');
+  assert.equal(visible(restored).find(component => component.id === 'child')!.name, '本地子对象');
+  assert.equal(visible(restored).find(component => component.id === 'child_text')!.text, '本地修改');
   assert.ok(visible(restored).some(component => component.id === 'local_child'));
   assert.deepEqual(active(restored).components, local);
   assert.equal(projectSchema.safeParse(hidden).success, true);
@@ -55,7 +61,7 @@ test('hiding an inherited parent also covers descendants added in later schemes 
   const project = fixture(), before = structuredClone(project.ui.instances);
   hideInheritedUiObject(project, 'parent');
   const hiddenIds = new Set(visible(project, 'downstream_scheme').map(component => component.id));
-  for (const id of ['parent', 'child', 'local_child', 'late_child']) assert.equal(hiddenIds.has(id), false, id);
+  for (const id of ['parent', 'child', 'child_text', 'local_child', 'late_child']) assert.equal(hiddenIds.has(id), false, id);
   assert.ok(visible(project, 'ancestor_scheme').some(component => component.id === 'parent'), 'the source scheme stays visible');
   assert.ok(visible(project, 'other_scheme').some(component => component.id === 'parent'), 'a separate scheme stays visible');
   project.ui.instances!.forEach((instance, index) => assert.deepEqual(instance.components, before![index].components));
@@ -97,12 +103,13 @@ test('explicit inherited hiding ignores local, foreign, custom, missing and upst
 });
 
 test('existing remove behavior still restores an override rather than hiding it', () => {
-  const project = fixture();
+  const { project } = parseProject(fixture());
   removeUiObject(project, 'parent');
   assert.equal(active(project).components.some(component => component.id === 'parent'), false);
   assert.equal(active(project).hiddenComponentIds, undefined);
   assert.equal(visible(project).find(component => component.id === 'parent')!.x, .1);
-  assert.equal(visible(project).find(component => component.id === 'child')!.text, '本地修改');
+  assert.equal(visible(project).find(component => component.id === 'child')!.name, '本地子对象');
+  assert.equal(visible(project).find(component => component.id === 'child_text')!.text, '本地修改');
   removeUiObject(project, 'parent');
   assert.deepEqual(active(project).hiddenComponentIds, ['parent']);
   assert.equal(visible(project).some(component => component.id === 'parent'), false);
@@ -123,7 +130,7 @@ test('restoring an inherited override changes only that local record and preserv
     assert.equal(restored.ui.instances!.find(item => item.id === instance.id), instance);
   }
   assert.equal(visible(restored).find(component => component.id === 'parent')!.x, .1);
-  assert.equal(visible(restored).find(component => component.id === 'child')!.text, '本地修改');
+  assert.equal(visible(restored).find(component => component.id === 'child_text')!.text, '本地修改');
   assert.ok(visible(restored, 'downstream_scheme').some(component => component.id === 'late_child'));
   assert.equal(projectSchema.safeParse(restored).success, true);
   assert.equal(mutateProject(restored, draft => restoreInheritedUiObject(draft, 'parent')), restored, 'restoring an already inherited value is a no-op');
@@ -148,6 +155,7 @@ test('restoring ignores non-overrides, foreign objects and unavailable inherited
 
 function hierarchyFixture() {
   const project = createProject();
+  project.schemaVersion = 13;
   project.ui.components = [
     control('panel_a', { name: '面板 A' }),
     control('panel_b', { name: '面板 B', parentId: 'panel_a' }),
@@ -161,6 +169,7 @@ test('restoring rejects a parent cycle without mutating either a mutable project
   const project = hierarchyFixture();
   active(project).components.push(control('panel_a', { name: '面板 A', parentId: 'panel_b' }));
   assert.equal(projectSchema.safeParse(project).success, true, 'the authored reparenting is valid before restoration');
+  assert.doesNotThrow(() => parseProject(project));
   const before = structuredClone(project), local = active(project).components;
   assert.throws(() => restoreInheritedUiObject(project, 'panel_b'), /当前方案.*面板 A.*层级不能循环/);
   assert.deepEqual(project, before);
@@ -206,6 +215,7 @@ test('restoring rejects a cross-page parent or a missing inherited parent before
 
 test('restoring rejects excessive effective depth introduced by retaining local children', () => {
   const project = createProject();
+  project.schemaVersion = 13;
   project.ui.components = Array.from({ length: uiHierarchyDepthLimit }, (_, index) => control(`level_${index}`, index ? { parentId: `level_${index - 1}` } : {}));
   const lastId = project.ui.components.at(-1)!.id;
   project.ui.instances = [{ id: 'active_scheme', name: '当前方案', components: [control(lastId), control('local_child', { name: '新增子对象', parentId: lastId })] }];

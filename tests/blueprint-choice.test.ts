@@ -12,8 +12,6 @@ import { blueprintCapabilitySummary } from '../src/core/blueprint-capabilities';
 import { validateBlueprints } from '../src/core/blueprint-validation';
 import { mutateProject } from '../src/core/project-mutation';
 import { projectSchema } from '../src/core/model';
-import { projectForExport } from '../src/core/export-assets';
-import { compileProject } from '../src/runtime/compiler';
 
 for (const type of ['switchValue', 'selectByKey'] as const) test(type + ' has stable typed cases and a separate default', () => {
   const node = blueprintNodeDefaults(type);
@@ -98,17 +96,4 @@ test('drag-from-pin prepares compatible typed choices without mutating the candi
   const f = createBlueprintChoiceFixture(), group = f.groups[1], node = blueprintNodeDefaults('selectByKey'), before = structuredClone(node);
   const candidate = prepareBlueprintInsertion(f.project, group.graph, node, { nodeId: group.read.id, pinId: 'value', direction: 'output' });
   assert.equal(candidate.problem, undefined); assert.equal(candidate.node.properties.keyType, 'number'); assert.deepEqual(blueprintChoiceDefinition(candidate.node).cases, blueprintChoiceDefaultCases('number')); assert.deepEqual(node, before);
-});
-
-test('choice-only resource references remain exportable and compile to lazy native expressions', () => {
-  const f = createBlueprintChoiceFixture(), group = f.groups[0], compiled = compileProject(f.project), before = structuredClone(f.project);
-  assert.deepEqual(compiled.diagnostics.filter(issue => issue.severity === 'error'), []); assert.deepEqual(f.project, before);
-  const code = Object.values(compiled.files).join('\n'); assert.match(code, /vn_bp_choice_value\(/); assert.match(code, /lambda:/); assert.match(code, /def vn_bp_choice_match/);
-  f.project.ui.disabledPages = ['gallery'];
-  f.project.assets.push({ id: 'unused_choice_asset', name: 'Unused', kind: 'image', path: 'assets/unused.png' });
-  f.project.assets.push({ id: 'choice_only_asset', name: 'Choice asset', kind: 'image', path: 'assets/choice.png' });
-  group.select.properties.valueType = 'asset'; group.select.properties.case_a = 'choice_only_asset'; group.select.properties.case_empty = ''; group.select.properties.case_hard = ''; group.select.properties.default = ''; synchronizeBlueprintSignatures(f.project);
-  const exported = projectForExport(f.project);
-  assert.ok(exported.assets.some(asset => asset.id === 'choice_only_asset'));
-  assert.ok(!exported.assets.some(asset => asset.id === 'unused_choice_asset'));
 });

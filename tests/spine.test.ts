@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
@@ -8,7 +9,6 @@ import { importSpineAsset } from '../src/desktop/spine-import';
 import { saveProject, loadProject } from '../src/desktop/project-store';
 import { assetFiles, createProject, type Asset } from '../src/core/model';
 import { blueprintNodeDefaults, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
-import { compileProject } from '../src/runtime/compiler';
 import { spinePlacement } from '../src/core/spine';
 
 const json = { skeleton: { spine: '4.2.43', x: -50, y: -50, width: 100, height: 100 }, bones: [{ name: 'root' }], slots: [{ name: 'body', bone: 'root', attachment: 'tile' }],
@@ -63,12 +63,8 @@ test('component references and property types pass through reusable blueprint in
   assert.equal(setter.pins.find(pin => pin.id === 'value')?.dataType, 'number');
   assert.equal(connectBlueprintPins(graph, getter.id, 'value', pause.id, 'paused'), undefined);
   for (const [from, to] of [[graph.nodes[0], setter], [setter, pause], [pause, play]]) assert.equal(connectBlueprintPins(graph, from.id, from.type === 'event' ? 'exec' : 'exec_out', to.id, 'exec_in'), undefined);
-  const compiled = compileProject(project); assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), []);
-  assert.match(compiled.files['game/story.rpy'], /vns_spine.pause\("title_rig", \(vn_ui_lifecycle_require_operation\("getUiProperty", None\), vn_ui_get\("title_rig", "visible"\)\)\[1\]\)/);
-  assert.match(compiled.files['game/story.rpy'], /vns_spine.play\("title_rig", "idle", True, False\)/);
-  assert.match(compiled.files['game/screens.rpy'], /vns_spine.player\("title_rig", vn_ui_layout_size\("title_rig", "width", _vn_layout\)/);
-  assert.doesNotMatch(compiled.files['game/screens.rpy'], /add Movie\(/);
-  play.properties.animation = 'missing'; assert.ok(compileProject(project).diagnostics.some(d => d.nodeId === play.id && d.message.includes('没有所选动画')));
+ assert.deepEqual(validateProject(project).filter(d => d.severity === 'error'), []);
+  play.properties.animation = 'missing'; assert.ok(validateProject(project).some(d => d.nodeId === play.id && d.message.includes('没有所选动画')));
 });
 
 test('manual placement preserves recovered origin, scale, flip and rotation', () => {

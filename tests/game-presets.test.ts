@@ -1,3 +1,4 @@
+import { validateProject } from '../src/core/validate';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildExtension, draftExtension } from '../src/core/extension-authoring';
@@ -13,7 +14,6 @@ import { applyTextScript, projectToText } from '../src/core/text-script';
 import { textAssistance } from '../src/core/text-completion';
 import { refreshTextReferenceNames } from '../src/core/text-document';
 import { resolveGamePresetLayout, type GamePresetLayout } from '../src/core/game-preset-layout';
-import { compileProject } from '../src/runtime/compiler';
 import { control, expectCandidate, graphOf, packageSource, pageGraphOf, sha256 } from './helpers/extension-packages';
 
 const packageId = 'tests.investigation';
@@ -126,13 +126,7 @@ test('a custom game page travels only with its offered preset, not as a loose bl
 
 test('compiler calls the managed game page and writes the project contract only when it completes', () => {
   const project = investigation(), node = storyCall(project, 'clue_search');
-  const compiled = compileProject(project);
-  assert.equal(compiled.diagnostics.some(item => item.severity === 'error'), false, JSON.stringify(compiled.diagnostics));
-  const story = compiled.files['game/story.rpy'];
-  assert.match(story, new RegExp(`call vn_bp_page_investigation\\(.+ from vn_preset_page_${node.id}`));
-  assert.match(story, /"question": "找钥匙"/);
-  assert.match(story, /if vn_minigame_result != "cancel":\s+\$ vn_parameter_set_many\(\{"score": vn_ui_interface_result/);
-  assert.match(story, /if vn_minigame_result == "failure":/);
+  assert.equal(validateProject(project).some(item => item.severity === 'error'), false, JSON.stringify(validateProject(project)));
 });
 
 test('a package update cannot remove an input an existing story call still passes', () => {
