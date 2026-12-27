@@ -130,12 +130,12 @@ export function useContentWindow(options: Options) {
   }, [studio, openWindow]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!isContentWindowShortcut(event) || latest.current.options.blocked()) return;
+      if (event.defaultPrevented || !isContentWindowShortcut(event) || latest.current.options.blocked()) return;
       event.preventDefault(); event.stopImmediatePropagation();
       if (!event.repeat) void toggle();
     };
-    window.addEventListener('keydown', shortcut, true);
-    return () => window.removeEventListener('keydown', shortcut, true);
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
   }, [toggle]);
   return { open, openWindow, toggle };
 }
