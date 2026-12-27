@@ -47,7 +47,7 @@ export function editableDialogFixture(name = '可编辑弹窗接口验收') {
   const dialog = { id: ids.dialog, name: '可编辑数据弹窗', modal: true, opening: { ...uiPageOpeningPresets.dialog.value }, cancellation: { escape: true, backdrop: true }, components: layout.components };
   const legacyLayout = buildUiConfirmationLayout({ pageId: ids.legacy, colors: project.ui, makeId: role => 'legacy_' + role, imageMode: 'color' });
   const legacy = { id: ids.legacy, name: '旧确认兼容', modal: true, opening: { ...uiPageOpeningPresets.dialog.value }, components: legacyLayout.components, dialogMotion: { preset: 'fade' as const, duration: .3, windowId: legacyLayout.windowRootId } };
-  const hub = { id: ids.hub, name: '弹窗验收台', modal: false, opening: { presentation: 'page' as const, wait: false, input: 'block' as const }, background: '#172b38', components: [] as UiComponent[] };
+  const hub = { id: ids.hub, name: '弹窗验收台', modal: true, opening: { ...uiPageOpeningPresets.page.value }, background: '#172b38', components: [] as UiComponent[] };
   project.ui.customPages.push(dialog, legacy, hub);
   project.ui.pageInterfaces ??= {};
   project.ui.pageInterfaces[ids.dialog] = {
@@ -93,7 +93,7 @@ export function editableDialogFixture(name = '可编辑弹窗接口验收') {
     { ...button(ids.guard, '执行前确认一次', 'custom', .12, .52, 'blueprint', guardedGraph.id), confirmBeforeClick: { pageId: ids.dialog, inputs: { prompt: '是否执行按钮原动作？', amount: 1 } } }, button(ids.hubClose, '回到剧情', 'custom', .54, .52, 'return'));
   hub.components.push({ id: 'editable_status', kind: 'text', page: 'custom', name: '返回结果', text: '', x: .1, y: .7, width: .8, height: .17, style: { fontSize: 23, align: 'center', textColor: '#ffffff' },
     propertyControls: { text: { mode: 'follow', stack: { version: 1, type: 'string', base: { kind: 'template', parts: ['结果：', { kind: 'variable', variableId: 'dialog_choice' }, ' / ', { kind: 'variable', variableId: 'dialog_receipt' }, '\n完成次数：', { kind: 'variable', variableId: 'dialog_returns' }] } } } } });
-  const openHub = graph('editable_hub_open', '打开弹窗验收台'), showHub = add(openHub, 'showUiPage', { pageId: ids.hub, wait: false }); chain(openHub, openHub.nodes[0], showHub);
+  const openHub = graph('editable_hub_open', '打开弹窗验收台'), showHub = add(openHub, 'showUiPage', { pageId: ids.hub }); chain(openHub, openHub.nodes[0], showHub);
   for (const component of project.ui.components) if (component.page === 'main') component.active = false;
   project.ui.components.push(button(ids.start, '开始接口验收', 'main', .33, .44, 'start'), button('qa_dialog_main_open', '直接查看弹窗验收台', 'main', .33, .59, 'blueprint', openHub.id),
     { id: 'qa_dialog_title', page: 'main', kind: 'text', text: name, x: .1, y: .15, width: .8, height: .18, style: { fontSize: 42, align: 'center', textColor: '#ffffff' } },

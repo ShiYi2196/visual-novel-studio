@@ -3,6 +3,7 @@ import { defaultPageParts } from './default-page-parts';
 import { createProject, newNode, type BlueprintGraph, type BlueprintNode, type UiComponent } from '../../src/core/model';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, createBlueprintGraph, synchronizeBlueprintSignatures } from '../../src/core/blueprint';
 import { createCustomUiPage } from '../../src/core/game-flow';
+import { setBlueprintPageOpening } from '../../src/core/ui-page-opening';
 
 /** Re-entrant calls to one authored module from two ordinary UI callbacks. */
 export function createBlueprintInvocationFixture() {
@@ -77,7 +78,9 @@ export function createBlueprintInvocationFixture() {
   const interactive = newNode('passage', project.scenes[0].id); assert.equal(interactive.kind, 'passage');
   Object.assign(interactive, { id: 'invocation_interactive', next: intro.id }); interactive.lines[0].text = '调用隔离检查已返回。'; interactive.lines[0].actions = [{ kind: 'blueprint', blueprintId: open.id }];
   const storyCall = graph('剧情中的可保存调用');
-  chain(storyCall, storyCall.nodes[0], node(storyCall, 'showUiPage', { pageId: root.id, wait: false }), node(storyCall, 'callFunction', { graphId: callers.cache_a.id }));
+  const showOverlay = node(storyCall, 'showUiPage', { pageId: root.id });
+  setBlueprintPageOpening(showOverlay, { presentation: 'overlay', wait: false, lifetime: 'owner' });
+  chain(storyCall, storyCall.nodes[0], showOverlay, node(storyCall, 'callFunction', { graphId: callers.cache_a.id }));
   const saved = newNode('passage', project.scenes[0].id); assert.equal(saved.kind, 'passage');
   Object.assign(saved, { id: 'invocation_saved', next: intro.id }); saved.lines[0].text = '可保存调用已完成。'; saved.lines[0].actions = [{ kind: 'blueprint', blueprintId: storyCall.id }];
   project.nodes.push(interactive, saved); synchronizeBlueprintSignatures(project);

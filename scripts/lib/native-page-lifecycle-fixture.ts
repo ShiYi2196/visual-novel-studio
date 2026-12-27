@@ -41,9 +41,10 @@ export function createNativePageLifecycleFixture() {
   chain(animate, animate.nodes[0], node(animate, 'animateUiProperty', { componentId: 'native_target', property: 'opacity', value: .1, duration: 8, wait: false }));
   const delayed = graph('设置页等待任务');
   chain(delayed, delayed.nodes[0], increment(delayed, 'waiting'), node(delayed, 'delay', { seconds: 2 }), mark(delayed, 'after_wait', 1));
-  const child = createCustomUiPage(project, '设置页的子界面'); child.modal = false;
+  const child = createCustomUiPage(project, '设置页的子界面');
+  child.opening = { presentation: 'overlay', wait: false, input: 'controls', lifetime: 'owner' };
   const openChild = graph('从设置打开子页');
-  chain(openChild, openChild.nodes[0], node(openChild, 'showUiPage', { pageId: child.id, wait: false }));
+  chain(openChild, openChild.nodes[0], node(openChild, 'showUiPage', { pageId: child.id }));
   const external = graph('外部等待设置菜单');
   chain(external, external.nodes[0], node(external, 'uiAction', { screen: 'preferences' }), increment(external, 'external_after'));
   const button = (id: string, page: UiComponent['page'], text: string, y: number, action: UiComponent['action'], blueprintId?: string): UiComponent =>
