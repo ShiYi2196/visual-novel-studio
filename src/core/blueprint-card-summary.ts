@@ -1,4 +1,5 @@
 import type { AuthoringIndexCache } from './authoring-index';
+import { isDataTableNode } from './data-table-schema';
 import { gameDataEntry } from './game-data';
 import { isGlobalGameDataKey } from './game-data-keys';
 import { resolveStoryEntry, storyEntryTarget } from './story-entry';
@@ -296,6 +297,21 @@ export function blueprintCardSummary(project: Project, graph: BlueprintGraph, no
       return join(page, contract, parameter?.name || (node.properties.parameterId ? '页面参数引用已失效' : '未选择页面参数'));
     }
     return join(page, contract);
+  }
+  if (isDataTableNode(node.type)) {
+    const table = project.dataTables?.find(item => item.id === node.properties.tableId);
+    if (!table) return node.properties.tableId ? '数据表引用已失效' : '未选择数据表';
+    const column = (id: BlueprintValue | undefined) => table.structure.columns.find(item => item.id === id)?.name ?? '字段引用已失效';
+    if (node.type === 'tableRows') return join(table.name, table.rows.filter(row => row.enabled).length + ' 行可用');
+    if (node.type === 'tableRow') {
+      if (node.properties.mode === 'current') return join(table.name, '重复列表当前行');
+      if (node.properties.mode === 'index') return join(table.name, '序号 ' + input('index', 0));
+      const index = table.rows.findIndex(row => row.id === node.properties.rowId);
+      return join(table.name, index < 0 ? '数据行已失效' : '第 ' + (index + 1) + ' 行' + (table.rows[index].enabled ? '' : '（已停用）'));
+    }
+    if (node.type === 'purchaseItem') return join(table.name, project.variables.find(item => item.id === node.properties.variableId)?.name ?? '未选择余额',
+      column(node.properties.priceId) + ' → ' + column(node.properties.quantityId));
+    return join(table.name, column(node.properties.columnId));
   }
   if (node.type === 'getGameData') return gameDataLabel(node);
   if (node.type === 'getVariable' || node.type === 'setVariable') return join(stateLabel(node),
