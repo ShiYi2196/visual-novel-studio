@@ -28,17 +28,17 @@ export function uiSystemRepeatPreviewRecords(project: Project, row: UiComponent,
 } = {}): UiRepeatPreviewRecord[] {
   const size = uiRepeatPageSize(row);
   if (!size) return [];
-  return uiCollectionSampleRecords(project, row, row.repeat?.source === 'saveSlots' ? 'saveSlots' : 'galleryEntries', size, page, options);
-}
-
-export function uiCollectionSampleRecords(project: Project, row: UiComponent, source: 'saveSlots' | 'galleryEntries',
-  size: number, page: UiRepeatPage, options: { saveMode?: 'save' | 'load'; filled?: boolean; unlocks?: readonly string[]; values?: Record<string, VariableValue> }): UiRepeatPreviewRecord[] {
-  if (source === 'saveSlots') return Array.from({ length: size }, (_, index) => {
+  if (row.repeat?.source === 'saveSlots') return Array.from({ length: size }, (_, index) => {
     const slot = index + 1, label = String(slot).padStart(2, '0'), filled = options.filled !== false && index % 3 === 0;
     const enabled = filled || options.saveMode === 'save' && page !== 'auto';
     return { key: `${options.saveMode ?? 'load'}:${page}:${slot}`, rowId: row.id, saveSample: filled, enabled,
       values: { saveSlotLabel: label, saveSlotTime: filled ? '2026-11-26 12:00' : '空存档', saveSlotEmpty: !filled, saveSlotEnabled: enabled } };
   });
+  return uiGalleryPreviewRecords(project, row, size, page, options);
+}
+
+export function uiGalleryPreviewRecords(project: Project, row: UiComponent, size: number, page: UiRepeatPage,
+  options: { unlocks?: readonly string[]; values?: Record<string, VariableValue> }): UiRepeatPreviewRecord[] {
   const entries = galleryEntries(project, row), index = typeof page === 'number' ? Math.max(0, Math.min(page, Math.ceil(entries.length / size) - 1)) : 0;
   return entries.slice(index * size, (index + 1) * size).map(entry => {
     const assetIds = galleryUnlockedAssets(row, entry, options.unlocks, options.values), enabled = assetIds.length > 0, cover = entry.thumbnailAssetId;

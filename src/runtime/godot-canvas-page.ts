@@ -8,6 +8,7 @@ import { resolveUiDesignControllerPage } from '../core/ui-design-page-preview';
 import { uiSubtreeIds } from '../core/ui-hierarchy';
 import { uiPageComponents } from '../core/ui-logic';
 import { managedListDesign } from '../core/ui-managed-list';
+import { confirmationMessageReceiver } from '../core/ui-native-confirmation';
 import { uiPage, type UiPageDescriptor } from '../core/ui-pages';
 import { uiPreviewStoryLine, uiPreviewStorySample } from '../core/ui-preview-game-data';
 import { isUiStageDisplayActive } from '../core/ui-stage-display';
@@ -53,7 +54,7 @@ function stageSample(project: Project, display: UiComponent, selection: Preview[
 
 export function compileCanvasPage(source: Project, { pageId, changes, preview = {} }: Pick<GodotCanvasPageRequest, 'pageId' | 'changes' | 'preview'>) {
   const descriptor = uiPage(source, pageId);
-  if (!descriptor || !supportsCanvasPage(uiPageComponents(source, pageId), pageId)) throw new Error('此页面需要使用设计画布。');
+  if (!descriptor) throw new Error('此页面需要使用设计画布。');
   const project = withChanges(source, descriptor, changes);
   const page = project.ui.customPages.find(item => item.id === pageId);
   const hud = project.gameRuntime?.pageId === pageId;
@@ -73,6 +74,7 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
   };
   const authored = uiPageComponents(project, pageId);
   const controller = resolveUiDesignControllerPage(project, authored, pageId);
+  if (!supportsCanvasPage(controller.components, pageId)) throw new Error('此页面需要使用设计画布。');
   const managed = managedListDesign(project, authored, preview.managed);
   if (controller.problems.length) throw new Error(controller.problems[0].message);
   const tablePage = page && uiTablePage(project, page, controller.components);
@@ -112,6 +114,11 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
   const indices = new Map(view.rows.map((item, index) => [item.component.id, index]));
   const templates = new Set(rows.map(({ row }) => row.id));
   const layers = view.layers(view.rows.filter(({ component }) => !templates.has(component.id) && !canvasCollections.has(component.kind)), actions);
+  if (preview.message !== undefined) {
+    const messages = new Set(controller.components.filter(item =>
+      confirmationMessageReceiver(item, pageId, project.ui.pageInterfaces?.[pageId])).map(item => item.id));
+    for (const layer of layers) if (messages.has(layer.id)) layer.fitCaption = true;
+  }
   const collections = view.rows.flatMap((item, index) => {
     if (item.component.objectRoot || !canvasCollections.has(item.component.kind)) return [];
     const position = view.placement(item);

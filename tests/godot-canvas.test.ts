@@ -154,6 +154,26 @@ test('四种系统重复行均沿用真实记录布局，切换存读档样例�
   }
 });
 
+test('系统区域按控制器解析后的类型绘制，存档槽使用作品样例且历史只显示可用的语音按钮', () => {
+  const project = createAuthoringProject();
+  const node = project.nodes.find(item => item.kind === 'passage')!;
+  node.lines[0].text = '新的清晨';
+  node.lines[0].voiceId = 'wake';
+  project.assets.push({ id: 'wake', name: '唤醒', kind: 'audio', path: 'assets/wake.wav' },
+    { id: 'sunrise', name: '日出', kind: 'image', path: 'assets/sunrise.png' });
+  const target = project.ui.components.find(item => item.kind === 'choiceList')!;
+  target.kind = 'panel';
+  const owner = project.ui.components.find(item => item.id === target.objectId)!;
+  owner.controller = { version: 1, routes: [{ kind: 'view', view: 'choiceList', targetId: target.id }] };
+  const compile = (pageId: string, filled = false) => compileCanvasPage(project, { pageId, changes: [], preview: { filled } });
+  assert.equal(compile('ui:choice').scene.page.collections[0].labels?.length, 2);
+  assert.ok(compile('ui:history').scene.page.collections[0].records?.some(item => 'voiceId' in item && item.voiceId === 'wake'));
+  const empty = compile('ui:save'), filled = compile('ui:save', true);
+  assert.ok(!empty.media.has('sunrise'));
+  assert.equal(filled.media.get('sunrise'), 'image');
+  assert.ok(filled.scene.page.collections[0].records?.every(item => 'summary' in item && item.summary === '新的清晨'));
+});
+
 test('对话页与自定义演出显示按控制器连接、选中句和填充方式投影，仅在目标位置显示舞台', () => {
   const { project, page } = fixture();
   const target = insertUiObject(project, pageId, undefined, { x: .2, y: .1, width: .4, height: .5 });
@@ -178,6 +198,7 @@ test('叠加确认框使用设计时样例并在样例变化后更新页面输�
   const compile = (message: string) => compileCanvasPage(project, { pageId: 'ui:messageBox', changes: [], preview: { message } });
   const initial = compile('继续吗？');
   assert.equal(initial.scene.page.inputs.message, '继续吗？');
+  assert.equal(initial.layers.find(layer => layer.bindings?.text)?.fitCaption, true);
   assert.equal(canvasPageUpdate(compile('跳转到下一区域吗？'), initial).scene?.page.inputs.message, '跳转到下一区域吗？');
 });
 
