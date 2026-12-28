@@ -37,12 +37,15 @@ static func _number(value: Variant) -> bool:
 	return value is int or value is float and is_finite(value)
 
 
-static func _valid(column: Dictionary, value: Variant, assets: Dictionary) -> bool:
+static func _valid(column: Dictionary, value: Variant, assets: Dictionary, tables: Dictionary) -> bool:
 	match column.type:
 		"number": return _number(value)
 		"string": return value is String and value.length() <= 8192
 		"boolean": return value is bool
 		"enum": return value is String and column.options.has(value)
+		"tableRow":
+			var target: Dictionary = tables.get(column.get("targetTableId"), {})
+			return not target.is_empty() and value is String and (value.is_empty() or target.rows.has(value))
 		"asset": return value is String and (value.is_empty() or assets.get(value, {}).get("kind") == "image")
 	return false
 
@@ -68,7 +71,11 @@ static func problem(book: Dictionary, saved: Variant, warnings: Dictionary = {})
 				var label := location + " / 列 " + str(key)
 				if not column.get("state", false) or not cell is Dictionary or not cell.has("initial"):
 					return label + " 已删除或状态无效。"
-				if cell.get("type") != column.type or not _valid(column, cell.get("value"), book.get("assets", {})):
+				if column.type == "tableRow" and cell.get("targetTableId") != column.targetTableId:
+					return label + " 引用的目标表已改变。"
+				if cell.get("type") != column.type or not _valid(column, cell.get("value"), book.get("assets", {}), book.dataTables):
+					if column.type == "tableRow":
+						return label + " 关联行已失效或已停用。"
 					return label + " 类型或枚举项已变化。"
 				var initial: Variant = _initial(table, row, key)
 				if typeof(cell.initial) != typeof(initial) and not (_number(cell.initial) and _number(initial)):
@@ -86,6 +93,17 @@ func value(id: String, row: String, key: String) -> Variant:
 func display(ref: Dictionary, key: String) -> Variant:
 	var raw: Variant = value(ref.tableId, ref.rowId, key)
 	var column: Dictionary = definitions[ref.tableId].columns[key]
+	if column.type == "tableRow":
+		if raw == "":
+			return ""
+		var target: Dictionary = definitions.get(column.targetTableId, {})
+		if not target.get("rows", {}).has(raw):
+			return "已失效"
+		if target.has("titleColumn"):
+			var title: String = value(column.targetTableId, raw, target.titleColumn)
+			if not title.strip_edges().is_empty():
+				return title
+		return raw
 	if column.type == "enum":
 		return column.options[raw]
 	if column.type == "boolean":
@@ -119,10 +137,22 @@ func read(request: Dictionary, run) -> Variant:
 			if ref.get("tableId") == id and table.rows.has(ref.get("rowId")):
 				return ref
 			return run.fail("数据表 %s / 行 %s 不可用，请核对行来源。" % [id, ref.get("rowId", "（无当前行）")])
-		"value":
+		"value", "hasRow":
+			if request.row.rowId == "":
+				return run.fail("数据行引用为空，请先判断「有引用」。")
 			if request.row.tableId == id and table.rows.has(request.row.rowId) and table.columns.has(request.columnId):
-				read_state = read_state or table.columns[request.columnId].state
-				return value(id, request.row.rowId, request.columnId)
+				var column: Dictionary = table.columns[request.columnId]
+				read_state = read_state or column.state
+				var raw: Variant = value(id, request.row.rowId, request.columnId)
+				if column.type == "tableRow":
+					if not _valid(column, raw, images, definitions):
+						return run.fail("关联行已失效或已停用 %s/%s" % [column.targetTableId, raw])
+					if request.operation == "hasRow":
+						return raw != ""
+					return {"tableId": column.targetTableId, "rowId": raw}
+				if request.operation == "hasRow":
+					return run.fail("请在行引用列判断「有引用」。")
+				return raw
 			return run.fail("数据表 %s / 行 %s / 列 %s 不可用。" % [id, request.row.rowId, request.columnId])
 	return run.fail("数据表 %s 读取操作无效。" % id)
 
@@ -145,6 +175,8 @@ func write(request: Dictionary, run, writer: Callable) -> Variant:
 	var id: String = request.tableId
 	var table: Dictionary = definitions.get(id, {})
 	var row: String = request.row.rowId
+	if row.is_empty():
+		return run.fail("数据行引用为空，请先判断「有引用」。")
 	var purchase: bool = request.operation == "purchaseItem"
 	var key: String = request.quantityId if purchase else request.columnId
 	var label := "数据表 %s / 行 %s / 列 %s" % [id, row, key]
@@ -168,8 +200,13 @@ func write(request: Dictionary, run, writer: Callable) -> Variant:
 		var error: String = writer.call(request.variableId, balance - price)
 		if not error.is_empty():
 			return run.fail(error)
-	elif request.operation != "setTableField" or not _valid(column, next, images):
-		return run.fail(label + " 类型或枚举项无效。")
+	else:
+		if column.type == "tableRow":
+			if not next is Dictionary or next.get("tableId") != column.targetTableId:
+				return run.fail(label + " 写入的数据行属于另一张表。")
+			next = next.get("rowId")
+		if request.operation != "setTableField" or not _valid(column, next, images, definitions):
+			return run.fail(label + " 类型、枚举项或关联行无效。")
 	if revision == 0:
 		changes = changes.duplicate(true)
 	var rows: Dictionary = changes.get(id, {})
@@ -179,6 +216,8 @@ func write(request: Dictionary, run, writer: Callable) -> Variant:
 		cells.erase(key)
 	else:
 		cells[key] = {"value": next, "initial": initial, "type": column.type}
+		if column.type == "tableRow":
+			cells[key].targetTableId = column.targetTableId
 	rows[row] = cells
 	if cells.is_empty():
 		rows.erase(row)

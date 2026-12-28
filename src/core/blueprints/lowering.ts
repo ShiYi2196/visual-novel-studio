@@ -420,7 +420,10 @@ export function lowerBlueprintGraph(project: AuthoringProject, graph: AuthoringG
       if (typeof node.properties[key] === 'string') fields[key] = constant(node.properties[key], 'string');
     }
     for (const pin of node.pins) {
-      if (pin.direction === 'input' && pin.dataType !== 'exec') fields[pin.id] = makeInput(node, pin.id);
+      if (pin.direction !== 'input' || pin.dataType === 'exec') continue;
+      if (node.type === 'setTableField' && pin.id === 'value' && pin.dataType === 'tableRow' && !incoming.has(at(node.id, pin.id))) {
+        fields.value = constant({ tableId: String(node.properties.targetTableId), rowId: String(node.properties.value) }, 'tableRow');
+      } else fields[pin.id] = makeInput(node, pin.id);
     }
     return { kind: 'makeRecord', schemaId: 'tableRequest', fields };
   };

@@ -8,8 +8,9 @@ const enumeration = z.strictObject({
   id, name, options: z.array(z.strictObject({ id, name })).min(1).max(256),
 });
 const columnSchema = z.strictObject({
-  id, name, type: z.enum(['string', 'number', 'boolean', 'asset', 'enum']),
+  id, name, type: z.enum(['string', 'number', 'boolean', 'asset', 'enum', 'tableRow']),
   state: z.boolean(), defaultValue: cell, enumeration: enumeration.optional(),
+  targetTableId: id.optional(),
 });
 export type DataColumn = z.infer<typeof columnSchema>;
 const rowSchema = z.strictObject({ id, enabled: z.boolean(), cells: z.record(id, cell) });
@@ -18,7 +19,7 @@ export type DataRow = z.infer<typeof rowSchema>;
 export function validDataCell(column: DataColumn, value: unknown): value is DataCell {
   switch (column.type) {
     case 'enum': return !!column.enumeration?.options.some(option => option.id === value);
-    case 'asset': return value === '' || id.safeParse(value).success;
+    case 'tableRow': case 'asset': return value === '' || id.safeParse(value).success;
     case 'number': return typeof value === 'number' && Number.isFinite(value);
     case 'string': return typeof value === 'string' && value.length <= 8192;
     case 'boolean': return typeof value === 'boolean';
@@ -41,6 +42,7 @@ export const dataTableSchema = z.strictObject({
     if (columns.has(column.id)) issue(path, label + ' 标识重复。');
     columns.set(column.id, column);
     const choices = column.enumeration;
+    if ((column.type === 'tableRow') !== !!column.targetTableId) issue([...path, 'targetTableId'], label + ' 目标表与列类型不一致。');
     if ((column.type === 'enum') !== !!choices) issue(path, label + ' 枚举定义与列类型不一致。');
     if (choices) {
       if (enumerations.has(choices.id)) issue(path, label + ' 枚举标识重复。');

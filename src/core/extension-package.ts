@@ -598,13 +598,13 @@ export function packageContents(source: ExtensionSource, authoring = false): Pac
         else if (referenceScopes[found.kind] === 'project' && found.kind !== 'component') include(owner, found);
       }
     } else if (resource.kind === 'dataTable') {
-      const issues = dataTableProblems({ dataTables: [resource.content], assets: project.assets });
+      const issues = dataTableProblems(project, [resource.content]);
       if (issues.length) {
         for (const issue of issues) problems.add(issue.message);
         continue;
       }
       for (const found of collectReferences(resource.content, dataTableShape, context)) {
-        if (found.kind === 'asset') include(`数据表“${resource.name}”`, found);
+        if (found.role === 'use' && (found.kind === 'asset' || found.kind === 'dataTable')) include(`数据表“${resource.name}”`, found);
       }
     } else if (resource.kind === 'editorPage') {
       for (const id of resource.content.presetIds) includeGamePreset(id, `编辑页“${resource.name}”引用的玩法预设“${id}”不存在。`);

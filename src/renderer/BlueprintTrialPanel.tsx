@@ -6,6 +6,7 @@ import type { BlueprintTrialFailure, BlueprintTrialResponse } from '../core/blue
 import type { BlueprintGraph, BlueprintValue, Project, VariableValue } from '../core/model';
 import { parameterDisplayValue } from '../core/parameter-sets';
 import { BlueprintParameterValue } from './BlueprintCallFields';
+import { dataRowChoices } from './DataRowSelect';
 import { TrialRoute, trialSeconds as seconds, trialValue as displayValue, type LocateTrialNode, type TrialReview } from './BlueprintTrialReplay';
 import { ValueInput } from './components';
 import { NumericEditContext } from './NumericEditContext';
@@ -146,7 +147,9 @@ export function BlueprintTrialPanel({ project, graph, startOpen = false, locateN
               const table = project.dataTables?.find(item => item.id === tableId);
               const column = table?.structure.columns.find(item => item.id === columnId);
               const index = table?.rows.findIndex(item => item.id === rowId) ?? -1;
-              const text = column?.enumeration?.options.find(item => item.id === value)?.name ?? displayValue(value);
+              const target = column?.targetTableId && project.dataTables?.find(item => item.id === column.targetTableId);
+              const text = target ? (value ? dataRowChoices(target).get(String(value)) : '无引用')
+                : column?.enumeration?.options.find(item => item.id === value)?.name ?? displayValue(value);
               return <output key={[tableId, rowId, columnId].join('/')} title={rowId}>{table?.name} · 第 {index + 1} 行 · {column?.name} → {text}</output>;
             })}
           </div>}

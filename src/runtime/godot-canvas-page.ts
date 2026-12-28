@@ -1,6 +1,6 @@
 import type { Project } from '../core/model';
 import { supportsCanvasPage, type GodotCanvasPageRequest } from '../core/godot-canvas';
-import { dataTableProblems } from '../core/data-table';
+import { dataTableProblems, referencedDataTables } from '../core/data-table';
 import { applyUiRectChanges } from '../core/ui-arrange';
 import { uiPageControllerProjection } from '../core/ui-logic';
 import { uiTablePage } from '../core/ui-table-repeat';
@@ -34,7 +34,7 @@ export function compileCanvasPage(source: Project, { pageId, changes }: Pick<God
   const { templates, problems } = uiTablePage(project, page, projection.components);
   if (problems.length) throw new Error(problems[0].message);
   const used = new Set([...templates.values()].map(template => template.table.id));
-  const tables = project.dataTables?.filter(table => used.has(table.id));
+  const tables = referencedDataTables(project.dataTables, used);
   const errors = dataTableProblems({ assets: project.assets, dataTables: tables });
   if (errors.length) throw new Error(errors[0].message);
   const dataTables = projectDataTables(tables, requireMedia);

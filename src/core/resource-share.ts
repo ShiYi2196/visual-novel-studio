@@ -3,6 +3,7 @@ import { managedResourceOrigins, extensionOriginKey } from './extension-provenan
 import { splitResourceAssetDocuments, type ResourceAssetDocument } from './resource-asset-document';
 import { actionShape, collectReferences, graphShape, projectIdentities, projectShape, referenceContext, referenceKindNames, referenceScopes, undescribedIdentities, type CollectedReference, type ReferenceKind } from './project-references';
 import { graphResourceKey, projectGraphs } from './project-resources';
+import { dataTableProblems } from './data-table';
 import { parameterResetsWithSettings } from './parameter-sets';
 import { mapShareAssetFiles, shareAssetSlot, shareBodyItems, describeResourceShare, normalizeResourceShareKey, parseResourceShareData, type ResourceShareBody, type ResourceShareUi } from './resource-share-data';
 import type { ResourceShareAsset, ResourceShareData, ResourceSharePlan } from './resource-share-types';
@@ -160,6 +161,7 @@ function resourceSharePlan(project: Project, keys: readonly string[], includeAss
   const missing: ResourceShareAsset[] = [], body: ResourceShareBody = {}, systemPages: string[] = [];
   for (const key of queue) {
     const entry = rows.get(key)!; chosen.add(key); entry.invalid.forEach(problem => problems.add(problem));
+    if (entry.body.dataTables) for (const issue of dataTableProblems(project, entry.body.dataTables)) problems.add(issue.message);
     for (const graph of [...entry.body.blueprints ?? [], ...entry.body.timelinePresets ?? [], ...entry.body.ui?.prefabs?.flatMap(prefab => prefab.graphs) ?? [], ...entry.body.ui?.prefabInstances?.flatMap(instance => instance.baseline.graphs) ?? []]) graphProblems(graph, problems);
     for (const effect of entry.body.effects ?? []) if (effect.commands.length && !effect.actions?.length) problems.add(`演出效果「${effect.name}」仍按文本指令寻找当前作品的资源，请先转换为结构化动作。`);
     entry.depends.forEach(other => queue.add(other));

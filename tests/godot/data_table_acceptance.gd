@@ -82,7 +82,11 @@ func _check(label: String, money: int, count: int) -> bool:
 			rows[layer.tableRow.rowId][layer.tableRepeat.fieldId] = item.bound.get("text")
 	var quest: bool = state.variables[_plan.progress]
 	var balance: float = state.variables[_plan.balance]
-	_results[label] = {"rows": rows, "quest": quest, "balance": balance, "changes": state.tables.changes.duplicate(true)}
+	var hint: String = state.variables[_plan.hint]
+	_results[label] = {"rows": rows, "quest": quest, "balance": balance, "hint": hint, "changes": state.tables.changes.duplicate(true)}
+	if rows[_plan.order[1]].earned != ("星辉卡" if count > 0 else "") or count > 0 and hint != ("金币不足" if label == "blocked" else "星辉卡"):
+		_fail(label + " 关联行读取错误：" + JSON.stringify(_results[label]))
+		return false
 	var screen := root.get_texture().get_image()
 	if screen.save_png(_directory.path_join(label + ".png")) != OK:
 		_fail("无法截取画面")
@@ -140,6 +144,18 @@ func _run() -> void:
 		var state: Dictionary = _player.story._state.tables.changes
 		var book := {"dataTables": _player.story._state.tables.definitions.duplicate(true)}
 		var table: Dictionary = book.dataTables[_plan.tableId]
+		table.columns.earned.targetTableId = _plan.tableId
+		if not Tables.problem(book, state).contains("目标表"):
+			_fail("未拒绝已换目标表的行引用")
+			return
+		table.columns.earned.targetTableId = _plan.rewardTable
+		var rewards: Dictionary = book.dataTables[_plan.rewardTable].rows
+		var reward: Dictionary = rewards[_plan.rewardRow]
+		rewards.erase(_plan.rewardRow)
+		if not Tables.problem(book, state).contains("关联行"):
+			_fail("未拒绝存档中已失效的关联行")
+			return
+		rewards[_plan.rewardRow] = reward
 		var warnings := {}
 		table.columns.quantity.initial = 2.0
 		if Tables.problem(book, state, warnings) != "" or warnings.is_empty():
