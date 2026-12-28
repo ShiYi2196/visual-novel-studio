@@ -1,8 +1,8 @@
-import type { UiHierarchyRow } from './ui-hierarchy';
+import type { UiCanvasRow } from './ui-canvas-table';
 import { uiClipPolygon, uiPolygonBounds, uiRectPolygon, uiTransformPoint, type UiPixelRect, type UiPoint } from './ui-layout';
 import { uiComponentBounds } from './ui';
 
-export interface UiMarqueeCandidate { id: string; bounds: UiPixelRect }
+export interface UiMarqueeCandidate { id: string; bounds: UiPixelRect; tableOffsets?: number[] }
 export type UiMarqueeMode = 'replace' | 'add' | 'toggle';
 
 export function uiMarqueeRect(start: UiPoint, end: UiPoint): UiPixelRect {
@@ -11,9 +11,9 @@ export function uiMarqueeRect(start: UiPoint, end: UiPoint): UiPixelRect {
 
 /** Complete rendered frames in paint order, including the portion outside a
  * parent's clip. A clipped visible fragment is not a smaller selectable object. */
-export function uiMarqueeCandidates(rows: readonly UiHierarchyRow[], viewport: { width: number; height: number }): UiMarqueeCandidate[] {
+export function uiMarqueeCandidates(rows: readonly UiCanvasRow[], viewport: { width: number; height: number }): UiMarqueeCandidate[] {
   const canvas = uiRectPolygon({ x: 0, y: 0, ...viewport });
-  return rows.flatMap(({ component, geometry, visible }) => {
+  return rows.flatMap(({ component, geometry, visible, tableOffsets }) => {
     if (!visible || component.editor?.locked || !geometry || geometry.clippedOut) return [];
     const { width, height } = uiComponentBounds(component, viewport.width, viewport.height);
     const frame = uiRectPolygon({ x: 0, y: 0, width, height }).map(point => uiTransformPoint(geometry.renderMatrix, point));
@@ -25,15 +25,18 @@ export function uiMarqueeCandidates(rows: readonly UiHierarchyRow[], viewport: {
     }, 0)) / 2;
     if (visibleArea < 1e-8) return [];
     const bounds = uiPolygonBounds(frame);
-    return Object.values(bounds).every(Number.isFinite) && bounds.width > 0 && bounds.height > 0 ? [{ id: component.id, bounds }] : [];
+    return Object.values(bounds).every(Number.isFinite) && bounds.width > 0 && bounds.height > 0 ? [{ id: component.id, bounds, ...(tableOffsets && { tableOffsets }) }] : [];
   });
 }
 
 /** Containment, never intersection. Tolerance only compensates for CSS subpixel rounding. */
 export function uiMarqueeHits(candidates: readonly UiMarqueeCandidate[], area: UiPixelRect, tolerance = 1e-7): string[] {
   if (area.width <= 0 || area.height <= 0 || !Object.values(area).every(Number.isFinite)) return [];
-  return candidates.filter(({ bounds }) => bounds.x >= area.x - tolerance && bounds.y >= area.y - tolerance
-    && bounds.x + bounds.width <= area.x + area.width + tolerance && bounds.y + bounds.height <= area.y + area.height + tolerance).map(item => item.id);
+  return candidates.filter(({ bounds, tableOffsets }) => {
+    if (bounds.x < area.x - tolerance || bounds.x + bounds.width > area.x + area.width + tolerance) return false;
+    const fits = (offset: number) => bounds.y + offset >= area.y - tolerance && bounds.y + offset + bounds.height <= area.y + area.height + tolerance;
+    return fits(0) || tableOffsets?.some(fits);
+  }).map(item => item.id);
 }
 
 /** Apply each frame to the gesture's starting selection, not its previous hits. */

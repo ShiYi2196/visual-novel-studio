@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import type { UiHierarchyRow } from '../core/ui-hierarchy';
+import type { UiCanvasRow } from '../core/ui-canvas-table';
 import type { UiPixelRect, UiPoint } from '../core/ui-layout';
 import { uiMarqueeCandidates, uiMarqueeHits, uiMarqueeRect, uiMarqueeSelection, type UiMarqueeCandidate, type UiMarqueeMode } from '../core/ui-marquee';
 import { uiCanvasClickSelection, uiCanvasDragThreshold, uiCanvasHitIds, uiCanvasMoveTarget } from '../core/ui-canvas-selection';
@@ -9,7 +9,7 @@ import type { useUiComponentTransform } from './useUiComponentTransform';
 import { collectionPartAtPoint } from './UiCollectionEditing';
 
 interface Options {
-  canvas: RefObject<HTMLDivElement | null>; rows: readonly UiHierarchyRow[];
+  canvas: RefObject<HTMLDivElement | null>; rows: readonly UiCanvasRow[];
   width: number; height: number; scale: number; scope: string; revision: unknown; enabled: boolean;
   selectedIds: readonly string[]; selectMany: (ids: readonly string[]) => void;
   /** Installed parts select and move their host until the author enters the group. */
@@ -172,7 +172,7 @@ export function useUiMarquee(options: Options) {
       if (!current.enabled || !canvas || gesture.current || event.button !== 0 || !event.isPrimary || event.altKey || event.defaultPrevented) return;
       if (!(event.target instanceof Element)) return;
       if (component ? !canvas.contains(component) : event.target.closest('.ui-component,' + interactive)) return;
-      const componentId = component?.dataset.componentId;
+      const componentId = component?.dataset.componentId ?? component?.dataset.tableTemplateId;
       if (componentId && current.selectedIds.includes(current.partOwners?.get(componentId) ?? componentId) && event.target.closest(internalInteractive)) {
         history.current = undefined; pendingClick.current = undefined; return;
       }
@@ -181,14 +181,15 @@ export function useUiMarquee(options: Options) {
       const pointer = { x: event.clientX, y: event.clientY };
       const start = { x: (pointer.x - view.canvas.left) * view.unitX, y: (pointer.y - view.canvas.top) * view.unitY };
       const rawHits = uiCanvasHitIds(current.rows, start, current);
-      if (component && !rawHits.includes(component.dataset.componentId!)) return;
+      if (componentId && !rawHits.includes(componentId)) return;
       const owners = current.partOwners;
       const hits = owners?.size ? [...new Set(rawHits.map(id => owners.get(id) ?? id))] : rawHits;
       const moveId = component && !event.ctrlKey && !event.metaKey && !event.shiftKey
         ? uiCanvasMoveTarget(current.rows, hits, current.selectedIds, current) : undefined;
       const candidates = moveId ? [] : uiMarqueeCandidates(current.rows, current).filter(item => !owners?.has(item.id));
       const byId = new Map(candidates.map(candidate => [candidate.id, candidate]));
-      const capture = component ?? surface;
+      // A repeated slot can disappear while dragging past the page boundary.
+      const capture = component?.dataset.tableTemplateId ? canvas : component ?? surface;
       const moved = moveId && current.transform.beginMove(moveId, event, capture);
       // Prevent nested design previews from acting before their object is chosen.
       event.preventDefault(); surface.focus({ preventScroll: true });
@@ -216,7 +217,7 @@ export function useUiMarquee(options: Options) {
     onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
       if (!(event.target instanceof Element)) return;
       if (event.target.closest('[data-transform-id]')) { history.current = undefined; pendingClick.current = undefined; return; }
-      const component = event.target.closest<HTMLElement>('[data-component-id]');
+      const component = event.target.closest<HTMLElement>('[data-component-id],[data-table-template-id]');
       if (component && begin(event, component)) event.stopPropagation();
     },
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => begin(event),

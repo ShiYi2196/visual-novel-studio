@@ -93,6 +93,8 @@ import type { UiPageLifecyclePhase } from '../core/ui-page-interface';
 import { useUiSelection } from './useUiSelection';
 import { useUiMarquee } from './useUiMarquee';
 import { uiCanvasHitIds, uiCanvasPartScope } from '../core/ui-canvas-selection';
+import { uiCanvasTableRows } from '../core/ui-canvas-table';
+import { uiTablePage } from '../core/ui-table-repeat';
 import { applyUiRectChanges, planUiArrangement, uiRectChangeProblem, uiSelectionRoots, type UiArrangement, type UiEditScope } from '../core/ui-arrange';
 import './ui-layout-toolbar.css';
 
@@ -351,22 +353,25 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     selectedFlow?.id, design.hasStageDisplay, storyPosition?.nodeId, storyPosition?.lineId]);
   const godot = useGodotCanvas(project, !advanced && !motionEditing && !redirectPersistent ? activePageId : undefined,
     designRows, transform.preview, canvasPreview);
+  const tableTemplates = useMemo(() => godot.ready && page === 'custom' && activeCustomPage
+    ? uiTablePage(project, activeCustomPage, projection.components).templates : undefined, [godot.ready, page, activeCustomPage, project, projection.components]);
+  const canvasRows = useMemo(() => uiCanvasTableRows(designRows, tableTemplates, project), [designRows, tableTemplates, project]);
   const partScope = useMemo(() => uiCanvasPartScope(pageComponents, selectedId), [pageComponents, selectedId]);
   const openComponentPart = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!partScope.owners.size || event.button !== 0 || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('[data-resize-handle]')) return;
     if (collectionPartAtPoint(event.currentTarget, event.clientX, event.clientY) || (event.target as Element).closest('[data-flow-node],[data-flow-controls],[data-flow-breadcrumb]')) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const point = { x: (event.clientX - rect.left) * project.width / rect.width, y: (event.clientY - rect.top) * project.height / rect.height };
-    const part = partScope.enter(uiCanvasHitIds(designRows, point, project));
+    const part = partScope.enter(uiCanvasHitIds(canvasRows, point, project));
     if (part) { event.preventDefault(); event.stopPropagation(); select(part); }
   };
-  const marquee = useUiMarquee({ canvas, rows: designRows, width: project.width, height: project.height, scale: canvasScale, partOwners: partScope.owners,
+  const marquee = useUiMarquee({ canvas, rows: canvasRows, width: project.width, height: project.height, scale: canvasScale, partOwners: partScope.owners,
     scope: JSON.stringify([viewKey, savePreviewMode]), revision: project, enabled: !advanced && !motionEditing && !stageEditing && !collectionPart && !flowInternal && !chapter.playing,
     selectedIds: layoutSelectionIds, selectMany, transform });
   const selectedSet = new Set(marquee.previewIds ?? layoutSelectionIds);
   const transformComponent = !stageEditing && !collectionPart && !flowInternal && !marquee.previewIds && layoutSelectionIds.length === 1 ? designRows.find(row => row.component.id === layoutSelectionIds[0] && row.visible && !row.component.editor?.locked && (localIds.has(row.component.id) || canAdd))?.component : undefined;
   const commands = useUiEditorCommands({ project, components: pageComponents, designComponents, page, customPageId: activeCustomPage?.id, selectedId: layoutSelectedId, selectedIds: layoutSelectionIds, select, selectMany, nudge: delta => arrange({ kind: 'move', delta }, '微调界面组件位置'), commit,
-    canEdit: id => localIds.has(id) || canAdd, viewport, enabled: !advanced && !motionEditing && !stageEditing, visible: visibleOnCanvas, partOwners: partScope.owners,
+    canEdit: id => localIds.has(id) || canAdd, viewport, enabled: !advanced && !motionEditing && !stageEditing, rows: canvasRows, partOwners: partScope.owners,
     makePrefab: activePageId && !saving ? setPrefabSource : undefined,
     partEditing: collectionPart ? { componentId: collectionPart.componentId, onExit: exitCollectionPart } : flow.part });
   const singletonKinds = uiSingletonKinds;
@@ -561,7 +566,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
       const rect = canvas.current?.getBoundingClientRect();
       if (!rect?.width || !rect.height) return;
       const point = { x: (clientX - rect.left) * project.width / rect.width, y: (clientY - rect.top) * project.height / rect.height };
-      return uiCanvasHitIds(designRows, point, project, true)[0];
+      return uiCanvasHitIds(canvasRows, point, project, true)[0];
     },
   };
   if (redirectPersistent) return null;
@@ -583,8 +588,10 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     if (stageEditing && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && !target.closest('input,textarea,select,[contenteditable=true],[popover],[role="dialog"]')) {
       event.preventDefault(); event.stopPropagation(); setStageEditScope(undefined); return;
     }
-    if (partScope.parentId && !flow.part && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && target.closest('.ui-scroll,.ui-hierarchy,.ui-inspector') && !target.closest('input,textarea,select,[contenteditable=true],[popover],[role="dialog"]')) {
-      event.preventDefault(); event.stopPropagation(); select(partScope.parentId); return;
+    if ((collectionPart || partScope.parentId) && !flow.part && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && target.closest('.ui-scroll,.ui-hierarchy,.ui-inspector,[data-ui-part-tools]') && !target.closest('input,textarea,select,[contenteditable=true],[popover],[role="dialog"]')) {
+      event.preventDefault(); event.stopPropagation();
+      if (collectionPart) exitCollectionPart(); else select(partScope.parentId);
+      return;
     }
     if (flow.part && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && !target.closest('input,textarea,select,[contenteditable=true],[popover]')) {
       event.preventDefault(); event.stopPropagation(); flow.part.onExit(); return;
@@ -649,17 +656,19 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
       </div>}
       {specialPageKinds[page] && !customLayout && !has(specialPageKinds[page]!) && !(page === 'gallery' && uiHasSystemRepeat(projection.components, 'galleryEntries')) && !(godot.ready && page === 'history' && projection.components.some(item => item.repeat?.source === 'history')) && native(uiPageNames[page], specialPageKinds[page]!, <SpecialPagePreview project={project} page={page} />, {}, 'ui-special-page-native')}
       {motionEditing && <div className="ui-designer-motion-surface" data-designer-motion-slot="surface" ref={mounts.setSurface}/>}
-      {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(designRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner, interactionOnly: godot.ready }, ({ component: base, state, geometry }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base} enabled={!godot.ready || selectedFlow?.id === base.id}>{component => {
+      {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(canvasRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner, interactionOnly: godot.ready }, ({ component: base, state, geometry, tableOffsets, emptyTableTemplate }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base} enabled={!godot.ready || selectedFlow?.id === base.id}>{component => {
         const values = design.snapshots.get(component.id)?.values;
         const hitOnly = godot.ready && selectedFlow?.id !== component.id;
         const style = hitOnly ? uiComponentHitStyle(project, component, canvasScale, geometry)
           : uiComponentPreviewStyle(project, component, canvasScale, state, component, geometry, effectiveTheme);
         const behindNativeMenu = nativeBackgroundOwner && (component.id === nativeBackgroundOwner || component.objectId === nativeBackgroundOwner);
-        return <div key={component.id} data-component-id={component.id} data-preview-state={state} className={`ui-component ${component.kind} ${selectedSet.has(component.id) ? 'selected' : ''} ${!marquee.previewIds && component.id === alignmentReferenceId ? 'alignment-reference' : ''} ${highlightedId === component.id ? 'highlighted' : ''} ${component.editor?.locked ? 'locked' : ''}`} style={behindNativeMenu ? { ...style, zIndex: -1 } : style}
+        const className = `ui-component ${component.kind} ${selectedSet.has(component.id) ? 'selected' : ''} ${!marquee.previewIds && component.id === alignmentReferenceId ? 'alignment-reference' : ''} ${highlightedId === component.id ? 'highlighted' : ''} ${component.editor?.locked ? 'locked' : ''}`;
+        const handlers = { ...design.hoverHandlers(component), ...transform.handlers(collectionPart ? component.objectId ?? component.id : component.id) };
+        const title = component.kind === 'button' ? uiTooltip(component) || undefined : undefined;
+        return <><div data-component-id={component.id} data-preview-state={state} className={className} style={behindNativeMenu ? { ...style, zIndex: -1 } : style}
+          data-empty-table-template={emptyTableTemplate}
           data-godot-collection={godot.ready && canvasCollections.has(component.kind) ? true : undefined}
-          title={component.kind === 'button' ? uiTooltip(component) || undefined : undefined}
-          {...design.hoverHandlers(component)}
-          {...transform.handlers(component.id)}>
+          title={title} {...handlers}>
           {godot.ready && component.stageDisplay && !isUiStageDisplayActive(component) && <div className="ui-stage-display-guide" data-connected="false"><span>演出显示 · 未连接</span></div>}
           {(!hitOnly || canvasCollections.has(component.kind)) && <>{component.stageDisplay && <>
             {geometry && !geometry.clippedOut && <UiStageDisplaySurface project={project} component={component} width={geometry.width} height={geometry.height}><UiDesignStageSample project={project} position={canvasPreview.stage} assetUrl={assetUrl}/></UiStageDisplaySurface>}
@@ -672,7 +681,9 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
             : component.recordImage && !component.assetId && uiImagePaintsPicture(component) ? <span>本行缩略图</span>
             : <UiComponentContent project={pageProject} component={component} geometry={geometry} assetUrl={assetUrl} scale={canvasScale} state={state} theme={effectiveTheme} deferBadge={deferBadge} bindings={design.sampleBindings(layoutSelectedId === (component.objectId ?? component.id))} />}
           </>}
-        </div>;
+        </div>
+        {tableOffsets?.map((offset, index) => <div key={index} data-table-template-id={component.id} data-table-slot={index + 1}
+          className={className} style={{ ...style, translate: `0 ${offset * canvasScale}px` }} title={title} {...handlers} />)}</>;
       }}</UiDesignColorPreview>)}
       {!motionEditing && !collectionPart && !flowInternal && !marquee.previewIds && <UiParentGuide rows={designRows} selectedId={layoutSelectionIds.length === 1 ? layoutSelectionIds[0] : undefined} drop={hierarchyDrop} width={project.width} height={project.height} />}
       {!motionEditing && !collectionPart && !flowInternal && !marquee.previewIds && !hierarchyDrop && <UiComponentRegionGuide rows={designRows} selectedIds={selection.ids} activeId={regionGuide?.scope === viewKey && regionGuide.selection === selectedId ? regionGuide.id : undefined} width={project.width} height={project.height} scale={canvasScale} />}

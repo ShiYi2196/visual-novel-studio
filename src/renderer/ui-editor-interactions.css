@@ -1,6 +1,18 @@
 .ui-godot-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-/* 保留部件命中区，双击后回到设计器原有的部件编辑。 */
-.ui-component[data-godot-collection] > * { opacity: 0; }
+/* Godot 绘制列表内容。保留部件的布局和命中区，只让选框及其祖先通过。 */
+.ui-component[data-godot-collection] :not([data-collection-selected], :has([data-collection-selected])) { opacity: 0 !important; }
+.ui-component[data-godot-collection] :is([data-collection-selected], :has([data-collection-selected])) {
+  color: transparent !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  border-image: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  scrollbar-color: transparent transparent;
+}
+.ui-component[data-godot-collection] img[data-collection-selected] { content: linear-gradient(transparent, transparent); filter: none !important; }
+.ui-component[data-godot-collection].historyList:has([data-collection-part="historyScrollbar"]) { overflow: visible; }
+.ui-component[data-empty-table-template]:not(.selected, .highlighted, .alignment-reference) { outline-color: #59b5eca6; }
 .ui-zoom-controls { display: flex; align-items: center; gap: 3px; margin-left: auto; flex: none; }
 .ui-zoom-controls select { width: 150px; height: 29px; font-size: 11px; padding: 3px 6px; }
 .ui-zoom-controls .icon-button { width: 29px; height: 29px; padding: 4px; }
