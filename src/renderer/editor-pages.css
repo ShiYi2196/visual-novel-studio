@@ -36,6 +36,16 @@
 .editor-page-content-toolbar strong { font-size: 13px; overflow-wrap: anywhere; }
 .editor-page-content-fields { min-width: 0; padding: 0; margin: 0; border: 0; }
 .editor-page-source { color: var(--muted); margin: 0; font-size: 12px; }
+.editor-page-table { flex: none; min-width: 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font-size: 12px; }
+.editor-page-table > header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
+.editor-page-table > header strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.editor-page-table > header small { color: var(--muted); font-size: 11px; }
+.editor-page-table > header button { margin-left: auto; }
+.editor-page-table-scroll { overflow-x: auto; }
+.editor-page-table table { width: 100%; border-collapse: collapse; }
+.editor-page-table :is(th, td) { min-width: 64px; max-width: 240px; height: 30px; padding: 3px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editor-page-table th { font-weight: 500; background: var(--editor-raised); color: var(--muted); }
+.editor-page-table img { width: 24px; height: 24px; vertical-align: middle; object-fit: contain; margin-right: 7px; }
 .editor-page-create { display: grid; gap: 12px; width: min(480px, calc(100vw - 32px)); }
 .editor-page-create > label { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; align-items: center; }
 .editor-page-create h2 { margin: 0; }

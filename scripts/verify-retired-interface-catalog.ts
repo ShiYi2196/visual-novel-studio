@@ -18,7 +18,7 @@ const scratch = path.join(output, 'scratch'), profile = path.join(scratch, 'prof
 const projectFile = path.join(scratch, 'work/project.vns.json');
 const checks: string[] = [], screenshots: string[] = [], errors: string[] = [];
 const processes: { pid: number | undefined; exitCode: number | null; signal: string | null }[] = [];
-const expectedIds = ['studio.tide-archive'];
+const expectedIds = ['studio.card-catalog', 'studio.growth', 'studio.inventory', 'studio.tide-archive'];
 let app: ElectronApplication | undefined, main: Page | undefined, manager: Page | undefined, failure = '';
 const read = async () => parseProject(JSON.parse(await fs.readFile(projectFile, 'utf8'))).project;
 const record = (text: string) => { checks.push(text); console.log('通过：' + text); };
@@ -67,7 +67,7 @@ try {
   await open();
   await expect.poll(ids).toEqual(expectedIds);
   await shot('01-gameplay-catalog');
-  record('默认本机列表只显示场景交互扩展，退役样例和内置资源不作为可选扩展显示。');
+  record('默认本机列表显示四个选装玩法，退役样例和内置资源不作为可选扩展显示。');
 
   await manager!.getByRole('button', { name: '本项目使用', exact: true }).click();
   await expect.poll(ids).toEqual(['studio.wayfarer']);

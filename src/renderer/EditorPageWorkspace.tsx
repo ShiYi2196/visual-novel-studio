@@ -16,11 +16,14 @@ import { useInvestigationSceneTools } from './useInvestigationSceneTools';
 import { Empty, IconButton } from './components';
 import { WorkbenchDialog } from './WorkbenchDialog';
 import { EditorPageTextInput } from './EditorPageTextInput';
+import { EditorPageTable } from './EditorPageTable';
+import type { AssetUrl } from './StageEditor';
 import './game-presets.css';
 import './editor-pages.css';
 
-export function EditorPageWorkspace({ project, pageId, commit, focus, onUse, onOpenPage, onOpenDefinition, onClose, onRestore, onEditEnd }: {
+export function EditorPageWorkspace({ project, pageId, commit, focus, assetUrl, onOpenTable, onUse, onOpenPage, onOpenDefinition, onClose, onRestore, onEditEnd }: {
   project: Project; pageId: string; commit: Commit; focus?: { presetId?: string; request: number };
+  assetUrl: AssetUrl; onOpenTable: (id: string) => void;
   onUse: (id: string) => boolean | void; onOpenPage: (id: string, view?: 'design' | 'events') => void; onClose: () => void; onRestore?: () => void;
   onEditEnd: () => void; onOpenDefinition?: (id: string) => void;
 }) {
@@ -42,6 +45,12 @@ export function EditorPageWorkspace({ project, pageId, commit, focus, onUse, onO
     return terms.some(term => term.toLocaleLowerCase().includes(search));
   });
   const current = visible.find(preset => preset.id === selected) ?? visible[0];
+  const tables = useMemo(() => {
+    const page = project.ui.customPages.find(item => item.id === current?.pageId);
+    if (!page) return [];
+    const ids = new Set(page.components.flatMap(item => item.tableRepeat ? [item.tableRepeat.tableId] : []));
+    return project.dataTables?.filter(table => ids.has(table.id)) ?? [];
+  }, [project.ui.customPages, project.dataTables, current?.pageId]);
   useEffect(() => { if (current) { try { localStorage.setItem(selectionKey, current.id); } catch { return; } } }, [current?.id, selectionKey]);
   const owner = current && presetExtension(project, current.id);
   const pageOwner = definition && editorPageExtension(project, definition.id);
@@ -110,7 +119,11 @@ export function EditorPageWorkspace({ project, pageId, commit, focus, onUse, onO
         {!owner && <button type="button" className="icon-button" title={removalProblem || '删除内容'} aria-label="删除内容" disabled={!!removalProblem} onClick={() => setDeleting(true)}><Trash2 size={15} /></button>}
         {!owner && current.editorPageId && <details className="editor-page-content-more"><summary aria-label="内容更多操作"><MoreHorizontal size={16} /></summary><button type="button" onClick={() => editPreset(preset => { delete preset.editorPageId; })}>移到全部玩法</button></details>}
       </div>
-      {owner && <p className="editor-page-source">此模板来自扩展「{owner.name}」。{canAdd ? '复制到当前作品后可编辑。' : capabilities.problems.get(current.id) ?? '可在扩展详情中恢复新增入口。'}</p>}
+      {owner && !canAdd && <p className="editor-page-source">{capabilities.problems.get(current.id) ?? '可在扩展详情中恢复新增入口。'}</p>}
+      {owner && canAdd && <p className="editor-page-source">{tables.length
+        ? '同一页面的玩法共用数据表。点「复制并编辑」可单独设置页面输入。'
+        : '此模板来自扩展「' + owner.name + '」。复制到当前作品后可编辑。'}</p>}
+      {tables.map(table => <EditorPageTable key={table.id} project={project} table={table} assetUrl={assetUrl} onOpen={onOpenTable} />)}
       {problem && <p role="alert">{problem}</p>}{scene?.error && <p role="alert">{scene.error} <button type="button" onClick={() => onOpenPage(current.pageId)}>前往页面与事件</button></p>}
       <fieldset className="editor-page-content-fields" disabled={!!owner} onBlur={onEditEnd}>
         {scene?.value && tools ? <InvestigationSceneEditor key={current.id} project={project} value={scene.value} presetId={current.id} commit={commit} onOpenEvents={() => onOpenPage(current.pageId, 'events')} onOpenDefinition={onOpenDefinition} deferNames onChange={value => apply('编辑场景交互', draft => { tools.applyInvestigationScene(draft, value, current.id); })} /> : !current.scene && <>

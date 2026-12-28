@@ -491,7 +491,9 @@ test('the bundled catalog lists the official base and gameplay packages and can 
   const { cache } = await fixture(context);
   const bundled = path.join(root, 'resources', 'extensions'), library = new ExtensionLibrary(cache, bundled);
   const manifests = await library.list();
-  assert.deepEqual([...new Set(manifests.map(manifest => manifest.id))].sort(), ['studio.base', 'studio.card-catalog', 'studio.tide-archive']);
+  assert.deepEqual([...new Set(manifests.map(manifest => manifest.id))].sort(), [
+    'studio.base', 'studio.card-catalog', 'studio.growth', 'studio.inventory', 'studio.tide-archive',
+  ]);
   assert.deepEqual(await library.getProblems(), []);
   for (const manifest of manifests) assert.deepEqual(await readExtensionFolder(await library.getDirectory(manifest.id, manifest.version)), await library.source(manifest.id, manifest.version));
   await assertLibraryInstallation(library, manifests, bundled);

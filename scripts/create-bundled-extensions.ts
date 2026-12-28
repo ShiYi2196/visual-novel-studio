@@ -18,6 +18,8 @@ import { investigationSceneAuthor, sceneInvestigationAssets, sceneInvestigationP
 import { investigationEditorAuthor, investigationEditorPackage, investigationEditorPageId } from './lib/extension-editor-page-sample';
 import { catalogAuthor, catalogPackage, catalogSelection } from './lib/card-catalog';
 import { catalogArt, catalogCover } from './lib/card-catalog-art';
+import { growthArt, growthAuthor, growthCover, growthPackage, growthSelection } from './lib/growth';
+import { inventoryArt, inventoryAuthor, inventoryCover, inventoryPackage, inventorySelection } from './lib/inventory';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'resources', 'extensions');
 
@@ -28,6 +30,8 @@ interface Bundled {
 }
 const bundled: Bundled[] = [
   { folder: catalogPackage.id + '-' + catalogPackage.version, source: catalogAuthor, selection: catalogSelection, metadata: catalogPackage, cover: catalogCover, assets: catalogArt },
+  { folder: growthPackage.id + '-' + growthPackage.version, source: growthAuthor, selection: growthSelection, metadata: growthPackage, cover: growthCover, assets: growthArt },
+  { folder: inventoryPackage.id + '-' + inventoryPackage.version, source: inventoryAuthor, selection: inventorySelection, metadata: inventoryPackage, cover: inventoryCover, assets: inventoryArt },
   { folder: `${investigationEditorPackage.id}-${investigationEditorPackage.version}`, source: investigationEditorAuthor, selection: { pages: [], blueprints: [], editorPages: [investigationEditorPageId], gamePresets: sceneInvestigationPresetIds }, metadata: investigationEditorPackage, cover: sceneInvestigationAssets['assets/investigation-room.png'], assets: sceneInvestigationAssets },
   { folder: `${sceneInvestigationPackage.id}-${sceneInvestigationPackage.version}`, source: investigationSceneAuthor, selection: { pages: [], blueprints: [], gamePresets: sceneInvestigationPresetIds }, metadata: sceneInvestigationPackage, cover: sceneInvestigationAssets['assets/investigation-room.png'], assets: sceneInvestigationAssets },
 ];

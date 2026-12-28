@@ -31,6 +31,8 @@ const bundledEditions = [
   ['studio.base', '1.0.0', true],
   ['studio.base', '1.1.0', true],
   ['studio.card-catalog', '1.0.0', true],
+  ['studio.growth', '1.0.0', true],
+  ['studio.inventory', '1.0.0', true],
   ['studio.tide-archive', '1.0.0'],
   ['studio.tide-archive', '1.1.0', true],
   ['studio.tide-archive', '1.2.0', true],
