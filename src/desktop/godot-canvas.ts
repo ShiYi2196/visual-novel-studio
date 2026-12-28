@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import { z } from 'zod';
 import { uiComponentLimit, uiRelativeRectSchema, type Project } from '../core/model';
 import type { GodotCanvasFrame } from '../core/godot-canvas';
-import { canvasPageUpdate, compileCanvasPage, type CanvasPage } from '../runtime/godot-canvas-page';
-import { godotMediaFormats } from '../runtime/godot-visuals';
+import { CanvasPageMedia } from './godot-canvas-media';
 import { startCanvasProcess } from './godot-canvas-process';
-import { copyGodotMedia } from './godot-restart-media';
 import { parseProject } from './project-store';
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
@@ -19,7 +15,6 @@ const canvasRequest = z.object({
 
 type Workspace = { directory: string; assertCurrent(): void; assertAvailable(): Promise<void> };
 type Capture = (project: Project) => Workspace;
-type Media = { key: string; path: string; kind: string };
 
 class CanvasSession {
   readonly id = randomUUID();
@@ -29,8 +24,7 @@ class CanvasSession {
   private revision = 0;
   private project?: Project;
   private workspace?: Workspace;
-  private previous?: CanvasPage;
-  private media = new Map<string, Media>();
+  private media = new CanvasPageMedia();
 
   constructor(private resources: string, private development: boolean, private capture: Capture) {}
 
@@ -45,7 +39,6 @@ class CanvasSession {
   }
 
   private async draw(request: z.output<typeof canvasRequest>) {
-    const { sessionId, pageId, revision, states } = request;
     const { signal } = this.abort;
     if (request.project !== undefined) {
       this.project = parseProject(request.project).project;
@@ -58,35 +51,8 @@ class CanvasSession {
     signal.throwIfAborted();
     const { width, height } = project;
     if (width > 16384 || height > 16384 || width * height > 16_777_216) throw new Error('画布分辨率过高，请使用设计画布。');
-    const next = compileCanvasPage(project, request);
     this.process ??= startCanvasProcess(this.resources, this.development, signal);
-    const process = await this.process;
-    const assets = new Map<string, Media>();
-    const catalog = new Map(project.assets.map(item => [item.id, item]));
-    for (const [assetId, kind] of next.media) {
-      const asset = catalog.get(assetId);
-      const extension = asset && path.extname(asset.path).slice(1).toLowerCase();
-      if (asset?.kind !== kind || !extension || !godotMediaFormats[kind].includes(extension)) throw new Error('画布素材缺失或格式不支持。');
-      const key = JSON.stringify([workspace.directory, asset]);
-      const cached = this.media.get(assetId);
-      if (cached?.key === key) assets.set(assetId, cached);
-      else {
-        const file = path.join(process.root, randomUUID() + '.' + extension);
-        await copyGodotMedia(project, workspace.directory, asset, file, signal, false);
-        assets.set(assetId, { key, kind, path: file.split(path.sep).join('/') });
-      }
-    }
-    const changed = assets.size !== this.media.size || [...assets].some(([id, asset]) => this.media.get(id) !== asset);
-    const update = canvasPageUpdate(next, changed ? undefined : this.previous);
-    const entries = update.scene && Object.fromEntries([...assets].map(([id, { kind, path }]) => [id, { kind, path }]));
-    workspace.assertCurrent();
-    const result = await process.draw({ sessionId, pageId, revision }, { ...update, assets: entries, states }, width, height);
-    signal.throwIfAborted();
-    workspace.assertCurrent();
-    for (const [id, item] of this.media) if (assets.get(id) !== item) await fs.unlink(item.path).catch(() => undefined);
-    this.media = assets;
-    this.previous = next;
-    return result;
+    return this.media.draw(await this.process, workspace, project, request, signal);
   }
 
   async close() {

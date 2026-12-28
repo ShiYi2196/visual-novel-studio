@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createItemTableResource } from '../src/core/content-browser';
-import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasRequest } from '../src/core/godot-canvas';
+import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasPageRequest } from '../src/core/godot-canvas';
 import { createAuthoringProject } from '../src/core/model';
-import { insertUiObject } from '../src/core/ui-objects';
+import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
 import { canvasPageUpdate, compileCanvasPage } from '../src/runtime/godot-canvas-page';
 import { canvasQueue } from '../src/renderer/useGodotCanvas';
 import { GodotCanvas } from '../src/desktop/godot-canvas';
 import { isGodotPlayerFile } from '../src/desktop/godot-player';
+import { spineFixtureAssets } from '../scripts/lib/ui-spine-fixture';
 
 const pageId = 'canvas_page';
 function fixture() {
@@ -49,7 +50,7 @@ test('画布单页投影复用玩家布局，临时拖动不改作品，改字�
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-test('画布读取本页变量初值，视频和骨骼页面保留原设计入口', () => {
+test('画布读取本页变量初值并投影视频和骨骼控件', () => {
   const { project, page } = fixture();
   const member = page.components.find(item => item.kind === 'text')!;
   project.ui.pageVariables = { [pageId]: [{ id: 'location', name: '地点', type: 'string', initial: '南岸' }] };
@@ -59,24 +60,68 @@ test('画布读取本页变量初值，视频和骨骼页面保留原设计入�
   const result = compileCanvasPage(project, { pageId, changes: [] });
   assert.equal(result.scene.page.pageDefaults.location, '南岸');
   assert.ok(result.layers.find(layer => layer.id === member.id)?.bindings?.text);
-  for (const kind of ['video', 'spine'] as const) {
-    member.kind = kind;
-    assert.equal(supportsCanvasPage(page.components), false);
-    assert.throws(() => compileCanvasPage(project, { pageId, changes: [] }), /设计画布/);
-  }
+  project.assets.push(...['one', 'two'].map(id => ({ id, kind: 'video' as const, name: id, path: 'assets/' + id + '.webm' })));
+  project.assets.push(structuredClone(spineFixtureAssets[0]));
+  const movie = insertUiObject(project, pageId, 'video', { assetId: 'one', loop: false });
+  const rig = insertUiObject(project, pageId, 'spine', { assetId: 'rig_a', spine: { animation: 'swing', autoplay: false } });
+  const rigMember = page.components.find(item => item.objectId === rig.id)!;
+  const movieMember = page.components.find(item => item.objectId === movie.id)!;
+  const compile = () => compileCanvasPage(project, { pageId, changes: [] });
+  const initial = compile();
+  assert.equal(supportsCanvasPage(page.components), true);
+  assert.deepEqual([...initial.media], [['one', 'video']]);
+  assert.equal(initial.layers.find(layer => layer.id === rigMember.id)?.spine?.animation, 'swing');
+  movieMember.assetId = 'two';
+  const replaced = compile();
+  assert.deepEqual([...replaced.media], [['two', 'video']]);
+  assert.ok(canvasPageUpdate(replaced, initial).scene);
 });
 
-test('数据表重复行页面沿用设计画布', () => {
-  const { project, root, page } = fixture();
+test('画布只投影本页使用的数据表，展开启用行并保留模板裁剪', () => {
+  const { project, page } = fixture();
+  const clip = insertUiObject(project, pageId, undefined, { x: .1, y: .1, width: .4, height: .8, layout: { version: 1, clip: true } });
+  const row = insertUiObject(project, pageId, undefined, { parentId: clip.id, x: .5, y: .1, width: .8, height: .2 });
+  const label = addUiObjectComponent(project, pageId, row.id, 'text', { text: '固定名称', tableFieldId: 'title' })!;
+  const icon = addUiObjectComponent(project, pageId, row.id, 'image', { imageMode: 'image', tableFieldId: 'icon' })!;
+  const tableId = createItemTableResource(project);
+  const unused = createItemTableResource(project);
+  row.tableRepeat = { tableId, gap: 8 };
+  const [table, other] = project.dataTables!;
+  project.assets.push({ id: 'item_icon', kind: 'image', name: '图标', path: 'assets/icon.png' });
+  table.rows[0].cells.icon = 'item_icon';
+  table.rows[1].enabled = false;
+  other.rows[0].cells.icon = 'missing_unused_asset';
+  const compile = () => compileCanvasPage(project, { pageId, changes: [] });
+  const initial = compile();
   assert.equal(supportsCanvasPage(page.components), true);
-  root.tableRepeat = { tableId: createItemTableResource(project) };
-  assert.equal(supportsCanvasPage(page.components), false);
-  assert.throws(() => compileCanvasPage(project, { pageId, changes: [] }), /设计画布/);
+  assert.deepEqual(initial.scene.dataTables?.[tableId].order, [table.rows[0].id, table.rows[2].id]);
+  assert.equal(initial.scene.dataTables?.[unused], undefined);
+  assert.deepEqual([...initial.media], [['item_icon', 'image']]);
+  for (const [id, fieldId] of [[label.id, 'title'], [icon.id, 'icon']]) {
+    const layer = initial.layers.find(item => item.id === id)!;
+    assert.equal(layer.tableRepeat?.tableId, tableId);
+    assert.equal(layer.tableRepeat?.fieldId, fieldId);
+    assert.equal(layer.frame.layoutId, undefined);
+    assert.ok(layer.frame.clip.width < layer.frame.width);
+  }
+  table.rows[1].enabled = true;
+  assert.deepEqual(canvasPageUpdate(compile(), initial).scene?.dataTables?.[tableId].order, table.rows.map(item => item.id));
+});
+
+test('系统重复列表、舞台显示和常驻画布仍回退到设计画布', () => {
+  const { project, root, page } = fixture();
+  const compile = () => compileCanvasPage(project, { pageId, changes: [] });
+  for (const extra of [{ repeat: { source: 'history' as const } }, { stageDisplay: { version: 1 as const, source: 'story' as const, fit: 'contain' as const } }]) {
+    const components = page.components.map(item => item === root ? { ...item, ...extra } : item);
+    assert.equal(supportsCanvasPage(components), false);
+  }
+  project.gameRuntime = { id: 'game_runtime', version: 1, name: '常驻', pageId, objects: [] };
+  assert.throws(compile, /设计画布/);
 });
 
 test('单请求在途，快速切页再返回丢弃旧帧，停止后忽略迟到响应', async () => {
   const { project } = fixture();
-  const requests: GodotCanvasRequest[] = [], painted: number[] = [];
+  const requests: GodotCanvasPageRequest[] = [], painted: number[] = [];
   const errors: unknown[] = [];
   let finish!: () => void;
   const queue = canvasQueue(Promise.resolve('current'), request => new Promise(resolve => {
@@ -100,6 +145,38 @@ test('单请求在途，快速切页再返回丢弃旧帧，停止后忽略迟�
   queue.close(); finish(); await tick();
   assert.deepEqual(painted, [2]);
   assert.deepEqual(errors, []);
+});
+
+test('活动媒体按需请求续帧，优先处理编辑，媒体结束时停止', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const { project } = fixture();
+  const requests: GodotCanvasPageRequest[] = [], painted: number[] = [];
+  let finish!: (animated: boolean) => void;
+  const queue = canvasQueue(Promise.resolve('current'), request => new Promise(resolve => {
+    requests.push(request);
+    finish = animated => resolve({ ...request, width: 1, height: 1, processId: 1, pixels: new Uint8Array(4), mounted: false, updated: 0, animated });
+  }), frame => painted.push(frame.revision), error => assert.fail(String(error)));
+  const sample = { pageId, project, changes: [], states: {} };
+  queue.push(sample);
+  await tick();
+  finish(true);
+  await tick();
+  context.mock.timers.tick(42);
+  await tick();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].project, undefined);
+  queue.push({ ...sample, states: { button: 'pressed' } });
+  assert.equal(requests.length, 2);
+  finish(true);
+  await tick();
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[2].states, { button: 'pressed' });
+  finish(false);
+  await tick();
+  context.mock.timers.tick(1000);
+  assert.deepEqual(painted, [1, 2, 3]);
+  assert.equal(requests.length, 3);
+  queue.close();
 });
 
 test('会话、页面或修订号不匹配时不显示回帧，旧会话不能停止新画布', async () => {

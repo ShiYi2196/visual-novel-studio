@@ -84,7 +84,7 @@ export async function startCanvasProcess(resources: string, development: boolean
       if (header.sessionId !== sessionId || header.revision !== stamp.revision || header.pageId !== stamp.pageId
         || header.width !== width || header.height !== height) throw new Error('Godot 画布返回了过期或尺寸不符的画面。');
       const pixels = await readBytes(socket, width * height * 4, deadline);
-      return { ...stamp, width, height, processId, pixels, mounted: header.mounted, updated: header.updated };
+      return { ...stamp, width, height, processId, pixels, mounted: header.mounted, updated: header.updated, animated: header.animated === true };
     }
     return { root: host.root, draw, close };
   } catch (error) {

@@ -4,6 +4,7 @@ extends SceneTree
 const StageAssets = preload("res://stage_assets.gd")
 const Style = preload("res://stage_style.gd")
 const PageInstance = preload("res://ui_page_instance.gd")
+const StoryState = preload("res://story_state.gd")
 
 class CanvasPage extends "res://stage_game_page.gd":
 	var by_id := {}
@@ -25,13 +26,29 @@ class CanvasPage extends "res://stage_game_page.gd":
 				if item.has("label"):
 					item.label.text = layer.get("text", "")
 		_hovered = ""
-		for id: String in packet.states:
-			if packet.states[id] == "hover" and _inputs.has(id):
+		var states: Dictionary = packet.states
+		# 重复行的每个按钮实例都沿用设计器中该模板按钮的状态。
+		for id: String in _inputs:
+			var template: String = _inputs[id].layer.get("templateId", id)
+			if states.get(template) == "hover":
 				_hovered = id
+				break
 		_update_bindings()
-		for id: String in packet.states:
+		for id: String in _faces:
 			for item: Dictionary in _faces.get(id, []):
-				_paint(item, packet.states[id])
+				var owner: Dictionary = _inputs.get(id, {})
+				var template: String = owner.get("layer", {}).get("templateId", id)
+				if states.has(template):
+					_paint(item, states[template])
+
+	func animated() -> bool:
+		for video in _videos:
+			if video.is_visible_in_tree() and video.can_process() and video.is_processing():
+				return true
+		for spine in _spines:
+			if spine.is_visible_in_tree() and spine.can_process() and spine.is_processing():
+				return true
+		return false
 
 
 var _peer := StreamPeerTCP.new()
@@ -91,7 +108,8 @@ func _serve() -> void:
 			image.convert(Image.FORMAT_RGBA8)
 		var pixels := image.get_data()
 		_peer.put_utf8_string(JSON.stringify({"sessionId": _session, "pageId": packet.pageId, "revision": _revision,
-			"width": image.get_width(), "height": image.get_height(), "mounted": packet.has("scene"), "updated": packet.layers.size()}))
+			"width": image.get_width(), "height": image.get_height(), "mounted": packet.has("scene"),
+			"updated": packet.layers.size(), "animated": _page.animated()}))
 		if _peer.put_data(pixels) != OK:
 			break
 	quit()
@@ -102,10 +120,14 @@ func _mount(packet: Dictionary) -> void:
 		_page.free()
 	var scene: Dictionary = packet.scene
 	_surface.size = Vector2i(scene.width, scene.height)
-	var assets := StageAssets.new(packet.assets)
+	var assets := StageAssets.new(packet.assets, {}, packet.get("pageSpines", []))
 	var style := Style.new(scene.ui, assets)
 	style.resize(_surface.size, 1.0)
-	CanvasPage.context_for(style).configure(scene)
+	var context := CanvasPage.context_for(style)
+	context.configure(scene)
+	var state := StoryState.new()
+	state.setup(scene.merged({"assets": packet.assets}))
+	context.bind_state(state, Callable())
 	var data: Dictionary = scene.page
 	data.layers = packet.layers
 	if packet.has("layout"):

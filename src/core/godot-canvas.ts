@@ -4,7 +4,7 @@ import { uiPlayerLayerSupported } from './ui-player-capabilities';
 
 /** 设计器与主进程共用普通页面的准入条件。 */
 export function supportsCanvasPage(components: readonly UiComponent[]) {
-  return components.every(item => !item.stageDisplay && !item.repeat && !item.tableRepeat && item.kind !== 'video' && item.kind !== 'spine'
+  return components.every(item => !item.stageDisplay && !item.repeat
     && (item.objectRoot || item.audioSource || uiPlayerLayerSupported(item.kind, 'gamePage')));
 }
 
@@ -14,12 +14,14 @@ export interface GodotCanvasStamp {
   revision: number;
 }
 
-export interface GodotCanvasRequest extends GodotCanvasStamp {
+export interface GodotCanvasPageRequest extends GodotCanvasStamp {
   /** 拖动期间沿用上一次提交的工程，只传临时变换。 */
   project?: Project;
   changes: readonly UiRectChange[];
   states: Record<string, UiButtonState>;
 }
+
+export type GodotCanvasRequest = GodotCanvasPageRequest;
 
 export interface GodotCanvasFrame extends GodotCanvasStamp {
   width: number;
@@ -28,4 +30,5 @@ export interface GodotCanvasFrame extends GodotCanvasStamp {
   processId: number;
   updated: number;
   mounted: boolean;
+  animated?: boolean;
 }
