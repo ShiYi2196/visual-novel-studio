@@ -149,13 +149,11 @@ export function SceneWorldHierarchy({ rows, objects, prefabs, selected, source, 
       clearFilters();
       return;
     }
-    if (!selected) return;
-    const hiddenAncestors = selected.ancestors.filter(id => folds.has(id));
-    if (hiddenAncestors.length && (changed || !filterActive)) {
+    if (selected?.ancestors.some(id => folds.has(id))) {
       const next = new Set([...folds].filter(id => !selected.ancestors.includes(id)));
       if (filterActive) setFilteredCollapsed(next);
       else setCollapsed(next);
-    } else if (changed || source?.id || !filterActive) active.current?.scrollIntoView({ block: 'nearest' });
+    } else active.current?.scrollIntoView({ block: 'nearest' });
   }, [selected?.object.id, selected?.object.parentId, source?.id, collapsed, filteredCollapsed, filterActive]);
 
   return <aside className="scene-world-hierarchy" aria-label="场景目录">

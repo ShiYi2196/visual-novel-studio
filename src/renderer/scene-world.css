@@ -85,9 +85,11 @@ dialog.author-dialog-host > .dialog.scene-world-dialog {
 .scene-world-body .icon-button { width: 26px; min-width: 26px; height: 26px; }
 .scene-world-body button:focus-visible { outline: 2px solid var(--editor-accent); outline-offset: -2px; }
 .scene-world-hierarchy, .scene-world-hierarchy > nav { display: flex; flex-direction: column; }
-.scene-world-hierarchy { border-inline-end: 1px solid var(--editor-border); }
+.scene-world-hierarchy { border-inline-end: 1px solid var(--editor-border); overflow-y: auto; }
 .scene-world-hierarchy header { padding: 10px 12px 6px; flex: none; }
-.scene-world-objects { flex: 1; }
+.scene-world-hierarchy > .scene-world-objects { flex: 1; min-height: 230px; }
+.scene-world-hierarchy > .scene-world-objects:has(.scene-world-filter-status) { min-height: 290px; }
+.scene-world-hierarchy > .scene-world-prefabs { flex-shrink: 0; }
 .scene-world-filters { display: grid; gap: 5px; padding: 0 10px 8px; flex: none; }
 .scene-world-filters :is(input, select) { width: 100%; min-width: 0; }
 .scene-world-search { display: flex; align-items: center; gap: 5px; }
@@ -240,6 +242,6 @@ dialog.author-dialog-host > .dialog.scene-world-dialog {
 @media (max-width: 495px) {
   .scene-world-body { display: flex; flex-direction: column; overflow: auto; }
   .scene-world-stage { order: -1; flex: 0 0 230px; }
-  .scene-world-hierarchy { flex: 0 0 242px; }
+  .scene-world-hierarchy { flex: 0 0 395px; }
   .scene-world-inspector { flex: none; border-inline-start: 0; border-top: 1px solid var(--editor-border); overflow: visible; }
 }
