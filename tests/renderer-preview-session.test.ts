@@ -587,7 +587,7 @@ test('独立窗口只接收本会话的阅读状态，首帧后可用编辑器�
   session.ready();
   assert.equal(render(), '');
   await send('clean');
-  assert.deepEqual(sent, []);
+  assert.equal(sent.length, 0);
   session.receive({ ...phase('first', 'running'), mode: 'window', firstFramePending: false });
   const current = session.read();
   assert.equal(current.viewportVisible, undefined);
