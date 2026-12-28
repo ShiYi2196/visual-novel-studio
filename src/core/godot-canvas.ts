@@ -1,5 +1,7 @@
 import type { Project, UiButtonState, UiComponent } from './model';
 import type { UiRectChange } from './ui-arrange';
+import type { UiMotionPoseOverride } from './ui-animation-page-sampler';
+import type { UiProperty } from './ui-properties';
 import type { ManagedDesignSelection } from './ui-managed-list';
 import { uiPlayerLayerSupported } from './ui-player-capabilities';
 
@@ -45,6 +47,11 @@ export interface GodotCanvasPageRequest extends GodotCanvasPageStamp {
     filled?: boolean;
     message?: string;
     managed?: ManagedDesignSelection;
+    /** 仅用于当前帧，撤回草稿时直接还原工程中的样式。 */
+    colors?: readonly { id: string; property: UiProperty; value: string }[];
+    tooltipId?: string;
+    editingFlowId?: string;
+    motion?: { time: number; poses: readonly UiMotionPoseOverride[] };
     stage?: { nodeId: string; lineId: string };
   };
 }

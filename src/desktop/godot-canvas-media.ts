@@ -45,7 +45,9 @@ export class CanvasPageMedia {
     const { directory } = workspace;
     const { sessionId, pageId, revision, states } = request;
     const { width, height } = project;
-    const changes = JSON.stringify([request.changes, request.preview]);
+    // 时间轴停留在相同姿势时沿用已挂载的页面，只有局部属性参与图层编译。
+    const { motion, ...preview } = request.preview ?? {};
+    const changes = JSON.stringify([request.changes, preview, motion?.poses]);
     const previous = this.previous;
     const render = async (page: CanvasPage, payload: object) => {
       signal.throwIfAborted();

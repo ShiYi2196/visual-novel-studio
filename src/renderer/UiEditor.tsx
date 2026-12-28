@@ -62,7 +62,7 @@ import { createUiConfirmationLayout, materializeUiNativeText, type UiNativeTextB
 import { uiHasSystemRepeat } from '../core/ui-repeat';
 import { isUiStageDisplayActive } from '../core/ui-stage-display';
 import { UiStageDisplaySurface } from './UiStageDisplaySurface';
-import { PlaybackStage } from './UiStagePreview';
+import { UiDesignStageSample } from './UiStagePreview';
 import './ui-stage-display.css';
 import { ChapterBackdrop, ChapterPreview } from './ChapterPreview';
 import { createConfirmationPage, createCustomUiPage, removeCustomUiPage, type UiPageUsage } from '../core/game-flow';
@@ -233,8 +233,8 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
   } });
   const nativeBackgroundOwner = page === 'main' && !customLayout ? pageComponents.find(component => component.kind === 'image' && component.nativeSlot === uiTitleBackgroundSlot)?.objectId : undefined;
   const previewBackground = useMemo(() => pageSettings?.backgroundId ?? (['main', 'say', 'choice'].includes(page) ? effectiveTheme.menuBackgroundId || (page !== 'main' ? effectiveUiComponents(project.ui).find(component => component.page === 'main' && component.nativeSlot === uiTitleBackgroundSlot)?.assetId : undefined) : undefined), [pageSettings?.backgroundId, page, effectiveTheme.menuBackgroundId, project.ui]);
-  const design = useUiDesignerProjection({ project, pageId: activePageId, components: pageComponents, preview, selectedId, selectPrimary, advanced, storyPosition });
-  const { controller: projection, designComponents, visibleInHierarchy, visibleOnCanvas, stage: designStage, motionBindings } = design;
+  const design = useUiDesignerProjection({ project, pageId: activePageId, components: pageComponents, preview, selectedId, selectPrimary });
+  const { controller: projection, designComponents, visibleInHierarchy, visibleOnCanvas, motionBindings } = design;
   const stageEditing = page === 'say' && !advanced && !motionEditing && !saving && !design.hasStageDisplay && stageEditScope === viewKey && !!localStageRegion && !localStageRegion.objectId;
   useEffect(() => { if (!stageEditing) setStageEditScope(undefined); }, [stageEditing]);
   const selection = useUiSelection(viewKey, pageComponents.filter(visibleInHierarchy).map(c => c.id), selectedId, selectPrimary);
@@ -340,14 +340,17 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     } catch (error) { setHierarchyError((error as Error).message); return false; }
   };
   const designRows = useUiDesignerRows(project, design, transform.preview);
-  const godot = useGodotCanvas(project, !advanced && !motionEditing && !redirectPersistent && !collectionPart ? activePageId : undefined,
-    designRows, transform.preview, {
-      saveMode: page === 'save' ? savePreviewMode : undefined, filled: page === 'save' ? preview.saveFilled : undefined,
-      message: preview.bindings.confirmation,
-      managed: design.managedSelection,
-      stage: design.hasStageDisplay && storyPosition?.nodeId && storyPosition.lineId
-        ? { nodeId: storyPosition.nodeId, lineId: storyPosition.lineId } : undefined,
-    });
+  const tooltipId = motionBindings.tooltip === undefined ? designComponents.find(component =>
+    component.binding === 'tooltip' && (component.objectId ?? component.id) === layoutSelectedId)?.id : undefined;
+  const canvasPreview = useMemo(() => ({
+    saveMode: page === 'save' ? savePreviewMode : undefined, filled: page === 'save' ? preview.saveFilled : undefined,
+    message: preview.bindings.confirmation, managed: design.managedSelection, tooltipId, editingFlowId: selectedFlow?.id,
+    stage: design.hasStageDisplay && storyPosition?.nodeId && storyPosition.lineId
+      ? { nodeId: storyPosition.nodeId, lineId: storyPosition.lineId } : undefined,
+  }), [page, savePreviewMode, preview.saveFilled, preview.bindings.confirmation, design.managedSelection, tooltipId,
+    selectedFlow?.id, design.hasStageDisplay, storyPosition?.nodeId, storyPosition?.lineId]);
+  const godot = useGodotCanvas(project, !advanced && !motionEditing && !redirectPersistent ? activePageId : undefined,
+    designRows, transform.preview, canvasPreview);
   const partScope = useMemo(() => uiCanvasPartScope(pageComponents, selectedId), [pageComponents, selectedId]);
   const openComponentPart = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!partScope.owners.size || event.button !== 0 || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('[data-resize-handle]')) return;
@@ -459,7 +462,10 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     select(undefined); setStageEditScope(viewKey);
   } } : undefined;
   const pageSettingsPanel = persistentCanvas?.settings ?? <UiPageSettings key={viewKey} project={project} pageId={activePageId ?? ''} components={pageComponents} commit={commit} assetUrl={assetUrl} usageCount={pageUsages.filter(use => !use.reference && !use.inactive).length} onOpenUsage={() => { if (activePageId) setPageDialog({ id: activePageId, mode: 'connect' }); }} onDelete={activePageId && (page === 'custom' && activeCustomPage || canRemoveBuiltinUiPage(project, activePageId)) ? () => setPageDialog({ id: activePageId, mode: 'delete' }) : undefined} onOpenGlobal={onOpenGlobalSettings} onOpenGraph={openPageGraph} onOpenDefinition={openBlueprint} onOpenPageData={openPageData} onPageEvent={editPageEvent} stageCanvas={stageCanvas} onOpenController={locateDesignComponent} controllerDisabled={saving} />;
-  const motionSlots = useMemo(() => ({ canvas: mounts.canvas, surface: mounts.surface, inspector: mounts.inspector, timeline: mounts.timeline, markPainted: mounts.markPainted, nativeBackgroundOwner, monitor, scale: canvasScale, bindings: motionBindings }), [mounts.canvas, mounts.surface, mounts.inspector, mounts.timeline, mounts.markPainted, nativeBackgroundOwner, canvasScale, motionBindings]);
+  const motionSlots = useMemo(() => ({ canvas: mounts.canvas, surface: mounts.surface, inspector: mounts.inspector, timeline: mounts.timeline,
+    markPainted: mounts.markPainted, nativeBackgroundOwner, monitor, scale: canvasScale,
+    bindings: { ...motionBindings, stagePosition: canvasPreview.stage }, preview: canvasPreview }),
+    [mounts.canvas, mounts.surface, mounts.inspector, mounts.timeline, mounts.markPainted, nativeBackgroundOwner, canvasScale, motionBindings, canvasPreview]);
   const pageInspector = selection.ids.length > 1 && !collectionPart
     ? <UiMultiInspector project={project} scope={{ ...editScope, projectId: project.id }} selectedIds={selection.ids} commit={commit} numericEdit={numericEdit} assetUrl={assetUrl} disabled={!!saving} onSelect={select} />
     : typeof inspector === 'function' ? inspector({ pageId: activePageId ?? '', onOpenGraph: openPageGraph, onOpenDefinition: openBlueprint, previewState, previewComponent: designRows.find(row => row.component.id === selectedId)?.component,
@@ -566,7 +572,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     <UiLogicEditor saving={saving} pageActions={pageSettingsPanel} pageSectionFocus={pageSectionFocus?.scope === viewKey ? pageSectionFocus : undefined} componentFocus={focus} onOpenPageAnimation={openPageAnimation} onOpenAnimationPresets={() => { selectMotion({ kind: 'preset', id: builtinUiAnimationPresets[0].id, editable: false }); setAdvanced(false); }} onLocateComponent={locateDesignComponent} session={authoringSession} onLocateUsage={onLocateUsage} openBlueprint={openBlueprint} blueprintFocus={pageSectionFocus?.scope === viewKey ? undefined : pageGraphFocus?.scope === viewKey ? pageGraphFocus.focus : blueprintFocus} onDesign={()=>setAdvanced(false)} onActiveBlueprint={onActiveBlueprint} selectedComponentId={selectedId} onComponentSelect={select} key={viewKey} project={project} components={pageComponents} pageId={activePageId ?? ''} commit={commit} assetUrl={assetUrl}/>
   </div></UiReferenceScope>;
   const canvasTools = <>
-    {godot.button}
+    {godot.retry}
     <UiZoomControls viewport={viewport} />
     {selectedFlow && <UiFlowPreviewControls key={flow.scope} project={project} component={selectedFlow} />}
     <UiDesignerPreviewTools key={viewKey} preview={preview} clearSelection={() => select(undefined)} />
@@ -643,9 +649,10 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
       </div>}
       {specialPageKinds[page] && !customLayout && !has(specialPageKinds[page]!) && !(page === 'gallery' && uiHasSystemRepeat(projection.components, 'galleryEntries')) && !(godot.ready && page === 'history' && projection.components.some(item => item.repeat?.source === 'history')) && native(uiPageNames[page], specialPageKinds[page]!, <SpecialPagePreview project={project} page={page} />, {}, 'ui-special-page-native')}
       {motionEditing && <div className="ui-designer-motion-surface" data-designer-motion-slot="surface" ref={mounts.setSurface}/>}
-      {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(designRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner, interactionOnly: godot.ready }, ({ component: base, state, geometry }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base}>{component => {
+      {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(designRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner, interactionOnly: godot.ready }, ({ component: base, state, geometry }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base} enabled={!godot.ready || selectedFlow?.id === base.id}>{component => {
         const values = design.snapshots.get(component.id)?.values;
-        const style = godot.ready ? uiComponentHitStyle(project, component, canvasScale, geometry)
+        const hitOnly = godot.ready && selectedFlow?.id !== component.id;
+        const style = hitOnly ? uiComponentHitStyle(project, component, canvasScale, geometry)
           : uiComponentPreviewStyle(project, component, canvasScale, state, component, geometry, effectiveTheme);
         const behindNativeMenu = nativeBackgroundOwner && (component.id === nativeBackgroundOwner || component.objectId === nativeBackgroundOwner);
         return <div key={component.id} data-component-id={component.id} data-preview-state={state} className={`ui-component ${component.kind} ${selectedSet.has(component.id) ? 'selected' : ''} ${!marquee.previewIds && component.id === alignmentReferenceId ? 'alignment-reference' : ''} ${highlightedId === component.id ? 'highlighted' : ''} ${component.editor?.locked ? 'locked' : ''}`} style={behindNativeMenu ? { ...style, zIndex: -1 } : style}
@@ -654,8 +661,8 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
           {...design.hoverHandlers(component)}
           {...transform.handlers(component.id)}>
           {godot.ready && component.stageDisplay && !isUiStageDisplayActive(component) && <div className="ui-stage-display-guide" data-connected="false"><span>演出显示 · 未连接</span></div>}
-          {(!godot.ready || canvasCollections.has(component.kind)) && <>{component.stageDisplay && <>
-            {geometry && !geometry.clippedOut && designStage && <UiStageDisplaySurface project={project} component={component} width={geometry.width} height={geometry.height}><PlaybackStage project={project} sample={designStage} assetUrl={assetUrl} mapStage={false}/></UiStageDisplaySurface>}
+          {(!hitOnly || canvasCollections.has(component.kind)) && <>{component.stageDisplay && <>
+            {geometry && !geometry.clippedOut && <UiStageDisplaySurface project={project} component={component} width={geometry.width} height={geometry.height}><UiDesignStageSample project={project} position={canvasPreview.stage} assetUrl={assetUrl}/></UiStageDisplaySurface>}
             <div className="ui-stage-display-guide" data-connected={isUiStageDisplayActive(component)}><span>{isUiStageDisplayActive(component) ? '演出显示 · 剧本示例' : '演出显示 · 未连接'}</span></div>
           </>}
           {['saveSlots', 'galleryGrid', 'musicTrackList', 'voiceCollection', 'chapterList', 'flowchart', 'historyList', 'pauseMenu'].includes(component.kind)

@@ -3,6 +3,8 @@ import { canvasCollections, supportsCanvasPage, type GodotCanvasPageRequest } fr
 import { dataTableProblems, referencedDataTables } from '../core/data-table';
 import { linePlaybackPlan, linePreviewSnapshot } from '../core/line-preview';
 import { applyUiRectChanges } from '../core/ui-arrange';
+import { uiAnimationProperties } from '../core/ui-animation';
+import { applyUiPropertySnapshot, uiProperties } from '../core/ui-properties';
 import { confirmationMessageInputId } from '../core/ui-confirmation';
 import { resolveUiDesignControllerPage } from '../core/ui-design-page-preview';
 import { uiSubtreeIds } from '../core/ui-hierarchy';
@@ -24,6 +26,33 @@ import type { GodotMediaRequest } from './godot-visuals';
 
 const actions = new Set<GodotUiAction>(['return', 'close']);
 type Preview = NonNullable<GodotCanvasPageRequest['preview']>;
+
+/** 姿势与试色是设计器的短期覆盖值。先改局部属性，再由游戏的布局解析父级变换、裁切与透明度。 */
+function previewComponents(components: UiComponent[], { motion, colors, tooltipId }: Preview) {
+  if (!motion?.poses.length && !colors?.length && !tooltipId) return components;
+  const poses = new Map(motion?.poses.map(pose => [pose.componentId, pose.values]));
+  const swatches = new Map(colors?.map(color => [color.id, color]));
+  return components.map(item => {
+    const pose = poses.get(item.id), color = swatches.get(item.id);
+    const tooltip = tooltipId === item.id && item.binding === 'tooltip';
+    if (!pose && !color && !tooltip) return item;
+    const copy = { ...item, style: item.style && { ...item.style }, layout: item.layout && { ...item.layout } };
+    if (item.propertyControls) copy.propertyControls = { ...item.propertyControls };
+    if (pose) for (const property of uiAnimationProperties) {
+      const value = pose[property];
+      if (value === undefined) continue;
+      delete copy.propertyControls?.[property];
+      applyUiPropertySnapshot(copy, property, value);
+    }
+    if (color && uiProperties[color.property].color) {
+      if (item.slider) copy.slider = { ...item.slider };
+      if (item.imageEffects) copy.imageEffects = { ...item.imageEffects };
+      applyUiPropertySnapshot(copy, color.property, color.value);
+    }
+    if (tooltip) applyUiPropertySnapshot(copy, 'text', '按钮悬停提示');
+    return copy;
+  });
+}
 
 function withChanges(source: Project, page: UiPageDescriptor, changes: GodotCanvasPageRequest['changes']) {
   if (!changes.length) return source;
@@ -72,7 +101,7 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
   const requireMedia: GodotMediaRequest = (id, kind) => {
     if (kind !== 'audio') media.set(id, kind);
   };
-  const authored = uiPageComponents(project, pageId);
+  const authored = previewComponents(uiPageComponents(project, pageId), preview);
   const controller = resolveUiDesignControllerPage(project, authored, pageId);
   if (!supportsCanvasPage(controller.components, pageId)) throw new Error('此页面需要使用设计画布。');
   const managed = managedListDesign(project, authored, preview.managed);

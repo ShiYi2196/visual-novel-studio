@@ -7,10 +7,20 @@ import { actorKey } from '../core/actor-instance';
 import { VisualEditingSurface, VisualObjectPreview } from './VisualObjectPreview';
 import { ChapterStageLayer } from './ChapterPreview';
 import type { AssetUrl } from './StageEditor';
-import { useContext } from 'react';
+import { useContext, useMemo } from 'react';
+import { uiStagePlan, uiStageStorySample } from '../core/ui-stage-preview';
 import { CompositionEditingContext } from './CompositionEditingContext';
 import { StageViewportPreview } from './StageViewportPreview';
 import { CharacterActorImage } from './CharacterActorImage';
+
+/** 仅在需要本地预览的演出显示区挂载并采样。 */
+export function UiDesignStageSample({ project, position, assetUrl }: {
+  project: Project; position?: { nodeId: string; lineId: string }; assetUrl: AssetUrl;
+}) {
+  const sample = useMemo(() => uiStagePlan([], 0, uiStageStorySample(project, position)).sample,
+    [project, position?.nodeId, position?.lineId]);
+  return <PlaybackStage project={project} sample={sample} assetUrl={assetUrl} mapStage={false}/>;
+}
 
 export function UiStagePreview({project,preview,assetUrl,playing=false}:{project:Project;preview:ReturnType<typeof previewUiLogic>;assetUrl:AssetUrl;playing?:boolean}){
  return <PlaybackStage project={project} sample={preview.stage.sample} assetUrl={assetUrl} playing={playing} editCurrent mapStage={preview.host === 'story'} values={preview.variables} />;
