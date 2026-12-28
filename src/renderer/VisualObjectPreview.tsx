@@ -15,6 +15,7 @@ import type { AssetUrl } from './StageEditor';
 import { GlyphParticlesPreview } from './GlyphParticlesPreview';
 import { ParticleEmissionGuide, useParticleRegionDrag, type ParticleRegionEditing } from './ParticleEmissionGuide';
 import { useTimedGif } from './useTimedGif';
+import { useStoryCanvasDraft } from './useStoryCanvasDraft';
 
 export interface VisualEditing {
   canSelect?: (rootId: string, instanceId: string) => boolean;
@@ -112,6 +113,9 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
   const phase = visualPhasePose(object, elapsed, skipEnter);
   const posePoint = regionEditing ? undefined : point;
   const pose = { ...sampledPose, ...posePoint, x: (posePoint?.x ?? sampledPose.x) + phase.x, opacity: sampledPose.opacity * phase.opacity };
+  useStoryCanvasDraft(regionDraft ? { kind: 'emission', rootId, instanceId: object.instanceId, ...previewRegion }
+    : posePoint ? { kind: 'visual', rootId, instanceId: object.instanceId, x: pose.x, y: pose.y, rotation: pose.rotation,
+      scaleX: pose.scale * (pose.scaleX ?? 1), scaleY: pose.scale * (pose.scaleY ?? 1) } : undefined);
   useLayoutEffect(() => {
     if (!selected) return;
     const measure = () => {

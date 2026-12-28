@@ -26,6 +26,7 @@ import { previewFrameSlot } from '../core/preview-clock';
 import { persistentVideoPreviewEnd, persistentVideoSpans } from '../core/preview-video';
 import { readVideoDuration } from './audio-metadata';
 import { storyCanvasVisibility, useGodotStoryCanvas } from './useGodotStoryCanvas';
+import { StoryCanvasDraftContext, useStoryCanvasDraft } from './useStoryCanvasDraft';
 import { DialoguePreview } from './DialoguePreview';
 import { ChoicePreview } from './UiChoicePreview';
 import { uiChoicePreviewRecords } from '../core/ui-repeat-preview';
@@ -452,9 +453,10 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
   const visibleChoice = performanceRevealed ? nextChoice : choice;
   const options = useMemo(() => visibleChoice && uiChoicePreviewRecords(project, interfaceValues, visibleChoice.id), [visibleChoice, project, interfaceValues]);
   const canvasVisibility = useMemo(() => storyCanvasVisibility(compositionEditing, state, ghost?.before), [compositionEditing, state, ghost?.before]);
-  // 手选参考段落和缺失剧情路径时的补画面只存在于编辑器里。
-  const matchesStoryRoute = !interaction || interactionPreview.automatic && interactionPreview.stage === snapshot.after;
-  const canvasTarget = !suspended && matchesStoryRoute && (active.selected || decision || chapter) ? activeNodeId : undefined;
+  const canvasTarget = !suspended && (active.selected || decision || chapter) ? activeNodeId : undefined;
+  const reference = interactionPreview.reference;
+  const referenceId = interaction && interactionPreview.stage !== snapshot.after
+    ? reference?.lines.length ? reference.id : '' : undefined;
   const hasFollowing = performanceSettings?.onComplete === 'title' || chapter?.next
     || activeNode?.kind === 'passage' && (activeNode.next || activeNode.lines.at(-1)?.id !== line?.id);
   const godot = useGodotStoryCanvas(canvasTarget ? {
@@ -462,8 +464,9 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
     actionCount: elapsed === undefined && active.selected ? active.actionCount : undefined,
     time: (elapsed ?? completedTime) / 1000, completed: elapsed === undefined,
     transitionAt: performanceSample && hasFollowing && !embeddedTimeline ? performanceSample.end / 1000 : undefined,
-    visibility: canvasVisibility,
+    visibility: canvasVisibility, referenceId,
   } : undefined);
+  useStoryCanvasDraft(stageEdit.point && { kind: 'actor', ...stageEdit.point }, godot.preview);
   const renderStage = (routed: boolean) => {
     const chapterLayer = !godot.ready && stageChapter && !compositionEditing?.isolate && <ChapterStageLayer project={project} chapter={stageChapter} assetUrl={assetUrl} playing={playing} values={snapshot.context.variables} />;
     const scene = <VisualEditingSurface><div className="preview-scene-layers"><div className="text-stage-shake" style={{ opacity: ghost ? ghost.type === 'fade' ? ghost.progress < .5 ? 0 : 1 : ghost.progress : 1, mixBlendMode: ghost?.type === 'dissolve' ? 'plus-lighter' : undefined, transform: 'translate(' + (sampled?.shake.x ?? 0) / project.width * 100 + '%, ' + (sampled?.shake.y ?? 0) / project.height * 100 + '%)' }}><div className="text-stage-world" style={{ transform: cameraTransform(state.camera) }}>
@@ -506,11 +509,12 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
     </div>}
     <div className={'text-live-preview' + (splitPreview ? ' preview-performance-split' : '')} ref={bodyRef} style={splitPreview ? split.style : undefined}>
       <div className="preview-playback-pane">
+      <StoryCanvasDraftContext.Provider value={godot.preview}>
       <div className="preview-stage-frame" onClick={skip} style={{ '--preview-aspect': project.width / project.height } as CSSProperties}><div className="preview-stage-viewport" style={{ aspectRatio: `${project.width} / ${project.height}` }}>
       {!(interaction && commit) && godot.surface}
       {performanceSample?.outgoing ? !godot.ready && <div className="preview-performance-transition" data-performance-transition={performanceSettings?.transition?.mode ?? 'none'} style={{ position: 'absolute', inset: 0, zIndex: 100, pointerEvents: 'none', background: '#000000' }}>
         {interfaceVisible && transitionDialogue ? <DialoguePreview project={performanceRevealed && followingLine ? followingProject : story.project} assetUrl={assetUrl} nodeId={performanceRevealed && followingLine ? following?.selection?.nodeId : activeNodeId} speaker={project.characters.find(character => character.id === transitionDialogue.speakerId)?.name} text={transitionDialogue.text} values={performanceRevealed && followingLine ? following?.values ?? shownVariables : shownVariables} look={effectiveTextStyle(project, transitionDialogue)} marks={lineMarks(transitionDialogue)} stagePageActive={!!performanceRevealed && !!followingLine && !followingLine.silent} renderStage={renderTransitionStage} /> : renderTransitionStage(false)}
-      </div> : chapter ? !godot.ready && <StageViewportPreview project={project}><ChapterStage project={project} node={chapter} assetUrl={assetUrl} playing={playing} elapsed={chapterTime} values={snapshot.context.variables} /></StageViewportPreview> : interaction && commit ? <InteractionStage key={interaction.id} project={project} node={interaction} preview={interactionPreview} canvas={godot} commit={commit} assetUrl={assetUrl} moduleStage={moduleStage} editable={editing && canEdit} /> : <div onGotPointerCapture={godot.onGotPointerCapture} data-godot-active={godot.ready || undefined} className={`text-stage ${actorEdit ? 'editing' : ''}`} style={{ aspectRatio: `${project.width} / ${project.height}`, backgroundColor: godot.ready ? 'transparent' : '#000000' }} onDragOver={event => { if (editing && (event.dataTransfer.types.includes('application/vns-asset') || event.dataTransfer.types.includes('application/vns-character'))) event.preventDefault(); }} onDrop={sheetActive ? undefined : stageEdit.drop}>
+      </div> : chapter ? !godot.ready && <StageViewportPreview project={project}><ChapterStage project={project} node={chapter} assetUrl={assetUrl} playing={playing} elapsed={chapterTime} values={snapshot.context.variables} /></StageViewportPreview> : interaction && commit ? <InteractionStage key={interaction.id} project={project} node={interaction} preview={interactionPreview} canvas={godot} commit={commit} assetUrl={assetUrl} moduleStage={moduleStage} editable={editing && canEdit} /> : <div data-godot-active={godot.ready || undefined} className={`text-stage ${actorEdit ? 'editing' : ''}`} style={{ aspectRatio: `${project.width} / ${project.height}`, backgroundColor: godot.ready ? 'transparent' : '#000000' }} onDragOver={event => { if (editing && (event.dataTransfer.types.includes('application/vns-asset') || event.dataTransfer.types.includes('application/vns-character'))) event.preventDefault(); }} onDrop={sheetActive ? undefined : stageEdit.drop}>
         {interfaceVisible && !leftLine && line && ((!line.silent && !waitingForText) || previousDialogue) ? <DialoguePreview interactionOnly={godot.ready} project={story.project} assetUrl={assetUrl} nodeId={activeNodeId} speaker={speaker?.name} text={text} values={shownVariables} revealing={playing && reveal !== undefined && reveal < revealPlan.seconds} look={textLook} marks={shownMarks} exit={lineExit && reveal !== undefined && reveal >= revealPlan.seconds + readingHold ? reveal - revealPlan.seconds - readingHold : undefined} reveal={reveal !== undefined && reveal < revealPlan.seconds ? reveal : undefined} stagePageActive={!line.silent} renderStage={renderStage} onPlaceText={canEdit && !playing && !waitingForText && !previousDialogue && active.selected ? placement => { const { nodeId, lineId } = active.selected!; commit!('画面文字位置', draft => { const target = findLine(draft, nodeId, lineId); if (target) target.textPresentation = { ...target.textPresentation, ...placement }; }); } : undefined} /> : renderStage(false)}
       </div>}
       {!godot.ready && visibleChoice && options && !compositionEditing?.isolate && <div className="ui-choice-native story-choice-preview" role="group" aria-label="玩家选择">
@@ -519,6 +523,7 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
       </div>}
       {!godot.ready && hud && interfaceVisible && <StoryHudPreview project={project} scene={hud} assetUrl={assetUrl} />}
       </div></div>
+      </StoryCanvasDraftContext.Provider>
       {embeddedTimeline ? <TimelinePlayerTransport monitor={monitorRef} current={(elapsed ?? completedTime) / 1000} duration={(performanceSettings ? performanceEnd : Math.max(baseTotal, audioUntil, videoUntil)) / 1000} width={project.width} height={project.height} playing={playing} disabled={(!line && !chapter) || suspended}
         onPlayback={playing ? pause : play} onStop={stop} onSeek={seconds => seekTo(seconds * 1000)} onNotice={onNotice} actions={<>{godot.retry}{routePicker}{suspendControl}{headerActions}</>} /> : <div className="preview-control-strip" onKeyDown={event=>{if(event.code!=='Space'||!(event.target instanceof HTMLInputElement)||event.target.type!=='range')return;event.preventDefault();event.stopPropagation();if(!event.repeat)(playing?pause:play)();}}>
       <div className="preview-playback-status" aria-live="polite"><span>{chapter ? playing ? '章节演出中' : phase === 'finished' ? '章节预览结束' : '章节演出' : editing ? interaction ? '编辑互动区域' : '编辑舞台' : interaction ? '互动预览' : phase === 'actions' ? '演出中' : phase === 'dialogue' ? '台词中' : phase === 'finished' ? '预览结束' : ''}</span>{active.sourceLine && <span className="preview-source-position">第 {active.sourceLine} 行</span>}</div>

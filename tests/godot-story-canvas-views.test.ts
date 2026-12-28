@@ -69,6 +69,49 @@ test('同向拖动合并请求且持续显示画布，反向后丢弃迟到的�
   queue.close();
 });
 
+test('拖动同一时刻只传临时姿势，取消丢弃迟到回包，松手切换到已提交的工程', async () => {
+  const { queue, sample, requests, painted, visible, finish } = fixture();
+  const owner = {};
+  const pose = { kind: 'actor', id: 'actor-number:hero:2', x: .3, y: .7 } as const;
+  queue.push(sample); await tick(); finish(); await tick();
+  queue.preview(owner, pose); await tick();
+  assert.deepEqual(requests[1].draft, pose);
+  assert.equal(requests[1].project, undefined);
+  queue.preview(owner, { ...pose, x: .4 });
+  queue.preview(owner, { ...pose, x: .5 });
+  finish(); await tick();
+  assert.equal(requests[2].draft?.x, .5);
+  queue.preview({}, undefined);
+  queue.preview(owner, undefined);
+  finish(); await tick();
+  assert.equal(requests[3].draft, undefined);
+  assert.deepEqual(painted, [1, 2]);
+  finish(); await tick();
+  queue.preview(owner, pose); await tick();
+  queue.preview(owner, undefined);
+  const edited = { ...sample, project: { ...sample.project } };
+  queue.push(edited);
+  assert.ok(visible());
+  finish(); await tick();
+  assert.equal(requests[5].project, edited.project);
+  assert.equal(requests[5].draft, undefined);
+  finish(); await tick();
+  assert.deepEqual(painted, [1, 2, 4, 6]);
+  queue.close();
+});
+
+test('同一互动节点切换无参考、手选和自动路线时不显示上一份回包', async () => {
+  const { queue, sample, requests, painted, finish } = fixture();
+  const automatic = { ...sample, targetId: 'inspect', lineId: undefined };
+  queue.push({ ...automatic, referenceId: '' }); await tick();
+  queue.push({ ...automatic, referenceId: 'coast' }); finish(); await tick();
+  queue.push(automatic); finish(); await tick();
+  finish(); await tick();
+  assert.deepEqual(requests.map(request => request.referenceId), ['', 'coast', undefined]);
+  assert.deepEqual(painted, [3]);
+  queue.close();
+});
+
 test('连续播放允许在途帧显示，回绕、暂停和关闭淘汰迟到的回包', async () => {
   const { queue, sample, requests, painted, errors, visible, finish } = fixture();
   const play = (time: number) => queue.push({ ...sample, time, playing: true });
