@@ -145,6 +145,16 @@ export class GodotCanvas {
 
   constructor(private readonly resources: string, private readonly development: boolean, private readonly capture: Capture) {}
 
+  openProject() {
+    // 只有从未被编辑视图领用的进程可以从项目中心交给新工程。
+    if (this.reserved) {
+      this.reserved.timer.refresh();
+      return;
+    }
+    void this.stop();
+    this.warmUp();
+  }
+
   /** 打开工程期间并行加载引擎和脚本。只有真正绘制时才接收工程、读取素材。 */
   warmUp() {
     if (this.sessions.size) return;
