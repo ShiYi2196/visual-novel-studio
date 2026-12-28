@@ -2,8 +2,11 @@ import type { UiScriptBehavior } from './behavior-script-schema';
 import { blueprintNodeDefaults, blueprintPin, connectBlueprintPins, synchronizeBlueprintNodeValuePins } from './blueprint';
 import { availableBlueprintName } from './blueprint-names';
 import { addRuntimeFieldParameter, prepareRuntimeBlueprint } from './game-runtime-blueprint-authoring';
+import { runtimeBehaviorDispatch } from './game-runtime-dispatch';
 import { makeId, type BlueprintGraph, type Project } from './model';
+import { copyParameter, parameterSetFor, pasteParameter } from './parameter-sets';
 import { requireProjectFormat, storyObjectsProjectFormat } from './project-format';
+import { rewriteReferences, uiScriptBehaviorShape, visitReferences } from './project-references';
 import { projectGraphs } from './project-resources';
 import { maxStoryComponents, maxStoryObjects, storyObjectKey, storyObjectTargetSchema, type StoryObject, type StoryObjectTarget } from './story-object-schema';
 import { storyObjectGraphProblem, storyObjectOptions } from './story-objects';
@@ -47,6 +50,54 @@ function prepareStoryMount(project: Project, input: StoryObjectTarget, graphId: 
 
 export function attachStoryObjectBlueprint(project: Project, target: StoryObjectTarget, graphId: string) {
   return prepareStoryMount(project, target, graphId, {})(project);
+}
+
+export function writableStoryParameters(behavior: UiScriptBehavior) {
+  const ids = new Set<string>();
+  visitReferences(behavior, uiScriptBehaviorShape, reference => {
+    if (reference.kind === 'variable' && reference.writes) ids.add(reference.id);
+  });
+  return ids;
+}
+
+type StoryComponentSource = { objectId: string; componentId: string; graphId: string };
+
+/** 复用定义和消息通道。只在候选工程中创建参数、挂载和宿主，整笔通过检查后一起提交。 */
+export function copyStoryObjectComponent(project: Project, source: StoryComponentSource, target: StoryObjectTarget,
+  bindings: 'independent' | 'shared' = 'independent') {
+  const owner = project.storyObjects?.find(object => object.id === source.objectId);
+  const component = owner?.components.find(item => item.id === source.componentId);
+  if (!owner || !component || component.graphId !== source.graphId) throw new Error('来源组件已变化，请重新选择。');
+  const key = storyObjectKey(target);
+  if (key === storyObjectKey(owner.target)) throw new Error('请选择另一个对象接收组件。');
+  checkedTarget(project, owner.target);
+  const candidate: Project = {
+    ...project, variables: [...project.variables],
+    storyObjects: project.storyObjects?.map(object => storyObjectKey(object.target) === key
+      ? { ...object, components: [...object.components] } : object),
+  };
+  const { object, behavior } = attachStoryObjectBlueprint(candidate, target, component.graphId);
+  const copies = new Map<string, string>();
+  if (bindings === 'independent') {
+    for (const id of writableStoryParameters(component)) {
+      const variable = project.variables.find(item => item.id === id);
+      if (!variable) throw new Error('来源组件的参数已不存在，请先重新绑定。');
+      const copy = pasteParameter(candidate, copyParameter(project, id), parameterSetFor(project, variable).id);
+      copies.set(id, copy.variableId!);
+    }
+  }
+  // 同一参数在列表、按值读取和读写字段中可能出现多次，全部指向同一个副本。
+  const copy = rewriteReferences(component, uiScriptBehaviorShape, reference =>
+    reference.kind === 'variable' ? copies.get(reference.id) : undefined);
+  Object.assign(behavior, copy, { id: behavior.id });
+  const { problems } = runtimeBehaviorDispatch(candidate, '在场', [
+    { id: object.id, name: object.id, behaviors: [{ ...behavior, enabled: true }] },
+  ]);
+  if (problems.length) throw new Error(problems[0].message);
+  project.storyObjects = candidate.storyObjects;
+  project.schemaVersion = candidate.schemaVersion;
+  if (copies.size) project.variables = candidate.variables;
+  return { object, behavior };
 }
 
 function configurePresence(project: Project, graph: BlueprintGraph) {
