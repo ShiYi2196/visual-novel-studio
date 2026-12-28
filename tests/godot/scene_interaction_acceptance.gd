@@ -130,7 +130,7 @@ func _run() -> void:
 		_tap(KEY_SPACE)
 	else:
 		_tap(KEY_F3)
-		_check(_player.stage._toolbar._notice.text.contains("已读取快存"), "冷启动未读取快存")
+		_check(_player.stage._notice.label.text.contains("已读取快存"), "冷启动未读取快存")
 	_area()
 	if _failed:
 		return

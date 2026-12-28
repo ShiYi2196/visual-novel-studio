@@ -25,6 +25,7 @@ import { UiDesignerMotionProvider, useUiDesignerMotionMounts } from './UiDesigne
 import { UiDesignerOverlayControls, UiDesignerPreviewTools, useUiDesignerPreview } from './UiDesignerPreview';
 import { useUiDesignerProjection, useUiDesignerRows } from './UiDesignerProjection';
 import { useGodotCanvas } from './useGodotCanvas';
+import { canvasCollections } from '../core/godot-canvas';
 import { editableUiComponent, effectiveUiComponents, localUiComponents, uiComponentLimit, type Diagnostic, type Project, type UiComponent } from '../core/model';
 import { requireProjectFormat, uiConfirmationProjectFormat } from '../core/project-format';
 import type { UiAuthorStateProperty } from '../core/ui-author-state';
@@ -339,8 +340,14 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     } catch (error) { setHierarchyError((error as Error).message); return false; }
   };
   const designRows = useUiDesignerRows(project, design, transform.preview);
-  const godot = useGodotCanvas(project, page === 'custom' && !advanced && !motionEditing && !overlayCanvas && !redirectPersistent
-    ? activePageId : undefined, designRows, transform.preview);
+  const godot = useGodotCanvas(project, !advanced && !motionEditing && !redirectPersistent && !collectionPart ? activePageId : undefined,
+    designRows, transform.preview, {
+      saveMode: page === 'save' ? savePreviewMode : undefined, filled: page === 'save' ? preview.saveFilled : undefined,
+      message: preview.bindings.confirmation,
+      managed: design.managedSelection,
+      stage: design.hasStageDisplay && storyPosition?.nodeId && storyPosition.lineId
+        ? { nodeId: storyPosition.nodeId, lineId: storyPosition.lineId } : undefined,
+    });
   const partScope = useMemo(() => uiCanvasPartScope(pageComponents, selectedId), [pageComponents, selectedId]);
   const openComponentPart = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!partScope.owners.size || event.button !== 0 || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('[data-resize-handle]')) return;
@@ -603,8 +610,8 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     }}>
       {overlayCanvas && <UiOverlayReference project={project} page={preview.reference} assetUrl={assetUrl} scale={canvasScale} />}
       {page === 'chapterTitle' && <ChapterBackdrop presentation={chapter.presentation} assetUrl={assetUrl} />}
+      {(!godot.ready || page !== 'custom') && !overlayCanvas && page !== 'chapterTitle' && previewBackground && <img className="stage-background" src={assetUrl(previewBackground)} alt="界面背景" draggable={false} style={{ opacity: pageSettings?.backgroundOpacity ?? 1 }} />}
       {godot.surface}
-      {!godot.ready && !overlayCanvas && page !== 'chapterTitle' && previewBackground && <img className="stage-background" src={assetUrl(previewBackground)} alt="界面背景" draggable={false} style={{ opacity: pageSettings?.backgroundOpacity ?? 1 }} />}
       {page === 'main' && !customLayout && <>
         <div className="ui-menu-shade" />
         {!has('text', 'title') && nativeText('title', project.name, 'ui-title-native', { fontSize: Math.min(48, Math.max(28, effectiveTheme.fontSize + 8)) })}
@@ -634,7 +641,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
         {standardPreferenceChoices.filter(group => preferenceInfo(project, group.preference).visible).map(group => <div key={group.preference}><h4>{group.title}</h4><div className={`ui-preference-options${group.preference === 'windowSize' ? ' ui-preference-size-options' : ''}`}>{group.options.map(option => <span key={String(option.value)}>{projection.components.some(component => replacesPreferenceOption(component, group.preference, option.value)) ? <div className="ui-native-region ui-replaced-placeholder">{option.label}</div> : native(option.label, 'button', option.label, { action: 'setPlayerPreference', preference: group.preference, preferenceValue: option.value, text: option.label })}</span>)}</div></div>)}
         {!hasPreferenceAction('resetPreferences') && <div className="ui-preference-options">{native('恢复初始设置', 'button', '恢复初始设置', { action: 'resetPreferences', text: '恢复初始设置' })}</div>}
       </div>}
-      {specialPageKinds[page] && !customLayout && !has(specialPageKinds[page]!) && !(page === 'gallery' && uiHasSystemRepeat(projection.components, 'galleryEntries')) && native(uiPageNames[page], specialPageKinds[page]!, <SpecialPagePreview project={project} page={page} />, {}, 'ui-special-page-native')}
+      {specialPageKinds[page] && !customLayout && !has(specialPageKinds[page]!) && !(page === 'gallery' && uiHasSystemRepeat(projection.components, 'galleryEntries')) && !(godot.ready && page === 'history' && projection.components.some(item => item.repeat?.source === 'history')) && native(uiPageNames[page], specialPageKinds[page]!, <SpecialPagePreview project={project} page={page} />, {}, 'ui-special-page-native')}
       {motionEditing && <div className="ui-designer-motion-surface" data-designer-motion-slot="surface" ref={mounts.setSurface}/>}
       {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(designRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner, interactionOnly: godot.ready }, ({ component: base, state, geometry }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base}>{component => {
         const values = design.snapshots.get(component.id)?.values;
@@ -642,10 +649,12 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
           : uiComponentPreviewStyle(project, component, canvasScale, state, component, geometry, effectiveTheme);
         const behindNativeMenu = nativeBackgroundOwner && (component.id === nativeBackgroundOwner || component.objectId === nativeBackgroundOwner);
         return <div key={component.id} data-component-id={component.id} data-preview-state={state} className={`ui-component ${component.kind} ${selectedSet.has(component.id) ? 'selected' : ''} ${!marquee.previewIds && component.id === alignmentReferenceId ? 'alignment-reference' : ''} ${highlightedId === component.id ? 'highlighted' : ''} ${component.editor?.locked ? 'locked' : ''}`} style={behindNativeMenu ? { ...style, zIndex: -1 } : style}
+          data-godot-collection={godot.ready && canvasCollections.has(component.kind) ? true : undefined}
           title={component.kind === 'button' ? uiTooltip(component) || undefined : undefined}
           {...design.hoverHandlers(component)}
           {...transform.handlers(component.id)}>
-          {!godot.ready && <>{component.stageDisplay && <>
+          {godot.ready && component.stageDisplay && !isUiStageDisplayActive(component) && <div className="ui-stage-display-guide" data-connected="false"><span>演出显示 · 未连接</span></div>}
+          {(!godot.ready || canvasCollections.has(component.kind)) && <>{component.stageDisplay && <>
             {geometry && !geometry.clippedOut && designStage && <UiStageDisplaySurface project={project} component={component} width={geometry.width} height={geometry.height}><PlaybackStage project={project} sample={designStage} assetUrl={assetUrl} mapStage={false}/></UiStageDisplaySurface>}
             <div className="ui-stage-display-guide" data-connected={isUiStageDisplayActive(component)}><span>{isUiStageDisplayActive(component) ? '演出显示 · 剧本示例' : '演出显示 · 未连接'}</span></div>
           </>}

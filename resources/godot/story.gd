@@ -423,7 +423,7 @@ func _status() -> void:
 	if _audio is Audio:
 		_audio.set_ui_paused(stopped)
 	var can_back := _history.size() > (1 if _waiting in CHECKPOINTS else 0)
-	_stage.set_status(stopped, can_back, "蓝图断点 · 在编辑器中单步或继续" if trace.paused else "")
+	_stage.set_status(stopped, can_back)
 	if _startup.active():
 		_stage.set_reading("", "startupPage" if _waiting == "gamePage" else "startup", _startup.can_skip(), false)
 	else:

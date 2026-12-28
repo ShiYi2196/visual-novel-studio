@@ -1,11 +1,12 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Boxes, ExternalLink, Plus, Timer, ToggleRight, Trash2, Workflow, X } from 'lucide-react';
+import { AlertTriangle, Boxes, Copy, ExternalLink, Plus, Timer, ToggleRight, Trash2, Workflow, X } from 'lucide-react';
 import { actorKey } from '../core/actor-instance';
 import type { UiScriptBehavior } from '../core/behavior-script-schema';
 import { errorMessage } from '../core/error-message';
 import { linePreviewSnapshot, type PreviewSelection, type PreviewStage } from '../core/line-preview';
-import type { Project } from '../core/model';
-import { attachStoryObjectBlueprint, createStoryObjectBlueprint, createStoryObjectParameter, removeStoryObjectComponent, retargetStoryObject } from '../core/story-object-authoring';
+import type { BlueprintGraph, Project } from '../core/model';
+import { attachStoryObjectBlueprint, copyStoryObjectComponent, createStoryObjectBlueprint, createStoryObjectParameter,
+  removeStoryObjectComponent, retargetStoryObject, writableStoryParameters } from '../core/story-object-authoring';
 import { createStoryObjectLink, type StoryObjectLinkRequest } from '../core/story-object-link';
 import { maxStoryComponents, maxStoryObjects, storyObjectKey, type StoryObjectTarget } from '../core/story-object-schema';
 import { storyObjectDefinitions, storyObjectOptions, storyObjectProblems } from '../core/story-objects';
@@ -73,9 +74,50 @@ function objectDirectory(project: Project, nodeId?: string, lineId?: string, sta
     const messages = object ? [...problems.get(object.id) ?? []] : [];
     const names = object?.components.map(component => graphs.get(component.graphId)?.name) ?? [];
     const keywords = searchText([option.label, ...names].join(' '));
-    return { ...option, key, object, group, keywords, messages };
+    const full = object ? object.components.length >= maxStoryComponents : owners.size >= maxStoryObjects;
+    return { ...option, key, object, group, keywords, messages, full };
   });
   return { options, graphs, definitions: storyObjectDefinitions(project), position, hostLabels };
+}
+
+type DirectoryRow = ReturnType<typeof objectDirectory>['options'][number];
+
+function CopyComponentFields({ component, graph, options, onCopy }: {
+  component: UiScriptBehavior; graph: BlueprintGraph; options: DirectoryRow[];
+  onCopy: (target: DirectoryRow, bindings: 'independent' | 'shared') => void;
+}) {
+  const [key, setKey] = useState('');
+  const [shared, setShared] = useState(false);
+  const target = options.find(option => option.key === key);
+  const count = writableStoryParameters(component).size;
+  const channels = graph.componentDefinition?.capabilities;
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { panel.current?.scrollIntoView({ block: 'nearest' }); }, [target]);
+  if (!options.some(option => !option.full)) return <p role="status">请先添加其他对象，或为目标腾出组件位置。</p>;
+  return <div className="story-component-copy" ref={panel}>
+    <div className="story-link-row">
+      <label className="story-link-wide">复制目标
+        <select value={target?.key ?? ''} onChange={event => setKey(event.currentTarget.value)}>
+          <option value="">选择其他对象…</option>
+          {groups.map(group => {
+            const rows = options.filter(option => option.group === group);
+            return rows.length > 0 && <optgroup key={group} label={group}>{rows.map(row =>
+              <option key={row.key} value={row.key} disabled={row.full}>{row.label}{row.full && '（已达上限）'}</option>)}</optgroup>;
+          })}
+        </select>
+      </label>
+      {count > 0 && <label>可写参数
+        <select value={shared ? 'shared' : 'independent'} onChange={event => setShared(event.currentTarget.value === 'shared')}>
+          <option value="independent">新建副本（{count}）</option>
+          <option value="shared">共用原参数</option>
+        </select>
+      </label>}
+      <button type="button" className="primary" disabled={!target || target.full}
+        onClick={() => target && onCopy(target, shared ? 'shared' : 'independent')}>确认复制</button>
+    </div>
+    <p>共用组件定义，字段可单独修改。{(!!channels?.emits?.length || !!channels?.receives?.length) && '新实例沿用原有收发消息。'}
+      {target?.object?.components.some(item => item.graphId === graph.id) && '目标已使用此定义，将再添加一个实例。'}</p>
+  </div>;
 }
 
 export function StoryObjectDialog(props: StoryObjectDialogProps) {
@@ -93,6 +135,7 @@ function StoryObjectEditor({ project, commit, openBlueprint, close, nodeId, line
     return { key: initial?.key, objectId: initial?.object?.id };
   });
   const [focusId, setFocusId] = useState(componentId);
+  const [copyId, setCopyId] = useState<string>();
   const [query, setQuery] = useState('');
   const [graphId, setGraphId] = useState('');
   const [replacementKey, setReplacementKey] = useState('');
@@ -110,7 +153,7 @@ function StoryObjectEditor({ project, commit, openBlueprint, close, nodeId, line
   const choice = definitions.find(graph => graph.id === graphId);
   const search = searchText(query);
   const matches = options.filter(option => option.keywords.includes(search));
-  const full = object ? object.components.length >= maxStoryComponents : (project.storyObjects?.length ?? 0) >= maxStoryObjects;
+  const full = !!selected?.full;
 
   useLayoutEffect(() => {
     activeRow.current?.scrollIntoView({ block: 'nearest' });
@@ -130,6 +173,7 @@ function StoryObjectEditor({ project, commit, openBlueprint, close, nodeId, line
   const select = (key: string, ownerId?: string, mountId?: string) => {
     setSelection({ key, objectId: ownerId });
     setFocusId(mountId);
+    setCopyId(undefined);
     setGraphId('');
     setReplacementKey('');
     setError('');
@@ -189,6 +233,19 @@ function StoryObjectEditor({ project, commit, openBlueprint, close, nodeId, line
       if (!current || current.graphId !== component.graphId) throw new Error('在场组件已变化，请重新选择。');
       edit(current);
     }, separate);
+  };
+  const copyComponent = (component: UiScriptBehavior, target: DirectoryRow, bindings: 'independent' | 'shared') => {
+    if (!object || target.full) return;
+    const source = { objectId: object.id, componentId: component.id, graphId: component.graphId };
+    let ownerId = '', mountId = '';
+    if (update('复制在场组件', draft => {
+      const added = copyStoryObjectComponent(draft, source, target.target, bindings);
+      ownerId = added.object.id;
+      mountId = added.behavior.id;
+    })) {
+      setQuery('');
+      select(target.key, ownerId, mountId);
+    }
   };
 
   return <WorkbenchDialog label="在场组件" onCancel={close} isolateEscape projectShortcuts>
@@ -268,9 +325,14 @@ function StoryObjectEditor({ project, commit, openBlueprint, close, nodeId, line
                         editComponent(component, '切换在场组件状态', current => { if (enabled) delete current.enabled; else current.enabled = false; });
                       }} />启用</label>
                       {graph && !graph.script && <button type="button" className="small-button" title="修改蓝图会影响所有使用它的对象" onClick={() => showBlueprint(graph.id)}><ExternalLink size={13} />打开蓝图</button>}
+                      {graph && !selected.missing && <button type="button" className="small-button" aria-expanded={copyId === component.id}
+                        onClick={() => setCopyId(copyId === component.id ? undefined : component.id)}><Copy size={13} />复制到…</button>}
                       <IconButton title={`移除${title}`} onClick={() => update('移除在场组件', draft => removeStoryObjectComponent(draft, object.id, component.id))}><Trash2 size={14} /></IconButton>
                     </div>
                   </header>
+                  {graph && !selected.missing && copyId === component.id && <CopyComponentFields component={component} graph={graph}
+                    options={options.filter(option => !option.missing && option.key !== selected.key)}
+                    onCopy={(target, bindings) => copyComponent(component, target, bindings)} />}
                   {graph && graph.componentDefinition?.version === 2 && <>
                     {!!events.length && <ul className="game-runtime-event-list" aria-label="在场组件事件">{events.map(event => <li key={event.id}>
                       {storyEventNames[event.event] ?? '不支持的事件'}{event.event === 'timer' ? ` · 每 ${event.intervalSeconds ?? 1} 秒` : event.message ? ` · ${event.message}` : ''}

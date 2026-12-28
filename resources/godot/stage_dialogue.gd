@@ -392,9 +392,7 @@ func _update_hint() -> void:
 		var values: Dictionary = _state.variables if _state != null else {}
 		_rich_text.indicate(_page.indicator, values, (_prompt or _can_advance) and not _typing and not leaving)
 		return
-	if _paused:
-		_hint.text = "已暂停，按 F6 继续"
-	elif _rich_text.motion != null and _rich_text.motion.leaving >= 0.0:
+	if _rich_text.motion != null and _rich_text.motion.leaving >= 0.0:
 		_hint.text = "空格跳过退场    H 隐藏"
 	elif not _can_advance and not _typing:
 		_hint.text = "演出中    H 隐藏"

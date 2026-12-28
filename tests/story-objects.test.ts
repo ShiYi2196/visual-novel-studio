@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { storyObjectsFixture } from '../scripts/lib/story-objects-fixture';
 import { godotComponentsFixture } from '../scripts/lib/godot-components-fixture';
-import { blueprintNodeDefaults } from '../src/core/blueprint';
+import { blueprintNodeDefaults, blueprintPin } from '../src/core/blueprint';
 import { blueprintUsages } from '../src/core/blueprint-usages';
 import { editableComponentMounts, hasComponentMounts } from '../src/core/component-mounts';
 import { addGameRuntimeObject } from '../src/core/game-runtime';
@@ -13,8 +13,10 @@ import { changeParameterKind, parameterUsages, removeParameter } from '../src/co
 import { projectDraftSchema } from '../src/core/project-draft-schema';
 import { pageAndBindingFormat, storyObjectsProjectFormat, UnsupportedProjectFormatError, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { rewriteScopedProjectIdentity, scopedReferenceUses } from '../src/core/project-references';
-import { attachStoryObjectBlueprint, createStoryObjectBlueprint, createStoryObjectParameter, removeStoryObjectComponent, retargetStoryObject } from '../src/core/story-object-authoring';
-import { storyObjectKey } from '../src/core/story-object-schema';
+import { attachStoryObjectBlueprint, copyStoryObjectComponent, createStoryObjectBlueprint, createStoryObjectParameter, removeStoryObjectComponent, retargetStoryObject } from '../src/core/story-object-authoring';
+import { createStoryObjectLink, storyObjectLinks } from '../src/core/story-object-link';
+import { maxStoryComponents, maxStoryObjects, storyObjectKey } from '../src/core/story-object-schema';
+import { addSceneObject } from '../src/core/scene-world';
 import { storyObjectBehaviorDispatch, storyObjectDefinitions, storyObjectOptions, storyObjectProblems } from '../src/core/story-objects';
 import { setUiBehaviorDefinition } from '../src/core/ui-behavior-definition';
 import { validateProject } from '../src/core/validate';
@@ -92,6 +94,101 @@ test('场景和道具复用同一图，创建独立参数，引用能定位、�
   assert.equal(hasComponentMounts(project, first.graph.id), false);
   assert.equal(project.blueprints.length, 1);
   assert.equal(project.variables.length, 1);
+});
+
+test('复制授予读写的参数时保留列表顺序和字段间关联，按值读取跟随副本，常量与只读参数保持原值', () => {
+  const { project, scene, visual } = prepare();
+  const { object, behavior, graph, variableId } = createStoryObjectBlueprint(project, scene, 'timer');
+  assert.ok(variableId && graph.componentDefinition?.fields);
+  project.variables[0].initial = 15;
+  project.variables.push({ id: 'speed', name: '速度', type: 'number', initial: 3, persistent: false });
+  graph.exposedInputs.push(blueprintPin('values', '时间列表', 'input', 'list'), blueprintPin('peek', '读秒', 'input', 'number'),
+    blueprintPin('caption', '显示文字', 'input', 'string'), blueprintPin('rate', '倍率', 'input', 'number'));
+  graph.componentDefinition.fields.values = { type: 'list', itemType: 'variable', variableType: 'number', access: 'readWrite' };
+  behavior.inputs.values = { source: 'list', itemType: 'variable', values: [variableId, variableId], access: 'readWrite' };
+  behavior.inputs.peek = { source: 'parameter', parameterId: variableId };
+  behavior.inputs.caption = { source: 'constant', value: variableId };
+  behavior.inputs.rate = { source: 'parameter', parameterId: 'speed' };
+  behavior.enabled = false;
+  const source = { objectId: object.id, componentId: behavior.id, graphId: graph.id };
+  const before = structuredClone(behavior);
+  const history = new ProjectEditHistory(project, { allow: () => true, reset() {} }, () => {});
+  history.commit('复制在场计时器', draft => { copyStoryObjectComponent(draft, source, visual); }, { separate: true });
+  const saved = parseProject(JSON.parse(JSON.stringify(history.project))).project;
+  assert.equal(saved.variables.length, 3);
+  const independent = saved.variables[2];
+  assert.equal(independent.initial, 15);
+  assert.notEqual(independent.id, variableId);
+  const copy = saved.storyObjects![1].components[0];
+  assert.notEqual(copy.id, source.componentId);
+  assert.equal(copy.enabled, false);
+  assert.deepEqual(copy.inputs, { ...before.inputs, seconds: { source: 'variable', variableId: independent.id, access: 'readWrite' },
+    values: { source: 'list', itemType: 'variable', values: [independent.id, independent.id], access: 'readWrite' },
+    peek: { source: 'parameter', parameterId: independent.id } });
+  assert.deepEqual(saved.storyObjects![0].components[0], before);
+  history.undo();
+  assert.deepEqual(history.project, project);
+  history.redo();
+  assert.deepEqual(history.project.storyObjects, saved.storyObjects);
+  const shared = copyStoryObjectComponent(saved, source, visual, 'shared');
+  assert.equal(saved.variables.length, 3);
+  assert.equal(shared.object.components.length, 2);
+  assert.deepEqual(shared.behavior.inputs, before.inputs);
+  assert.notEqual(shared.behavior.inputs.values, saved.storyObjects![0].components[0].inputs.values);
+});
+
+test('已有联动的接收组件复制到场景实体后独立计数，其他组件与两端原有连线保留', () => {
+  const { project: initial, scene, visual } = prepare();
+  const entity = { ...scene, entityId: 'lamp' };
+  const project = addSceneObject(initial, scene.sceneId, { id: entity.entityId, name: '灯' });
+  const { sender, receiver, variableId } = createStoryObjectLink(project, { event: 'show', operation: 'increment', sender: visual, receiver: scene });
+  const existing = createStoryObjectBlueprint(project, entity, 'presence');
+  const source = { objectId: receiver.object.id, componentId: receiver.behavior.id, graphId: receiver.graph.id };
+  const { object, behavior } = copyStoryObjectComponent(project, source, entity);
+  assert.equal(object.id, existing.object.id);
+  assert.equal(object.components[0], existing.behavior);
+  assert.deepEqual(storyObjectLinks(project, visual)[0].peers.map(peer => peer.mountId), [source.componentId, behavior.id]);
+  assert.equal(storyObjectLinks(project, entity)[0].peers[0].mountId, sender.behavior.id);
+  assert.deepEqual(storyObjectProblems(project), []);
+  const binding = behavior.inputs.result;
+  assert.ok(binding.source === 'variable' && binding.variableId !== variableId);
+  const passage = project.nodes.find(node => node.kind === 'passage')!;
+  const sample = () => linePreviewSnapshot(project, { nodeId: passage.id, lineId: passage.lines[0].id }).context.variables;
+  const values = sample();
+  assert.deepEqual([values[variableId], values[binding.variableId]], [1, 1]);
+  behavior.enabled = false;
+  const disabled = sample();
+  assert.deepEqual([disabled[variableId], disabled[binding.variableId]], [1, 0]);
+});
+
+test('失效来源、同一目标、错误权限、缺失参数及容量冲突均不会留下参数或半个挂载', () => {
+  const { project, scene, visual } = prepare();
+  const { object, behavior, graph } = createStoryObjectBlueprint(project, scene, 'timer');
+  const source = { objectId: object.id, componentId: behavior.id, graphId: graph.id };
+  const reject = (action: () => void, match: RegExp) => {
+    const before = structuredClone(project);
+    assert.throws(action, match);
+    assert.deepEqual(project, before);
+  };
+  const copy = () => copyStoryObjectComponent(project, source, visual);
+  reject(() => copyStoryObjectComponent(project, source, scene), /另一个/);
+  reject(() => copyStoryObjectComponent(project, { ...source, graphId: 'stale' }, visual), /已变化/);
+  reject(() => copyStoryObjectComponent(project, source, { ...visual, instanceId: 'gone' }), /已不存在/);
+  const input = behavior.inputs.seconds;
+  assert.ok(input.source === 'variable');
+  input.access = 'read';
+  reject(copy, /允许修改/);
+  input.access = 'readWrite';
+  behavior.inputs.orphan = { source: 'variable', variableId: 'removed', access: 'readWrite' };
+  reject(copy, /参数已不存在/);
+  delete behavior.inputs.orphan;
+  const other = attachStoryObjectBlueprint(project, visual, graph.id);
+  for (let i = 1; i < maxStoryComponents; i++) other.object.components.push({ ...other.behavior, id: 'copy_' + i });
+  reject(copy, /组件数量已达上限/);
+  for (let i = 2; i < maxStoryObjects; i++) project.storyObjects!.push({ ...object, id: 'owner_' + i,
+    target: { kind: 'scene', sceneId: 'other_' + i }, components: [{ ...behavior, id: 'other_' + i }] });
+  project.scenes.push({ ...project.scenes[0], id: 'last' });
+  reject(() => copyStoryObjectComponent(project, source, { kind: 'scene', sceneId: 'last' }), /对象数量已达上限/);
 });
 
 test('引用改名跟随角色、场景、参数和组件定义，具名位置换人时互相隔离', () => {

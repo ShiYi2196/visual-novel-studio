@@ -9,6 +9,7 @@ import type { Commit } from './editor';
 import { IconButton } from './IconButton';
 import { NumericEditContext, useLiveParameterEdit } from './NumericEditContext';
 import { SceneWorldCanvas } from './SceneWorldCanvas';
+import { sceneEntryBackground } from './scene-world-canvas';
 import { sceneHierarchy, SceneWorldHierarchy } from './SceneWorldHierarchy';
 import { SceneWorldInspector } from './SceneWorldInspector';
 import type { AssetUrl } from './StageEditor';
@@ -123,7 +124,7 @@ export function SceneWorldDialog({
         <SceneWorldHierarchy rows={rows} prefabs={prefabs} selected={source ? undefined : selected} source={source}
           select={select} editSource={editSource} add={prefabId => add(prefabId ? { prefabId } : {})} reparent={reparent} />
         <SceneWorldCanvas project={project} rows={rows} selectedId={source ? undefined : selected?.object.id}
-          backgroundId={backgroundId} assetUrl={assetUrl} select={select} disabled={busy} move={move}
+          backgroundId={backgroundId ?? sceneEntryBackground(project, sceneId)} assetUrl={assetUrl} select={select} disabled={busy} move={move}
           transform={(id, overrides) => apply('rotation' in overrides ? '旋转场景对象' : '缩放场景对象',
             current => updateSceneObject(current, sceneId, id, { overrides }))}
           place={(horizontal, vertical, prefabId) => add({ x: horizontal, y: vertical, ...(prefabId && { prefabId }) })} />

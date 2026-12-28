@@ -7,7 +7,7 @@ import { builtinParameterSets, parameterSets, parameterSetFor, removeParameterSe
 import { categoryAcceptsKind, folderCategory, projectAssetRootId } from './asset-library';
 import { blueprintCallName, renameBlueprint, blueprintCommandReference } from './blueprint-names';
 import { collectReferences, dataTableShape, projectIdentities, projectShape, referenceContext, rewriteReferences, type ReferenceKind, type ReferencePath } from './project-references';
-import { dataTableProjectFormat, requireProjectFormat } from './project-format';
+import { dataTableProjectFormat, requireProjectFormat, tableRowReferenceProjectFormat } from './project-format';
 import { createEmptyDataTable, createItemTable, type DataTable } from './data-table';
 import { packageGraphContent, packagePageGraphs } from './content-package-page-graphs';
 import { renameUiPage, uiPageContentKey } from './ui-pages';
@@ -179,7 +179,7 @@ function addTableResource(project: Project, table: DataTable, folderId?: string)
     const suffix = ' ' + index;
     table.name = requested.slice(0, 120 - suffix.length).trimEnd() + suffix;
   }
-  requireProjectFormat(project, dataTableProjectFormat);
+  requireProjectFormat(project, table.structure.columns.some(column => column.type === 'tableRow') ? tableRowReferenceProjectFormat : dataTableProjectFormat);
   tables.push(table);
   if (folderId) contentState(project).assignments['dataTable:' + table.id] = folderId;
   return table.id;
@@ -194,6 +194,24 @@ export function createDataTableResource(project: Project, template: DataTableTem
 
 export function createItemTableResource(project: Project, folderId?: string) {
   return createDataTableResource(project, 'items', folderId);
+}
+
+/** 同一结构创建空表。列标识可沿用在同构表之间，行和单元格属于各自的数据表。 */
+export function createTableFromStructure(project: Project, sourceId: string) {
+  const source = project.dataTables?.find(item => item.id === sourceId);
+  if (!source) throw new Error('来源数据表已移除。');
+  const structure = cloneData(source.structure);
+  structure.id = makeId('struct');
+  const id = makeId('table');
+  for (const column of structure.columns) {
+    if (column.targetTableId === sourceId) {
+      column.targetTableId = id;
+      column.defaultValue = '';
+    }
+  }
+  const folder = project.contentBrowser?.assignments['dataTable:' + sourceId];
+  const folderId = project.contentBrowser?.folders.find(item => item.id === folder)?.id;
+  return addTableResource(project, { id, name: source.name, version: 1, structure, rows: [], description: '' }, folderId);
 }
 
 export function copyAssetSelection(project: Project, source: Project, keys: string[], destination?: string): string[] {
@@ -226,11 +244,18 @@ export function copyAssetSelection(project: Project, source: Project, keys: stri
     state.assignments['asset:' + copy.id] = targetFolder ?? projectAssetRootId;
     result.push('asset:' + copy.id);
   }
-  for (const table of source.dataTables ?? []) {
-    const key = 'dataTable:' + table.id, folder = sourceState.assignments[key];
-    if (!keys.includes(key) && !folderMap.has(folder)) continue;
-    const copy = rewriteReferences(table, dataTableShape, ref => ref.kind === 'asset' ? copiedAssets.get(ref.id) : undefined);
-    copy.id = makeId('table');
+  const selectedTables = (source.dataTables ?? []).filter(table => {
+    const key = 'dataTable:' + table.id;
+    return keys.includes(key) || folderMap.has(sourceState.assignments[key]);
+  });
+  // 先分配整组表的新标识，保证自引用和互相引用都指向同组副本。
+  const copiedTables = new Map(selectedTables.map(table => [table.id, makeId('table')]));
+  for (const table of selectedTables) {
+    const folder = sourceState.assignments['dataTable:' + table.id];
+    const copy = rewriteReferences(table, dataTableShape, ref => {
+      if (ref.kind === 'asset') return copiedAssets.get(ref.id);
+      if (ref.kind === 'dataTable') return copiedTables.get(ref.id);
+    });
     copy.name = table.name.slice(0, 117).trimEnd() + ' 副本';
     result.push('dataTable:' + addTableResource(project, copy, folderMap.get(folder) ?? destination));
   }

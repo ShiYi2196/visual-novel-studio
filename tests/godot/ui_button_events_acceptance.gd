@@ -95,7 +95,7 @@ func _expect(step: String, added := "") -> void:
 			reason = "额外触发了「%s」" % actual.trim_prefix(_expected + "→")
 		elif actual is String and _expected.begins_with(actual + "→"):
 			reason = "未同步记录「%s」" % _expected.trim_prefix(actual + "→")
-		var notice: Label = _player.stage._toolbar._notice
+		var notice: Label = _player.stage._notice.label
 		var detail := "，窗口提示「%s」" % notice.text if notice.is_visible_in_tree() else ""
 		_fail("%s后%s，应为「%s」，实际「%s」%s" % [step, reason, _expected, actual, detail])
 		return

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { dragScreenText, nudgeScreenText, type ScreenTextDrag, type ScreenTextPlacement } from '../core/screen-text-placement';
 import { historyShortcut } from './history-shortcut';
+import { useStoryCanvasDraft } from './useStoryCanvasDraft';
 import { releaseTimelinePointer, useTimelineGestureCancellation, type TimelinePointerCapture } from './useTimelineGestureCancellation';
 
 export type TextPlacement = Partial<ScreenTextPlacement>;
@@ -22,6 +23,7 @@ const instructions = '拖动调整位置；两侧手柄调整宽度；按住 Alt
 export function ScreenTextBox({ placement, fontSize, align, onPlace, children }: { placement: ScreenTextPlacement; fontSize: number; align: 'left' | 'center' | 'right'; onPlace?: (placement: TextPlacement) => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<ScreenTextPlacement>();
+  useStoryCanvasDraft(draft && { kind: 'text', ...draft });
   const drag = useRef<Drag>(undefined);
   const shown = draft ?? placement;
   const editable = !!onPlace;

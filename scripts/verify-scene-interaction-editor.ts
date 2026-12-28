@@ -16,12 +16,21 @@ import { uiFixturePng } from './lib/ui-fixture-image';
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
 const stagePanel = (page: Page) => page.locator('.preview-interaction-stage.editing');
 
+async function checkSail(canvas: Locator, after = -1) {
+  await expect(canvas).toBeVisible({ timeout: 25000 });
+  await expect.poll(async () => Number(await canvas.getAttribute('data-revision'))).toBeGreaterThan(after);
+  const sail = await canvas.evaluate((surface: HTMLCanvasElement) =>
+    [...surface.getContext('2d')!.getImageData(574, 194, 1, 1).data.slice(0, 3)]);
+  assert.ok(sail.every((value, i) => Math.abs(value - [45, 98, 170][i]) <= 12), '互动舞台斜帆像素不符 ' + sail.join(','));
+  return Number(await canvas.getAttribute('data-revision'));
+}
+
 async function openStage(page: Page) {
   await openStoryMode(page, 'script');
   await button(page.locator('.script-scroll'), '在舞台编辑 ' + sailRegion.name).click();
   const stage = stagePanel(page);
   await expect(stage).toBeVisible();
-  await expect(stage.locator('.stage-master img')).toHaveJSProperty('naturalWidth', 8);
+  await checkSail(stage.locator('canvas.story-godot-canvas'));
   return stage;
 }
 
@@ -64,6 +73,16 @@ function acceptance(theme: DesktopAcceptanceTheme): DesktopAcceptanceModule {
       const hotspot = stage.locator('[data-hotspot-id="' + sailRegion.id + '"]');
       const selector = stage.getByLabel('点击对象', { exact: true });
       const pick = button(stage, '点选对象');
+      await context.check('切换无参考演出与自动参考，当前场景实体继续显示', async () => {
+        const reference = stage.getByLabel('参考演出', { exact: true });
+        const canvas = stage.locator('canvas.story-godot-canvas');
+        const initial = Number(await canvas.getAttribute('data-revision'));
+        await reference.selectOption('');
+        const blank = await checkSail(canvas, initial);
+        await reference.selectOption(':automatic');
+        await checkSail(canvas, blank);
+        await expect(workbenchSaveState(context.page)).toHaveAttribute('data-unsaved', 'false');
+      });
       await context.check('在互动舞台点选斜帆，热区继承父级变换', async () => {
         await expect(hotspot).toHaveAttribute('data-bound', 'false');
         compare(await geometry(stage, hotspot), sailRegion);

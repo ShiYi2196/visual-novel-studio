@@ -30,6 +30,7 @@ import { blueprintComparisonOperations, blueprintMathOperations, blueprintNumeri
 import { BlueprintFlowControlFields } from './BlueprintFlowControlFields';
 import { isBlueprintFlowControl } from '../core/blueprint-flow-control';
 import { BlueprintStateFields } from './BlueprintStateFields';
+import { dataRowChoices, DataRowSelect } from './DataRowSelect';
 import { blueprintStateScope, blueprintStateVariables } from '../core/blueprint-state';
 import { uiPage, uiPages as allUiPages } from '../core/ui-pages';
 import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
@@ -142,7 +143,7 @@ export function blueprintActorMotionFields({ project, graph, node, edit }: Bluep
 }
 export function BlueprintInlineValue({ project, graph, node, pin, edit, label: labelOverride, inputOptions, onLocateComponent, surface = 'inspector' }: BlueprintFieldProps & { pin: BlueprintPin; label?: string; surface?: 'card' | 'inspector'; onLocateComponent?: (id: string) => void; inputOptions?: { type?: BlueprintDataType; fallback?: BlueprintValue; assetKind?: 'image' | 'audio'; min?: number; max?: number; step?: number | 'any' } }) {
   if (node.type === 'uiComponentRoute' && pin.id === 'target') return <small>连接“读取输入”的组件输出</small>;
-  if (pin.dataType === 'tableRow') return <small>连接“读取数据行”</small>;
+  if (pin.dataType === 'tableRow' && pin.id === 'row') return <small>连接数据行或关联行</small>;
   if (node.type === 'tableRow' && pin.id === 'rows') return <small>连接“查询数据表”</small>;
   if (pin.dataType === 'uiObject') return <small>需要对象连线</small>;
   const uiIndex = () => immutableAuthoringIndex.ui(project);
@@ -152,6 +153,8 @@ export function BlueprintInlineValue({ project, graph, node, pin, edit, label: l
   const change = (value: BlueprintValue | undefined) => edit(target => { if (value === undefined) delete target.properties[key]; else target.properties[key] = value; if (key === 'componentId' && target.type === 'setUiControlRange') { const component = authoringItem(uiIndex().byId, value), range = component && uiControlDefinition(project,component)?.range; if (range) Object.assign(target.properties, {minimum:range.min,maximum:range.max,step:range.step}); } if (key === 'characterId') target.properties.expressionId = ''; if (key === 'pageId' && ['getVariable', 'setVariable'].includes(target.type) && blueprintStateScope(project, target) === 'page') { const variable = blueprintStateVariables(project, graph, 'page', String(value ?? ''))[0]; target.properties.variableId = variable?.id ?? ''; if (target.type === 'setVariable') target.properties.value = variable?.initial ?? 0; } });
   if (node.type === 'setTableField' && key === 'value') {
     const column = project.dataTables?.find(table => table.id === node.properties.tableId)?.structure.columns.find(column => column.id === node.properties.columnId);
+    if (column?.targetTableId) return <DataRowSelect label={label} value={String(value ?? '')} write={change}
+      choices={dataRowChoices(project.dataTables?.find(table => table.id === column.targetTableId))} />;
     if (column?.enumeration) return <select aria-label={label} value={String(value)} onChange={event => change(event.target.value)}>
       {column.enumeration.options.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
     </select>;
@@ -313,12 +316,12 @@ export function BlueprintNodeFields({ project, graph, node, edit, surface = 'car
     if (node.type === 'tableRow') {
       fields.push(select('mode', '行来源', { fixed: '指定行', index: '列表序号', ...(graph.uiPageId && { current: '重复列表当前行' }) }));
       if (node.properties.mode === 'fixed') {
-        const title = columns.find(column => column.type === 'string');
-        fields.push(select('rowId', '指定行', Object.fromEntries((table?.rows ?? []).flatMap((row, i) =>
-          row.enabled ? [[row.id, (i + 1) + ' · ' + (title ? row.cells[title.id] ?? title.defaultValue : row.id)]] : []))));
+        fields.push(select('rowId', '指定行', Object.fromEntries(dataRowChoices(table))));
       }
     } else if (node.type === 'tableField' || node.type === 'setTableField') {
       fields.push(select('columnId', '字段', list(columns.filter(column => node.type === 'tableField' || column.state))));
+      const targetId = columns.find(column => column.id === node.properties.columnId)?.targetTableId;
+      if (targetId) fields.push(<small key="targetTable">目标表 · {project.dataTables?.find(item => item.id === targetId)?.name ?? '已失效'}</small>);
     } else if (node.type === 'purchaseItem') {
       fields.push(select('priceId', '单价', list(columns.filter(column => column.type === 'number' && !column.state))),
         select('quantityId', '持有数量', list(columns.filter(column => column.type === 'number' && column.state))),

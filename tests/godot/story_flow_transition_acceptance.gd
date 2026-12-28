@@ -177,7 +177,6 @@ func _run() -> void:
 	_player.stage.interacted.connect(func(port: String, _instance: int): _ports.append(port))
 	root.add_child(_player)
 	_player.set_process(false)
-	_player.stage._toolbar.toggle_pin()
 	var samples := []
 	var port_id := 0
 	for step: Dictionary in plan.steps:

@@ -76,8 +76,6 @@ func _start_book(book: Dictionary, file: String) -> void:
 			window.show()
 	add_child(stage)
 	stage.setup(book, _embedded)
-	if _embedded:
-		stage.reading_changed.connect(func(reading: Dictionary): _emit("reading", {"reading": reading}))
 	_audio.process_mode = PROCESS_MODE_PAUSABLE
 	add_child(_audio)
 	_audio.setup(book.assets, book.get("preferences", {}))
@@ -89,6 +87,8 @@ func _start_book(book: Dictionary, file: String) -> void:
 	stage.interacted.connect(story.interact)
 	story.failed.connect(_error)
 	if not _release:
+		stage.reading_changed.connect(func(reading: Dictionary): _emit("reading", {"reading": reading}))
+		stage.asset_warning.connect(func(message: String): _emit("assetWarning", {"message": message.left(3000)}))
 		story.changed.connect(func(info: Dictionary): _emit("position", info))
 		story.trace.packet_ready.connect(func(packet: Dictionary): _emit("debug", {"packet": packet}))
 	story.pause_changed.connect(_pause)
@@ -283,7 +283,7 @@ func _read_command() -> bool:
 	if action is String and action in ["pause", "resume", "stop", "focus"]:
 		_command(action)
 		_emit("ack", {"revision": revision})
-	elif _embedded and action is String and action in ["back", "history", "auto", "skip", "save", "load", "slots", "clean"]:
+	elif not _release and action is String and action in ["back", "history", "auto", "skip", "save", "load", "slots", "clean"]:
 		if stage.reading_command(action):
 			if action == "history" and story._reviewing or action == "slots" and story._browsing:
 				get_window().grab_focus()

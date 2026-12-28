@@ -37,6 +37,10 @@ export function useStageEditing({ project, selection, state, commit, enabled, mi
     if (current?.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
   };
   useEffect(() => { cancelDrag(); }, [key, enabled, project]);
+  useEffect(() => {
+    window.addEventListener('blur', cancelDrag);
+    return () => window.removeEventListener('blur', cancelDrag);
+  }, []);
   useEffect(() => () => {
     const current = drag.current;
     if (current?.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);

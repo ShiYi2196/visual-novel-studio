@@ -10,6 +10,7 @@ import { createProject, projectSchema, type Project } from '../src/core/model';
 import { createPreviewActionExpander } from '../src/core/preview-actions';
 import { previewRoute } from '../src/core/preview-route';
 import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
+import { addUiObjectStageDisplay, insertUiObject } from '../src/core/ui-objects';
 import { createVisualObject } from '../src/core/visual-object';
 import { GodotCanvas } from '../src/desktop/godot-canvas';
 import { GodotCanvasStoryError, startCanvasProcess } from '../src/desktop/godot-canvas-process';
@@ -47,8 +48,15 @@ async function createFixture() {
   putLineCue(sheet, track.id, .1, background('green'));
   putLineCue(sheet, track.id, .3, { kind: 'storyCue', command: { operation: 'route', targetId: 'quay' } });
   const base = { sceneId: project.scenes[0].id, x: 0, y: 0 };
+  project.scenes[0].entryActions = [background('green')];
+  project.scenes.push({ id: 'island', chapterId: project.scenes[0].chapterId, name: '远岛', entryActions: [background('purple')] });
   const marker = { ...createVisualObject('solid'), instanceId: 'marker', color: '#18d048' };
   const group = { ...createVisualObject('group'), instanceId: 'panel', children: [marker] };
+  const sparks = { ...createVisualObject('particles'), instanceId: 'sparks', width: 1, height: 1 };
+  const glyph = { count: 200, seed: 13, emissionStart: 0, timeScale: 1, sizeScale: .35, motionScale: 0,
+    rect: { x: .15, y: .1, width: .7, height: .6 } };
+  const letters = { ...sparks, instanceId: 'letters', text: 'A', fontSize: 104, glyphParticles: { ...glyph, source: 'text' as const } };
+  const image = { ...sparks, instanceId: 'image', glyphParticles: { ...glyph, source: 'image' as const, assetId: 'blue', sizeScale: .02 } };
   project.entryId = 'start';
   project.nodes = [
     { ...base, id: 'start', name: '开始', kind: 'start', next: 'menu' },
@@ -104,9 +112,19 @@ async function createFixture() {
         } } },
       { id: 'morning', text: '天亮了。', actions: [background('blue')] },
       { id: 'sign', text: '岸上的标记。', actions: [group] },
+      { id: 'sparkles', text: '灯火。', actions: [background('red'), { kind: 'hideVisual', instanceId: 'panel', wait: false }, sparks] },
+      { id: 'letters', text: '灯火。', actions: [{ kind: 'hideVisual', instanceId: 'sparks', wait: false },
+        { ...letters, persistent: true }, { kind: 'pause', seconds: .8 }] },
+      { id: 'image', text: '灯火。', actions: [{ kind: 'hideVisual', instanceId: 'letters', wait: false }, image] },
+    ] },
+    { ...base, id: 'island_ref', name: '孤岛参考', kind: 'passage', sceneId: 'island', next: 'end', lines: [
+      { id: 'island_line', text: '灯塔的旧照片。', actions: [] },
     ] },
     { ...base, id: 'end', name: '结束', kind: 'end' },
   ];
+  project.ui.customPages.push({ id: 'display', name: '演出窗口', components: [], modal: true });
+  const screen = insertUiObject(project, 'display', undefined, { x: 0, y: 0, width: 1, height: 1 });
+  addUiObjectStageDisplay(project, 'display', screen.id);
   requireProjectFormat(project, pageAndBindingFormat(project));
   const file = path.join(fixture, 'project.vns.json');
   await fs.writeFile(file, JSON.stringify(project), { flag: 'wx' });
@@ -128,8 +146,27 @@ function expectColor(actual: number[], expected: number[]) {
     '画布像素应为 ' + expected.join(',') + '，实际为 ' + actual.join(','));
 }
 
+async function particleCenter(file: string) {
+  const { data, width, height } = PNG.sync.read(await fs.readFile(path.join(output, file)));
+  let count = 0, totalX = 0;
+  // 红色背景上方的白色粒子，避开底部对白。
+  for (let i = 0; i < width * height * .66; i++) {
+    if (data[i * 4 + 1] <= 120) continue;
+    count++;
+    totalX += i % width;
+  }
+  assert.ok(count > 100, file + ' 未显示粒子');
+  return totalX / count / width;
+}
+
 async function simultaneousSessions(project: Project) {
   const canvas = new GodotCanvas(resources, true, () => ({ directory: fixture, assertCurrent() {}, async assertAvailable() {} }));
+  // 模拟预热时切换工程和同一工程的重复初始化。
+  canvas.warmUp();
+  await canvas.stop();
+  canvas.warmUp();
+  canvas.openProject();
+  await canvas.release(canvas.start());
   const left = canvas.start(), right = canvas.start();
   const request = (sessionId: string, bank: 'west' | 'east', revision = 1) => ({
     kind: 'story', targetId: 'join', lineId: 'merged', sessionId, revision, time: 0,
@@ -137,6 +174,7 @@ async function simultaneousSessions(project: Project) {
   });
   try {
     const [west, east] = await Promise.all([canvas.render(request(left, 'west')), canvas.render(request(right, 'east'))]);
+    assert.notEqual(west.processId, east.processId);
     expectColor([...west.pixels.slice(0, 3)], colors.red);
     expectColor([...east.pixels.slice(0, 3)], colors.blue);
     await canvas.stop(left);
@@ -144,7 +182,44 @@ async function simultaneousSessions(project: Project) {
     const changed = await canvas.render(request(right, 'west', 2));
     assert.equal(changed.processId, east.processId);
     assert.deepEqual(changed.pixels, west.pixels);
-    return { left: west.processId, right: east.processId, afterClose: changed.processId };
+    const references: Record<string, number[]> = {};
+    let revision = 2;
+    for (const referenceId of ['west_bank', 'east_bank', '', 'island_ref', 'late', undefined]) {
+      const frame = await canvas.render({ kind: 'story', sessionId: right, revision: ++revision, time: 0,
+        completed: true, targetId: 'inspect', referenceId, routeChoices: {} });
+      assert.equal(frame.processId, east.processId);
+      references[referenceId === '' ? 'blank' : referenceId ?? 'auto'] = [...frame.pixels.slice(0, 3)];
+    }
+    expectColor(references.west_bank, colors.red);
+    expectColor(references.east_bank, colors.blue);
+    expectColor(references.late, colors.blue);
+    expectColor(references.island_ref, colors.purple);
+    assert.notDeepEqual(references.blank, colors.green);
+    assert.notDeepEqual(references.blank, references.east_bank);
+    expectColor(references.auto, colors.red);
+    await canvas.release(right);
+    await assert.rejects(canvas.render(request(right, 'east', revision + 1)), /已关闭/);
+    const next = canvas.start();
+    const reused = await canvas.render(request(next, 'east'));
+    assert.equal(reused.processId, east.processId);
+    assert.equal(reused.revision, 1);
+    assert.deepEqual(reused.pixels, east.pixels);
+    await canvas.release(next);
+    canvas.openProject();
+    const newProject = canvas.start();
+    const fresh = await canvas.render(request(newProject, 'west'));
+    assert.notEqual(fresh.processId, reused.processId);
+    assert.deepEqual(fresh.pixels, west.pixels);
+    const embedded = await canvas.render({ sessionId: newProject, revision: 2, pageId: 'display', changes: [], states: {},
+      preview: { stage: { nodeId: 'shore', lineId: 'letters' } } });
+    const image = new PNG({ width: project.width, height: project.height });
+    image.data.set(embedded.pixels);
+    await fs.writeFile(path.join(output, 'embedded.png'), PNG.sync.write(image), { flag: 'wx' });
+    expectColor([...embedded.pixels.slice(0, 3)], colors.red);
+    const embeddedCenter = await particleCenter('embedded.png');
+    assert.ok(Math.abs(embeddedCenter - .5) < .08, '演出窗口首帧未在预期位置显示文字粒子');
+    return { left: west.processId, right: east.processId, afterClose: changed.processId, references, embeddedCenter,
+      nextView: reused.processId, nextProject: fresh.processId };
   } finally {
     await canvas.stop();
   }
@@ -158,9 +233,12 @@ async function run(project: Project) {
   const id = randomUUID();
   const story = compileGodotStory(project, { entryId: project.entryId, blueprintDebug: false }, id);
   assert.deepEqual(story.diagnostics, []);
+  const started = performance.now();
   const canvas = await startCanvasProcess(resources, true, signal);
+  const processStartupMs = Math.round(performance.now() - started);
   try {
     assert.equal(path.dirname(await fs.realpath(canvas.root)), scratch);
+    assert.match(path.basename(canvas.root), /^vns-canvas-[0-9a-zA-Z]{6}$/);
     const session = await createGodotSession(undefined, undefined, { host: canvas.host, id });
     try {
       assert.equal(path.dirname(await fs.realpath(session.root)), canvas.root);
@@ -169,7 +247,7 @@ async function run(project: Project) {
       let revision = 0;
       let pid: number | undefined;
       const frames: Record<string, unknown>[] = [];
-      type Options = Pick<GodotCanvasStoryRequest, 'visibility' | 'transitionAt' | 'completed'>;
+      type Options = Pick<GodotCanvasStoryRequest, 'visibility' | 'transitionAt' | 'completed' | 'draft'>;
       const draw = (targetId: string, lineId: string | undefined, time: number, route: ReturnType<typeof routeTo>, options?: Options) =>
         canvas.draw({ sessionId, revision: ++revision, kind: 'story', targetId, lineId, time }, { book, route, ...options }, width, height);
 
@@ -252,9 +330,30 @@ async function run(project: Project) {
       expectColor(isolated.rgb, colors.green);
       const sign = await sample('group', 'shore', 'sign', .5);
       expectColor(sign.rgb, colors.green);
+      const gesture = await sample('child-drag', 'shore', 'sign', .5, 'east', { draft: {
+        kind: 'visual', rootId: 'panel', instanceId: 'marker', x: .78, y: .5, scaleX: .25, scaleY: .5, rotation: 42,
+      } });
+      expectColor(gesture.rgb, colors.blue);
+      assert.equal((await sample('child-cancel', 'shore', 'sign', .5)).sha256, sign.sha256);
       for (const id of ['panel', 'marker']) {
         const hidden = await sample('hidden-' + id, 'shore', 'sign', .5, 'east', { visibility: { hiddenVisualObjects: [id] } });
         expectColor(hidden.rgb, colors.blue);
+      }
+
+      for (const [lineId, instanceId] of [['sparkles', 'sparks'], ['letters', 'letters'], ['image', 'image']]) {
+        const normal = await sample(lineId, 'shore', lineId, .8);
+        const initial = await particleCenter(normal.file);
+        if (instanceId === 'letters') {
+          const moved = await sample('letters-move', 'shore', lineId, .8, 'east', { draft: {
+            kind: 'emission', rootId: instanceId, instanceId, x: .35, y: .1, width: .7, height: .6,
+          } });
+          assert.ok(Math.abs(await particleCenter(moved.file) - initial - .2) < .005);
+        }
+        const narrowed = await sample(lineId + '-emission', 'shore', lineId, .8, 'east', { draft: {
+          kind: 'emission', rootId: instanceId, instanceId, x: .08, y: .12, width: .36, height: .45,
+        } });
+        assert.ok(Math.abs(await particleCenter(narrowed.file) - .26) < .08, instanceId + ' 粒子未移动到新区域');
+        assert.equal((await sample(lineId + '-cancel', 'shore', lineId, .8)).sha256, normal.sha256);
       }
 
       // 目标和台词确实存在，但选择东岸时无法进入西岸。请求直接送到 Godot，避免在预览寻路阶段提前结束。
@@ -269,7 +368,7 @@ async function run(project: Project) {
       const rejected = { revision, route: impossible, failure };
       const recovered = await sample('recovered', 'join', 'merged', 0, 'west');
       assert.equal(recovered.sha256, west.sha256, '错误恢复后的汇合点画面与第一次不同');
-      await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ width, height, pid, sessions, frames, rejected }, null, 2), { flag: 'wx' });
+      await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ width, height, pid, processStartupMs, sessions, frames, rejected }, null, 2), { flag: 'wx' });
       console.log('Godot 剧情画布路线验收通过，成功取帧 ' + frames.length + ' 次，拒绝不可达路线后同一进程恢复。');
     } finally {
       await session.dispose();

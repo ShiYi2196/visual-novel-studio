@@ -8,11 +8,10 @@ var _style: StageStyle
 var _panel := PanelContainer.new()
 var _row := HBoxContainer.new()
 var _label := Label.new()
-var _pause: Button
 var _fade: Tween
 
 
-func _init(style: StageStyle, standalone: bool) -> void:
+func _init(style: StageStyle) -> void:
 	_style = style
 	mouse_filter = MOUSE_FILTER_STOP
 	add_child(_panel)
@@ -20,20 +19,13 @@ func _init(style: StageStyle, standalone: bool) -> void:
 	_label.text = "等待中…"
 	_label.add_theme_color_override("font_color", StageStyle.BRIGHT)
 	_row.add_child(_label)
-	if standalone:
-		_pause = _button("暂停", "pause")
-	_button("取消  Esc", "cancelUi")
-	hide()
-
-
-func _button(caption: String, action: String) -> Button:
 	var button := Button.new()
-	button.text = caption
+	button.text = "取消  Esc"
 	button.focus_mode = FOCUS_NONE
 	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	button.pressed.connect(requested.emit.bind(action))
+	button.pressed.connect(requested.emit.bind("cancelUi"))
 	_row.add_child(button)
-	return button
+	hide()
 
 
 func layout() -> void:
@@ -61,9 +53,3 @@ func set_waiting(active: bool) -> void:
 		_fade = create_tween()
 		_fade.tween_callback(_panel.show).set_delay(0.18)
 		_fade.tween_property(_panel, "modulate:a", 1.0, 0.1)
-
-
-func set_paused(paused: bool) -> void:
-	_label.text = "已暂停" if paused else "等待中…"
-	if _pause != null:
-		_pause.text = "继续" if paused else "暂停"

@@ -26,7 +26,7 @@ async function readBytes(socket: Socket, length: number, signal: AbortSignal): P
 export async function startCanvasProcess(resources: string, development: boolean, cancelled: AbortSignal) {
   const executable = await godotExecutable(resources, development);
   cancelled.throwIfAborted();
-  const host = await createGodotPlayer();
+  const host = await createGodotPlayer('canvas');
   const server = createServer();
   const disconnected = new AbortController();
   const signal = AbortSignal.any([cancelled, disconnected.signal]);
@@ -52,8 +52,10 @@ export async function startCanvasProcess(resources: string, development: boolean
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('无法连接 Godot 画布。');
     const sessionId = randomUUID();
+    // 主窗口只负责驱动事件，作品始终在原分辨率的 SubViewport 中绘制。
     const args = ['--path', host.player, '--script', 'res://canvas.gd', '--audio-driver', 'Dummy', '--position', '-32000,-32000',
-      '--disable-render-loop', '--max-fps', '120', '--', String(address.port), sessionId];
+      '--resolution', '64x64', '--disable-vsync',
+      '--disable-render-loop', '--max-fps', '240', '--', String(address.port), sessionId];
     server.maxConnections = 1;
     child = new GodotPreviewProcess(executable, args, host.root);
     let detail = '';
@@ -71,18 +73,22 @@ export async function startCanvasProcess(resources: string, development: boolean
     const handshake = await readBytes(socket, sessionId.length, startup);
     if (handshake.toString() !== sessionId) throw new Error('Godot 画布会话校验失败。');
     const processId = child.pid!;
+    // 同一进程可先后服务不同视图。连接序号始终递增，视图的修订号各自从头开始。
+    let sequence = 0;
     async function draw(stamp: GodotCanvasStamp, payload: object, width: number, height: number): Promise<GodotCanvasFrame> {
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
       deadline.throwIfAborted();
       const target = stamp.kind === 'story'
         ? { kind: stamp.kind, targetId: stamp.targetId, lineId: stamp.lineId, time: stamp.time }
         : { pageId: stamp.pageId };
-      const request = Buffer.from(JSON.stringify({ ...payload, ...target, sessionId, revision: stamp.revision }));
+      const wireStamp = { ...stamp, revision: ++sequence };
+      const request = Buffer.from(JSON.stringify({ ...payload, ...target, sessionId, revision: wireStamp.revision }));
       const size = Buffer.alloc(4);
       size.writeUInt32LE(request.length);
       try {
         socket.write(Buffer.concat([size, request]));
-        return await readCanvasFrame(socket, sessionId, stamp, width, height, processId, deadline);
+        const frame = await readCanvasFrame(socket, sessionId, wireStamp, width, height, processId, deadline);
+        return { ...frame, revision: stamp.revision };
       } catch (error) {
         if (error instanceof GodotCanvasStoryError) throw error;
         // 帧头或像素读取失败后，当前 TCP 流无法确定下一帧的边界。
@@ -122,7 +128,9 @@ export async function readCanvasFrame(socket: Socket, sessionId: string, stamp: 
     if (typeof header.time !== 'number' || !Number.isFinite(header.time) || Math.abs(header.time - stamp.time) > 0.001) {
       throw new Error('Godot 剧情画布返回了不匹配的时间。');
     }
-    if (typeof header.error === 'string' && header.error.length) throw new GodotCanvasStoryError(header.error);
+  }
+  if (typeof header.error === 'string' && header.error.length) throw new GodotCanvasStoryError(header.error);
+  if (stamp.kind === 'story') {
     if (header.reachedNode !== stamp.targetId || stamp.lineId !== undefined && header.reachedLine !== stamp.lineId) {
       throw new Error('Godot 剧情画布未到达请求的节点或台词。');
     }

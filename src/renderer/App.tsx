@@ -2418,7 +2418,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         </IconButton>
       </footer>
       {projectBrowser && <ProjectBrowser bridge={studio} initialSection={projectBrowser} closing={closing} onBusyChange={value => { projectBrowserBusy.current = value; }} onReturn={() => setProjectBrowser(undefined)} onOpen={session => { adopt(session); setProjectBrowser(undefined); }} />}
-      {tableFocus && <DataTableEditor key={tableFocus} project={project} id={tableFocus} commit={commit} onClose={() => setTableFocus(undefined)} onOpenPage={id => { setTableFocus(undefined); openUiPageContent(id); }} />}
+      {tableFocus && <DataTableEditor key={tableFocus} project={project} id={tableFocus} commit={commit} onOpenTable={openTable}
+        onClose={() => setTableFocus(undefined)} onOpenPage={id => { setTableFocus(undefined); openUiPageContent(id); }} />}
       {editorPageCreate === 'preset' && <GamePresetLibrary project={project} commit={commitUi} onUse={useGamePreset} onClose={() => setEditorPageCreate(false)} />}
       {editorPageCreate === true && <EditorPageCreate project={project} commit={commit} onClose={() => setEditorPageCreate(false)}
         onOpenUi={() => changeView('ui')} onExtensions={() => openExtensions()}

@@ -263,7 +263,7 @@ async function verifyPictures(directory: string, steps: Step[], project: Project
     const hits = ink(image, opening ? oldInk : newInk);
     assert.ok(hits > 80, `${frame.name} 没有画出当前句的正文`);
     assert.equal(ink(image, opening ? newInk : oldInk), 0, `${frame.name} 出现了上一句的文字颜色`);
-    if (frame.name === 'moving') assert.ok(countInk(image, '#ffffff', .02, .02, .98, .15) > 50, '切换前工具栏未显示');
+    if (frame.name === 'moving') assert.equal(countInk(image, '#ffffff', .02, .02, .98, .15), 0, '切换前的舞台顶边出现了额外文字');
     if (targets[frame.name]) {
       const complete = ink(await read(targets[frame.name], width), newInk);
       assert.ok(Math.abs(hits - complete) <= complete * .03, `${frame.name} 首帧对白字形像素 ${hits} 与过渡完成时 ${complete} 不符`);

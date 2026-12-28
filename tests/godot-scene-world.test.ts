@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createAuthoringProject, projectSchema } from '../src/core/model';
 import { addStoryParameter } from '../src/core/parameter-sets';
-import { requireProjectFormat, sceneWorldProjectFormat } from '../src/core/project-format';
-import { defaultSceneTraits, updateSceneMovement } from '../src/core/scene-world';
+import { requireProjectFormat, sceneBehaviorProjectFormat, sceneWorldProjectFormat } from '../src/core/project-format';
+import { defaultSceneTraits, previewSceneObjects, updateSceneMovement } from '../src/core/scene-world';
 import { defaultMovement, movementHint, movementKeyboard, rebindMovementKey, sceneMovementSchema, type SceneMovement } from '../src/core/scene-movement';
 import { previewSceneTriggers } from '../src/core/scene-world-preview';
 import { createStoryObjectBlueprint } from '../src/core/story-object-authoring';
@@ -12,6 +12,7 @@ import { storyObjectOptions } from '../src/core/story-objects';
 import { rewriteScopedProjectIdentity } from '../src/core/project-references';
 import { linePreviewSnapshot } from '../src/core/line-preview';
 import { compileGodotStory } from '../src/runtime/godot-story';
+import { sceneEntryBackground, sceneWorldSample } from '../src/renderer/scene-world-canvas';
 
 function world() {
   const project = createAuthoringProject('港口场景');
@@ -83,6 +84,49 @@ test('剧情场景对象投影到 Godot，保留父级局部坐标、图片依�
   assert.equal(Reflect.get(book.nodes[passage.id]!, 'sceneId'), scene.id);
   assert.equal(Reflect.get(book.nodes[project.entryId]!, 'sceneId'), scene.id);
   assert.equal(Object.hasOwn(lamp, 'overrides'), false);
+});
+
+test('场景布置取帧只投影本场景外观，保留父级变换、实例覆盖和图片，重叠时仍可编辑', () => {
+  const { project, scene } = world();
+  requireProjectFormat(project, sceneBehaviorProjectFormat);
+  project.width = 1920;
+  project.height = 1080;
+  project.assets.push({ id: 'quay', name: '码头', kind: 'image', path: 'art/quay.png' },
+    { id: 'distant', name: '远景', kind: 'image', path: 'art/distant.png' });
+  project.scenes.push({ id: 'shore', name: '海岸', chapterId: scene.chapterId,
+    entryActions: [{ kind: 'background', assetId: 'distant', transition: 'none' }, { kind: 'background', assetId: 'quay', transition: 'fade' }] });
+  scene.baseSceneId = 'shore';
+  scene.blueprintId = 'unfinished_graph';
+  scene.objects![0].overrides = { speed: 200, rotation: 90, scale: 2 };
+  scene.objects![2].overrides.enterBlueprintId = 'unfinished_event';
+  scene.objects!.push({ id: 'wall', name: '石墙', x: 200, y: 240, overrides: { collision: 'solid' } });
+  const before = structuredClone(project);
+  const background = sceneEntryBackground(project, scene.id);
+  assert.equal(background, 'quay');
+  const sample = sceneWorldSample(project, previewSceneObjects(project, scene), background);
+  const snapshot = projectSchema.parse(sample.project);
+  assert.equal(snapshot.id, project.id);
+  assert.deepEqual([snapshot.width, snapshot.height], [1920, 1080]);
+  assert.equal(snapshot.entryId, sample.targetId);
+  const { book, diagnostics, media } = compileGodotStory(snapshot, { entryId: sample.targetId }, 'layout');
+  assert.deepEqual(diagnostics, []);
+  const objects = book.sceneObjects![snapshot.scenes[0].id];
+  assert.equal(objects.length, 4);
+  const lamp = objects.find(item => item.id === 'lamp')!;
+  assert.deepEqual([lamp.parentId, lamp.worldX, lamp.worldY, lamp.worldRotation, lamp.worldScale], ['holder', 220, 360, 90, 2]);
+  assert.deepEqual([lamp.width, lamp.height, lamp.assetId], [32, 48, 'lantern']);
+  assert.ok(objects.every(item => item.speed === 0 && item.collision === 'none' && !item.enterBlueprintId));
+  assert.deepEqual(new Set(media.keys()), new Set(['lantern', 'quay']));
+  assert.deepEqual(project, before);
+});
+
+test('没有场景对象或背景的空白工程也能取帧', () => {
+  const source = createAuthoringProject();
+  const sample = sceneWorldSample(source, []);
+  const project = projectSchema.parse(sample.project);
+  const { diagnostics, media } = compileGodotStory(project, { entryId: sample.targetId }, 'empty');
+  assert.deepEqual(diagnostics, []);
+  assert.equal(media.size, 0);
 });
 
 test('剧情预览的初始触发区与离开场景采用严格矩形相交，接触边界不触发', () => {

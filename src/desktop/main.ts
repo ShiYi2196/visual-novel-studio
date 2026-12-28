@@ -102,6 +102,8 @@ let openedSession = 0;
 let sharedResourceAsset = (_file: string): Asset | undefined => undefined;
 let initialSession: Promise<ProjectSession> | undefined;
 function openWorkspaceSession(next: ProjectSession): ProjectSession {
+  void previewController.stop();
+  canvas.openProject();
   openedSession++;
   session = next;
   initialSession = Promise.resolve(next);
@@ -705,23 +707,26 @@ function registerHandlers() {
   ipcMain.handle('studio:project-hub', async () => {
     const explicitProject = !app.isPackaged && process.env.VNS_PROJECT_PATH;
     const bypass = !app.isPackaged && process.env.VNS_SKIP_PROJECT_HUB === '1';
-    if (explicitProject || bypass) await (initialSession ??= loadInitial());
+    if (explicitProject || bypass) {
+      canvas.warmUp();
+      await (initialSession ??= loadInitial());
+    }
     const latest = await latestDraftWorkspace(app.getPath('userData')).catch(() => undefined);
     const recovery = latest && { name: latest.name, savedAt: latest.recovery.savedAt };
     return { recent: (await recentProjects.list()).filter(item => !templates.identify(item.path)), templates: await templates.list(), recovery, defaultDirectory: path.join(app.getPath('documents'), 'Visual Novel Studio'), ...((explicitProject || bypass) ? { direct: session } : {}) };
   });
   ipcMain.handle('studio:template-create', (_event, name, source = 'blank') => writes.run(async () => {
     const next = await templates.create(name, source);
-    stopPreviews(); return openWorkspaceSession(next);
+    return openWorkspaceSession(next);
   }));
   ipcMain.handle('studio:template-edit', (_event, id) => writes.run(async () => {
     const next = await templates.open(id);
-    stopPreviews(); return openWorkspaceSession(next);
+    return openWorkspaceSession(next);
   }));
   ipcMain.handle('studio:project-hub-open', async (_event, file: unknown) => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('请选择有效的工程文件。');
     if (!await projectFileExists(file)) throw new Error('工程文件已移动或不可用，请重新定位工程；恢复内容可单独打开。');
-    return writes.run(async () => { const next = await loadProject(file); stopPreviews(); openWorkspaceSession(next); await remember(); return session; });
+    return writes.run(async () => { openWorkspaceSession(await loadProject(file)); await remember(); return session; });
   });
   ipcMain.handle('studio:project-location', async () => {
     const file = session.path;
@@ -731,7 +736,7 @@ function registerHandlers() {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('工程路径无效。');
     const expectedId = await recoveryProjectIdentity(file, requestedId);
     const next = await recoverProjectAtLocation(file, app.getPath('userData'), expectedId);
-    stopPreviews(); return openWorkspaceSession(next);
+    return openWorkspaceSession(next);
   }));
   ipcMain.handle('studio:project-relocate', async (_event, file: string, current?: unknown, requestedId?: unknown) => {
     if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('工程路径无效。');
@@ -761,7 +766,7 @@ function registerHandlers() {
       if (continuing) next = await continueProjectAtLocation(next, continuing, (snapshot ? session : recovered)?.recoveryUndo);
       else await assertProjectDiskRevision(next.path!, next.diskRevision);
       await recentProjects.remember(next.path, next.project.name, next.project.id, file);
-      stopPreviews(); return openWorkspaceSession(next);
+      return openWorkspaceSession(next);
     });
   });
   ipcMain.handle('studio:project-hub-forget', async (_event, file: unknown, requestedId?: unknown) => {
@@ -771,7 +776,6 @@ function registerHandlers() {
   });
   ipcMain.handle('studio:project-hub-recover', () => writes.run(async () => {
     const recovered = await loadDraftWorkspace();
-    stopPreviews();
     return openWorkspaceSession(recovered);
   }));
   ipcMain.handle('studio:project-hub-directory', async () => {
@@ -783,7 +787,7 @@ function registerHandlers() {
     if (typeof directory !== 'string' || !path.isAbsolute(directory)) throw new Error('请选择绝对路径的工程位置。');
     return writes.run(async () => {
       const next = await templates.createProject(name, template as import('../core/project-templates').ProjectTemplate, directory);
-      stopPreviews(); openWorkspaceSession(next); await remember(); return session;
+      openWorkspaceSession(next); await remember(); return session;
     });
   });
   ipcMain.handle('studio:ai-config', () => aiService.getConfig());
@@ -836,7 +840,7 @@ function registerHandlers() {
   registerPreviewHandlers(previewController, () => window, captureWorkingProject);
   ipcMain.handle('studio:canvas-start', () => canvas.start());
   ipcMain.handle('studio:canvas-render', (_event, request) => canvas.render(request));
-  ipcMain.handle('studio:canvas-stop', (_event, id) => typeof id === 'string' && canvas.stop(id));
+  ipcMain.handle('studio:canvas-stop', (_event, id) => typeof id === 'string' && canvas.release(id));
   registerGameExportHandlers({ window: () => window, resources, testRoot, projectDirectory, captureWorkingProject, emit });
   contentWindow.registerHandlers();
   extensionWindow.registerHandlers();
@@ -856,7 +860,6 @@ function registerHandlers() {
       }
       const prepared = prepareProjectRecovery(draft);
       const result = await writeProjectRecoveryAtLocation(null, prepared, userData, { project: prepared.project }, true);
-      stopPreviews();
       return openWorkspaceSession({ project: prepared.project, path: null, recovered: false, recoveryStamp: result.recoveryStamp });
     });
   });
@@ -935,7 +938,6 @@ function registerHandlers() {
     return writes.run(async () => {
       if (opened !== openedSession || finalizingClose) throw new Error('当前工程已切换，请重新打开作品。');
       const next = await loadProject(choice.filePaths[0]);
-      stopPreviews();
       openWorkspaceSession(next);
       await remember().catch(() => undefined);
       return session;
@@ -1181,7 +1183,12 @@ app.whenReady().then(async () => {
       }).catch(() => { void offerUnresponsiveClose(requestId); });
     }
   });
-  window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace && isDesktopEntry(editorEntry, url)) { stopPreviews(false); aiAuthoring.cancelAll(); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose(); } });
+  window.webContents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
+    if (!mainFrame || inPlace || !isDesktopEntry(editorEntry, url)) return;
+    void stopPreviews(false);
+    canvas.warmUp();
+    aiAuthoring.cancelAll(); aiWindow.dispose(); uiPreviewWindow.dispose(); contentWindow.dispose(); extensionWindow.dispose();
+  });
   window.webContents.on('render-process-gone', () => {
     void stopPreviews(false);
     extensionWindow.dispose(); contentWindow.dispose();

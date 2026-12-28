@@ -25,6 +25,23 @@ function choiceLayouts(frame: Frame, component: UiComponent, fontSize: number) {
   }
 }
 
+export function godotChoiceList(project: Project, component: UiComponent, frame: Frame,
+  projection: ReturnType<typeof projectGodotPage>, requireMedia: GodotMediaRequest, repeat?: ReturnType<typeof prepareRepeatRow>) {
+  const { theme } = projection;
+  const fontSize = uiComponentFontSize(component, theme, project.width, project.height);
+  const fontAssetId = component.style?.fontAssetId ?? theme.fontAssetId;
+  const bindings = projection.visualBindings(component);
+  const reflow = !repeat && (typeof frame.layoutId === 'string' || bindings.fontSize) ? {
+    fontSize: component.style?.fontSize ?? theme.fontSize,
+    gapY: component.list?.gapY, itemHeight: component.list?.itemHeight, caption: component.list?.caption,
+  } : undefined;
+  const skin = { ...component.skin, ...godotUiSkin(component.skin, requireMedia, bindings) };
+  if (!repeat && fontAssetId) requireMedia(fontAssetId, 'font');
+  return { skin, bindings: Object.keys(bindings).length ? bindings : undefined,
+    layouts: repeat ? [] : choiceLayouts(frame, component, fontSize), reflow, repeat,
+    style: { textColor: theme.textColor, background: '#283133', align: 'center', ...component.style, fontAssetId, fontSize } };
+}
+
 function menuNarration(project: Project, requireMedia: GodotMediaRequest, warnings: Diagnostic[]) {
   if (!project.nodes.some(node => node.kind === 'choice' && node.prompt)) return;
   const pageId = presentedUiPageId(project, 'ui:say');
@@ -54,7 +71,7 @@ export function prepareGodotChoice(project: Project, requireMedia: GodotMediaReq
   const fallback = (reason: string, componentId?: string): undefined => {
     projection.warn(projection.components.find(item => item.id === componentId), `${reason}，Godot 将使用默认选项`);
   };
-  const { problems, rows, theme } = projection;
+  const { problems, rows } = projection;
   if (problems.length) return fallback(`控制器配置有误，${problems[0].message}`, problems[0].ownerId);
   if (!lists.length && page.template) return;
   if (lists.length !== 1) return fallback('需要一个明确的选项列表');
@@ -69,21 +86,11 @@ export function prepareGodotChoice(project: Project, requireMedia: GodotMediaReq
     catch (error) { return fallback(error instanceof Error ? error.message : String(error), source.id); }
   }
   const { component } = list;
-  const fontSize = uiComponentFontSize(component, theme, project.width, project.height);
-  const fontAssetId = component.style?.fontAssetId ?? theme.fontAssetId;
-  const bindings = projection.visualBindings(component);
-  const reflow = !repeat && (typeof placement.frame.layoutId === 'string' || bindings.fontSize) ? {
-    fontSize: component.style?.fontSize ?? theme.fontSize,
-    gapY: component.list?.gapY, itemHeight: component.list?.itemHeight, caption: component.list?.caption,
-  } : undefined;
-  const skin = { ...component.skin, ...godotUiSkin(component.skin, requireMedia, bindings) };
-  if (!repeat && fontAssetId) requireMedia(fontAssetId, 'font');
+  const appearance = godotChoiceList(project, component, placement.frame, projection, requireMedia, repeat);
   const narration = useDialogue ? undefined : menuNarration(project, requireMedia, warnings);
   const blueprintOnly = new Set<GodotUiAction>();
   return { ...projection.fields(), width: project.width, height: project.height, layout: projection.layout, ...projection.sounds(component), onShow: projection.onShow(),
-    list: { id: source.id, ...placement, skin, bindings: Object.keys(bindings).length ? bindings : undefined,
-      layouts: repeat ? [] : choiceLayouts(placement.frame, component, fontSize), reflow, repeat,
-      style: { textColor: theme.textColor, background: '#283133', align: 'center', ...component.style, fontAssetId, fontSize } },
+    list: { id: source.id, ...placement, ...appearance },
     narration: narration?.layers ?? [], narrationLayout: narration?.layout,
     before: projection.layers(rows.slice(0, index), blueprintOnly),
     after: projection.layers(rows.slice(index + 1), blueprintOnly) };

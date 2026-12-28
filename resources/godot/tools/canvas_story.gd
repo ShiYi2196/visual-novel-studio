@@ -3,6 +3,12 @@ extends "res://story.gd"
 # 同一路线向前播放时推进现有舞台。回拖、换句或编辑后从入口重放，
 # 避免把上一帧的变量、定时器或播放头带进来。
 const Stage = preload("res://stage.gd")
+const Clip = preload("res://visual_clip.gd")
+const Particles = preload("res://visual_particles.gd")
+const Portrait = preload("res://stage_portrait.gd")
+const SceneLayer = preload("res://scene_world_layer.gd")
+var rasterizing_text := false
+var _undo_draft: Callable
 var _packet: Dictionary
 var _path: Array
 var _index := 0
@@ -12,7 +18,7 @@ var _problem := ""
 var _outgoing := false
 
 
-func sample(surface: SubViewport, book: Dictionary, packet: Dictionary) -> Dictionary:
+func sample(surface: SubViewport, book: Dictionary, packet: Dictionary, assets: Stage.Assets = null) -> Dictionary:
 	_packet = packet
 	_path = packet.route.nodes
 	if _path.is_empty() or _path.front() != book.entryId or _path.back() != packet.targetId:
@@ -21,7 +27,7 @@ func sample(surface: SubViewport, book: Dictionary, packet: Dictionary) -> Dicti
 	var stage := Stage.new()
 	stage.process_mode = Node.PROCESS_MODE_DISABLED
 	surface.add_child(stage)
-	stage.setup(book, true)
+	stage.setup(book, true, assets)
 	var audio := Audio.new()
 	surface.add_child(audio)
 	audio.setup(book.assets, book.get("preferences", {}))
@@ -32,13 +38,15 @@ func sample(surface: SubViewport, book: Dictionary, packet: Dictionary) -> Dicti
 	_follow_route()
 	if _reached.is_empty() or _broken or not _problem.is_empty():
 		return {"error": _problem if not _problem.is_empty() else "当前路线无法抵达所选剧情。"}
-	return advance_to(packet.time)
+	return advance_to(packet)
 
 
 func can_advance(packet: Dictionary) -> bool:
 	if _broken or not _problem.is_empty() or not _reached.has("time") or packet.time < _reached.time:
 		return false
-	if _packet.get("completed", false) or packet.get("completed", false):
+	if _packet.get("completed", false) != packet.get("completed", false):
+		return false
+	if packet.get("completed", false) and packet.time != _reached.time:
 		return false
 	for key in ["book", "targetId", "lineId", "actionCount", "route", "transitionAt", "visibility"]:
 		if _packet.get(key) != packet.get(key):
@@ -46,20 +54,159 @@ func can_advance(packet: Dictionary) -> bool:
 	return true
 
 
-func advance_to(time: float) -> Dictionary:
-	var seconds := _sample_time(time, _reached.get("time", 0.0))
+func advance_to(packet: Dictionary) -> Dictionary:
+	# 松手、取消和下一次采样前统一还原，拖动量不会叠加到剧情状态。
+	rasterizing_text = false
+	if _undo_draft.is_valid():
+		_undo_draft.call()
+		_undo_draft = Callable()
+	if _reached.get("time") != packet.time:
+		_sample_at(packet.time)
 	if _broken or not _problem.is_empty():
 		return {"error": _problem if not _problem.is_empty() else "无法在指定时刻取得画面。"}
+	if packet.has("draft"):
+		_preview_draft(packet.draft)
+	return _reached
+
+
+func _sample_at(time: float) -> void:
+	var seconds := _sample_time(time, _reached.get("time", 0.0))
+	if _broken or not _problem.is_empty():
+		return
 	if _packet.get("completed", false):
 		_stage.finish_text()
 	_flush_updates(true)
 	_advance_page_media(0.0)
 	_apply_visibility(_stage, _packet.get("visibility", {}))
 	_reached.time = seconds
-	return _reached
+	rasterizing_text = _has_text_emitter(_stage._visuals._roots.values())
+
+
+func _has_text_emitter(clips: Array) -> bool:
+	for clip: Clip in clips:
+		if clip._particles != null and clip._particles.get_child_count() > 0:
+			return true
+		if not clip._layers.is_empty() and _has_text_emitter(clip._layers):
+			return true
+	return false
+
+
+func _find_clip(root: Clip, id: String) -> Clip:
+	if root == null or root.object.get("instanceId") == id:
+		return root
+	for layer: Clip in root._layers:
+		var found := _find_clip(layer, id)
+		if found != null:
+			return found
+	return null
+
+
+func _preview_draft(draft: Dictionary) -> void:
+	var point := Vector2(draft.x, draft.y)
+	if draft.kind == "scene":
+		_preview_group(draft, point)
+		return
+	if draft.kind == "actor":
+		var actor: Portrait = _stage._world._portraits.get("stage:actor:" + draft.id)
+		if actor != null:
+			var origin := actor.position
+			var stretch := actor._front.scale
+			if draft.has("scale"):
+				actor._front.scale = Vector2.ONE * float(draft.scale)
+			actor.position = point * actor.size - actor._front.position - actor._front.pivot_offset
+			_undo_draft = func():
+				actor.position = origin
+				actor._front.scale = stretch
+		return
+	if draft.kind == "text":
+		var dialogue: Stage.Dialogue = _stage._dialogue
+		if not dialogue._place.is_empty():
+			var place := dialogue._place
+			dialogue._place = {"x": draft.x, "y": draft.y, "width": draft.width}
+			dialogue.layout()
+			_undo_draft = func():
+				dialogue._place = place
+				dialogue.layout()
+		return
+	var clip := _find_clip(_stage._visuals._roots.get(draft.rootId), draft.instanceId)
+	if clip == null:
+		return
+	if draft.kind == "emission":
+		_preview_emission(clip, draft)
+		return
+	var position := clip.position
+	var angle := clip.rotation
+	var scale := clip.scale
+	clip.position = (point + Vector2(clip._offset_x, 0.0)) * clip._canvas - clip.pivot_offset
+	clip.rotation_degrees = draft.rotation
+	clip.scale = Vector2(draft.scaleX, draft.scaleY)
+	# 组合子对象所在的每层离屏纹理也要刷新。
+	clip.surface_changed.emit()
+	_undo_draft = func():
+		clip.position = position
+		clip.rotation = angle
+		clip.scale = scale
+		clip.surface_changed.emit()
+
+
+func _preview_group(draft: Dictionary, center: Vector2) -> void:
+	var layer: SceneLayer = _stage._world._scene_layer
+	if layer == null or not layer._items_by_id.has(draft.id):
+		return
+	# 布置视图使用作品像素。所有子级应用同一个世界变换，保持局部坐标和绘制顺序。
+	var root: SceneLayer.Item = layer._items_by_id[draft.id]
+	var target := Transform2D(deg_to_rad(draft.rotation), Vector2.ONE * float(draft.scale), 0.0, center)
+	var change := target * root.pose.affine_inverse()
+	var original := {root: root.pose}
+	root.pose = target
+	for id: String in draft.children:
+		var item: SceneLayer.Item = layer._items_by_id.get(id)
+		if item != null and not original.has(item):
+			original[item] = item.pose
+			item.pose = change * item.pose
+	layer.queue_redraw()
+	_undo_draft = func():
+		for item: SceneLayer.Item in original:
+			item.pose = original[item]
+		layer.queue_redraw()
+
+
+func _preview_emission(clip: Clip, draft: Dictionary) -> void:
+	if clip._particles == null:
+		return
+	var region := clip._particles._region
+	if region.size == Vector2(draft.width, draft.height):
+		var origin := clip._particles.position
+		clip._particles.position = origin + (Vector2(draft.x, draft.y) - region.position) * clip.size
+		clip._refresh()
+		_undo_draft = func():
+			clip._particles.position = origin
+			clip._refresh()
+		return
+	var data := clip.object.duplicate()
+	var key := "glyphParticles" if data.has("glyphParticles") else "particles"
+	var bounds := {"x": draft.x, "y": draft.y, "width": draft.width, "height": draft.height}
+	data[key] = data[key].merged({"rect": bounds}, true)
+	var emitter := Particles.new()
+	var source: Texture2D
+	if key == "glyphParticles" and data[key].get("source") != "text":
+		source = _stage._assets.image(data[key].assetId)
+	clip.surface.add_child(emitter)
+	# 字形取样后，先让粒子的 queue_redraw 生效，再更新一次性离屏纹理。
+	emitter.glyph_ready.connect(clip._refresh, CONNECT_DEFERRED)
+	emitter.setup(data, clip.size, _stage._assets, source)
+	emitter.seek(clip._elapsed)
+	rasterizing_text = emitter.get_child_count() > 0
+	clip._particles.hide()
+	clip._refresh()
+	_undo_draft = func():
+		emitter.free()
+		clip._particles.show()
+		clip._refresh()
 
 
 func dispose() -> void:
+	_undo_draft = Callable()
 	if is_instance_valid(_stage):
 		shutdown()
 		_stage.free()
@@ -81,6 +228,11 @@ func _prepare_images() -> void:
 
 
 func _route(target: String, port: String = "next", source: String = _node_id) -> void:
+	if _packet.route.get("reference", false) and _index == _path.size() - 2:
+		# 手选的段落可以在调用域中。直达本次互动，不沿原来的返回地址和转场离开。
+		_stack.clear()
+		target = _packet.targetId
+		port = "reference"
 	super(target, port, source)
 	if not _reached.is_empty():
 		_outgoing = true
@@ -88,6 +240,14 @@ func _route(target: String, port: String = "next", source: String = _node_id) ->
 	_index += 1
 	if _index >= _path.size() or _node_id != _path[_index]:
 		_fail("剧情分支已变化，无法沿选定路径抵达目标。")
+
+
+func _prepare_scene(scene_id: String) -> void:
+	if _packet.route.get("reference", false) and _index == _path.size() - 1:
+		# 互动实体取自当前场景，布景与立绘由参考段落决定，跳过目标的入场演出。
+		_enter_scene(scene_id)
+	else:
+		super(scene_id)
 
 
 func _prepare_node(node: Dictionary, has_line: bool) -> void:
@@ -242,12 +402,15 @@ func _sample_time(seconds: float, elapsed: float) -> float:
 
 
 func _apply_visibility(stage: Stage, options: Dictionary) -> void:
-	stage._toolbar.hide()
+	stage._notice.hide()
 	if not options.get("interface", true):
 		_state.interface_visible = false
 		stage._chapter.hide()
 		stage._menu.hide()
 		stage._interaction.hide()
+	elif not options.get("interactionHints", true):
+		# 编辑器接管可拖动的热区。仅隐藏自身绘制的框与名称，子节点仍显示提示面板。
+		stage._interaction.self_modulate.a = 0.0
 	if stage._hud != null and not options.get("hud", true):
 		stage._hud.hide()
 	var world := stage._world

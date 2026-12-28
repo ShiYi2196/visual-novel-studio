@@ -38,6 +38,11 @@ test('剧情错误帧不读取像素，后续帧沿用连接并按请求返回�
   const page = await read({ sessionId: stamp.sessionId, revision: 3, pageId: 'page' });
   assert.equal(page.animated, true);
   assert.deepEqual([...page.pixels], [5, 6, 7, 8]);
+  reply(socket, { sessionId: wireId, revision: 4, pageId: 'ui:say', error: '演出显示取样失败' });
+  reply(socket, { sessionId: wireId, revision: 5, pageId: 'ui:save', width: 1, height: 1 }, [9, 10, 11, 12]);
+  await assert.rejects(read({ sessionId: stamp.sessionId, revision: 4, pageId: 'ui:say' }), new GodotCanvasStoryError('演出显示取样失败'));
+  const next = await read({ sessionId: stamp.sessionId, revision: 5, pageId: 'ui:save' });
+  assert.deepEqual([...next.pixels], [9, 10, 11, 12]);
 });
 
 test('帧头核验实际到达点和时间，过期错误不得冒充当前请求的正常失败', async context => {
@@ -106,6 +111,8 @@ test('剧情画布按作者动作截断，保留场景入场，拖帧和切分�
       { id: 'line', text: '你好', actions: [{ kind: 'effect', effectId: 'effect' }, { kind: 'hideInterface' }] },
     ] },
     { ...base, id: 'island', name: '孤岛', kind: 'passage', next: 'end', lines: [{ id: 'alone', text: '独白', actions: [] }] },
+    { ...base, id: 'inspect', name: '互动', kind: 'interaction', prompt: '', showHints: false, timeoutSeconds: 0,
+      hotspots: [{ id: 'button', name: '按钮', x: .1, y: .2, width: .3, height: .4, target: 'end' }] },
     { ...base, id: 'end', name: '结束', kind: 'end' },
   ];
   const snapshot = structuredClone(project);
@@ -147,6 +154,14 @@ test('剧情画布按作者动作截断，保留场景入场，拖帧和切分�
     assert.deepEqual(submitted[4].route, { nodes: ['island'], decisions: {}, cueExits: {} });
     assert.equal(JSON.parse(await fs.readFile(submitted[4].book, 'utf8')).entryId, 'island');
     await assert.rejects(media.draw(process, workspace, project, { ...request, revision: 6, lineId: 'alone' }, signal), /不匹配/);
+    const manual = { ...request, revision: 7, targetId: 'inspect', lineId: undefined, referenceId: 'island' };
+    await media.draw(process, workspace, project, manual, signal);
+    assert.deepEqual(submitted[5].route, { nodes: ['island', 'inspect'], decisions: {}, cueExits: {}, reference: true });
+    assert.equal(JSON.parse(await fs.readFile(submitted[5].book, 'utf8')).nodes.island.next, 'inspect');
+    await media.draw(process, workspace, project, { ...manual, revision: 8, referenceId: '' }, signal);
+    assert.deepEqual(submitted[6].route, { nodes: ['inspect'], decisions: {}, cueExits: {}, reference: true });
+    await assert.rejects(media.draw(process, workspace, project, { ...manual, revision: 9, targetId: 'join' }, signal), /互动节点/);
+    await assert.rejects(media.draw(process, workspace, project, { ...manual, revision: 10, referenceId: 'end' }, signal), /参考演出段落/);
     assert.deepEqual(project, snapshot);
     await media.dispose();
     assert.deepEqual(await fs.readdir(host.root), []);

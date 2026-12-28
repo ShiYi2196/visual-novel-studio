@@ -5,7 +5,7 @@ import { isDataTableNode, validDataCell, type DataColumn, type DataTable } from 
 export const dataTableCatalog = {
   tableRows: { name: '查询数据表', category: '状态与计算', hint: '按表内顺序返回全部启用行的引用和数量。' },
   tableRow: { name: '读取数据行', category: '状态与计算', hint: '选择固定行、页面重复列表的当前行，或按序号从查询结果取行。' },
-  tableField: { name: '读取行字段', category: '状态与计算', hint: '按列类型读取定义或本局状态。枚举返回选项标识。' },
+  tableField: { name: '读取行字段', category: '状态与计算', hint: '枚举返回选项标识。行引用可接到目标表的「数据行」，用「有引用」判断空值。' },
   setTableField: { name: '写入行状态', category: '状态与计算', hint: '修改本局的状态列，随存档和回退恢复。' },
   purchaseItem: { name: '购买物品', category: '状态与计算', hint: '按该行单价扣除作品参数中的余额，同时增加一件持有数量。' },
 } as const;
@@ -15,7 +15,7 @@ export function tablePins(type: string, props: Readonly<Record<string, unknown>>
   const output = (id: string, name: string, dataType: BlueprintPin['dataType']): BlueprintPin => ({ id, name, dataType, direction: 'output', required: false });
   const row = input('row', '数据行', 'tableRow');
   const start = input('exec_in', '执行', 'exec');
-  const valueType = props.columnType === 'enum' ? 'string' : props.columnType as DataColumn['type'] | undefined;
+  const valueType = props.columnType as DataColumn['type'] | undefined;
   const value = valueType && valueType !== 'enum' ? valueType : 'string';
   switch (type) {
     case 'tableRows': return [output('rows', '可用行', 'list'), output('count', '行数', 'number')];
@@ -23,7 +23,9 @@ export function tablePins(type: string, props: Readonly<Record<string, unknown>>
       ...(props.mode === 'index' ? [input('rows', '可用行', 'list'), { ...input('index', '序号（从 0 开始）', 'number'), defaultValue: 0 }] : []),
       output('row', '数据行', 'tableRow'),
     ];
-    case 'tableField': return [row, output('value', '字段值', value)];
+    case 'tableField': return value === 'tableRow'
+      ? [row, output('value', '关联行', 'tableRow'), output('hasRow', '有引用', 'boolean')]
+      : [row, output('value', '字段值', value)];
     case 'setTableField': return [start, row, input('value', '新值', value), output('exec_out', '完成', 'exec')];
     case 'purchaseItem': return [start, row, output('exec_out', '已购买', 'exec'), output('blocked', '余额不足', 'exec')];
     default: return [];
@@ -40,7 +42,11 @@ export function configureTableNode(node: BlueprintNode, table?: DataTable, colum
     const selected = column ?? table?.structure.columns.find(item => node.type === 'tableField' || item.state);
     node.properties.columnId = selected?.id ?? '';
     node.properties.columnType = selected?.type ?? 'string';
-    if (node.type === 'setTableField') node.properties.value = selected?.defaultValue ?? '';
+    if (node.type === 'setTableField') {
+      node.properties.value = selected?.defaultValue ?? '';
+      if (selected?.targetTableId) node.properties.targetTableId = selected.targetTableId;
+      else delete node.properties.targetTableId;
+    }
   }
   if (node.type === 'purchaseItem') {
     const numbers = table?.structure.columns.filter(column => column.type === 'number') ?? [];
@@ -64,18 +70,30 @@ export function tableNodeProblem(project: AuthoringProject, graph: AuthoringGrap
     return label + '连接点与列契约不符，请重新选择字段。';
   }
   const wire = (key: string) => graph.links.find(link => link.toNodeId === node.id && link.toPinId === key);
-  for (const pin of pins) {
-    if (pin.direction !== 'input' || (pin.id !== 'row' && pin.id !== 'rows')) continue;
-    const link = wire(pin.id);
+  const checkRow = (key: 'row' | 'value', target: DataTable) => {
+    const link = wire(key);
     const source = graph.nodes.find(other => other.id === link?.fromNodeId);
-    const expected = pin.id === 'row' ? 'tableRow' : 'tableRows';
-    if (source?.type !== expected || link?.fromPinId !== pin.id) return label + '请连接「' + dataTableCatalog[expected].name + '」的输出。';
-    if (source.properties.tableId !== table.id) return label + `连接的数据行属于另一张表 ${source.properties.tableId}。`;
+    let sourceTableId: unknown;
+    if (source?.type === 'tableRow' && link?.fromPinId === 'row') sourceTableId = source.properties.tableId;
+    if (source?.type === 'tableField' && link?.fromPinId === 'value') {
+      const owner = project.dataTables?.find(item => item.id === source.properties.tableId);
+      sourceTableId = owner?.structure.columns.find(item => item.id === source.properties.columnId)?.targetTableId;
+    }
+    if (!sourceTableId) return label + '请连接「读取数据行」或「读取行字段」的关联行输出。';
+    if (sourceTableId !== target.id) return label + '需要「' + target.name + '」的数据行，连接的数据行属于另一张表 ' + sourceTableId + '。';
+  };
+  if (pins.some(pin => pin.id === 'row' && pin.direction === 'input')) {
+    const error = checkRow('row', table);
+    if (error) return error;
   }
   const column = (id: unknown) => table.structure.columns.find(item => item.id === id);
   if (node.type === 'tableRow') {
     if (props.mode === 'current') return graph.kind === 'ui' && graph.uiPageId ? undefined : label + '当前行需要在重复行的页面事件中读取。';
     if (props.mode === 'index') {
+      const link = wire('rows');
+      const source = graph.nodes.find(other => other.id === link?.fromNodeId);
+      if (source?.type !== 'tableRows' || link?.fromPinId !== 'rows') return label + '请连接「查询数据表」的输出。';
+      if (source.properties.tableId !== table.id) return label + '连接的数据行属于另一张表 ' + source.properties.tableId + '。';
       const index = props.index ?? 0;
       if (!wire('index') && (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= table.rows.filter(row => row.enabled).length)) return label + `可用行序号 ${index} 越界。`;
       return;
@@ -89,8 +107,15 @@ export function tableNodeProblem(project: AuthoringProject, graph: AuthoringGrap
     if (!field) return label + `列 ${props.columnId || '（未选择）'} 已失效。`;
     const location = label + `列「${field.name}」(${field.id}) `;
     if (field.type !== props.columnType) return location + `类型从 ${props.columnType} 变为 ${field.type}，请重新选择字段。`;
+    const target = field.targetTableId && project.dataTables?.find(item => item.id === field.targetTableId);
+    if (field.type === 'tableRow' && !target) return location + '的目标表已失效。';
     if (node.type === 'setTableField') {
       if (!field.state) return location + '是只读定义，请选择状态列。';
+      if (target) {
+        if (props.targetTableId !== target.id) return location + '的目标表已改变，请重新选择字段。';
+        if (wire('value')) return checkRow('value', target);
+        if (props.value !== '' && !target.rows.some(row => row.enabled && row.id === props.value)) return location + '写入的行已失效或已停用。';
+      }
       if (!wire('value') && !validDataCell(field, props.value)) return location + '写入值类型或枚举项无效。';
     }
   }

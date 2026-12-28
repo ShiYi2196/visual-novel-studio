@@ -25,7 +25,7 @@ var _paused := false
 var _failed := false
 
 
-func _init(style: StageStyle, assets: Assets = null, choice: Dictionary = {}, release: bool = false) -> void:
+func _init(style: StageStyle, assets: Assets = null, choice: Dictionary = {}) -> void:
 	_style = style
 	_assets = assets
 	_choice_data = choice
@@ -47,8 +47,8 @@ func _init(style: StageStyle, assets: Assets = null, choice: Dictionary = {}, re
 		_rows.add_child(label)
 	_rows.add_child(_actions)
 	_actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	for action in ["restart", "stop" if release else "edit"]:
-		var button := _button("回到起点" if action == "restart" else ("退出游戏" if release else "返回编辑"))
+	for action in ["restart", "stop"]:
+		var button := _button("回到起点" if action == "restart" else "退出游戏")
 		button.pressed.connect(requested.emit.bind(action))
 		_actions.add_child(button)
 	hide()

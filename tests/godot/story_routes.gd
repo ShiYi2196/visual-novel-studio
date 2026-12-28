@@ -40,7 +40,7 @@ class MockStage extends Control:
 	func chapter(_info: Dictionary) -> void:
 		pass
 
-	func set_status(_paused: bool, _can_back: bool, _detail: String = "") -> void:
+	func set_status(_paused: bool, _can_back: bool) -> void:
 		pass
 
 	func text_complete() -> bool:

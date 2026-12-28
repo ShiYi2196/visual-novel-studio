@@ -156,7 +156,7 @@ func _run() -> void:
 	_player._audio.failed.connect(func(message: String): _check(false, message))
 	root.add_child(_player)
 	_player.set_process(false)
-	_check(_player.stage._toolbar._name == story._book.name and root.title.begins_with(story._book.name), "窗口标题和作品不匹配")
+	_check(not story._book.name.is_empty() and root.title.begins_with(story._book.name), "窗口标题和作品不匹配")
 	_check(_player._session == story._book.sessionId, "播放器未使用本次试玩会话")
 	if plan.has("sessionFirst"):
 		await _session_options(plan)

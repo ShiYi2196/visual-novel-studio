@@ -21,7 +21,7 @@ func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	_check(image.save_png(_directory.path_join(name + ".png")) == OK, "保存画面失败")
-	_check(_player.stage._toolbar._warning.is_empty(), "媒体加载失败")
+	_check(_player.stage._asset_warning.is_empty(), "媒体加载失败")
 	var sample := image.get_region(Rect2i(image.get_width() / 8, image.get_height() / 8, image.get_width() * 3 / 4, image.get_height() * 3 / 4))
 	sample.resize(100, 60, Image.INTERPOLATE_BILINEAR)
 	var low := 1.0

@@ -6,15 +6,114 @@ const StageAssets = preload("res://stage_assets.gd")
 const Style = preload("res://stage_style.gd")
 const PageInstance = preload("res://ui_page_instance.gd")
 const StoryState = preload("res://story_state.gd")
+const SampleList = preload("res://stage_choice.gd")
+const SampleRecords = preload("res://stage_record_page.gd")
+const SampleAudio = preload("res://stage_audio_record_page.gd")
+
+class SampleChapters extends "res://stage_chapter_select.gd":
+	func _focus_entry(_index: int, _preferred: int) -> void:
+		# 画布的选中与焦点由编辑器管理。
+		pass
 
 class CanvasPage extends "res://stage_game_page.gd":
 	var by_id := {}
+	var lists: Array[SampleList] = []
+	var display: CanvasStory
+	var display_viewport: SubViewport
+
+	func populate(data: Dictionary) -> void:
+		for item: Dictionary in _items:
+			by_id[item.layer.id] = item
+		for sample: Dictionary in data.get("repeats", []) + data.get("collections", []):
+			var definition := {"width": size.x, "height": size.y, "layout": data.layout,
+				"before": [], "after": [], "list": sample.list, "pageId": data.pageId,
+				"inputs": data.inputs, "pageDefaults": data.pageDefaults, "backgroundOpacity": 0.0}
+			for record: Dictionary in sample.get("records", []):
+				if record.has("thumbnailAssetId"):
+					record.thumbnail = _assets.image(record.thumbnailAssetId)
+				if record.get("saveSample", false):
+					var image := Image.create(160, 90, false, Image.FORMAT_RGBA8)
+					image.fill(Color("344453"))
+					record.thumbnail = ImageTexture.create_from_image(image)
+			var list := _sample_list(definition, sample)
+			for index in sample.get("records", []).size():
+				if sample.records[index].get("saveSample", false):
+					_show_placeholder(list._rows[index])
+			add_child(list)
+			var next: Dictionary = by_id.get(sample.get("beforeId", ""), {})
+			if not next.is_empty():
+				move_child(list, next.origin.get_index())
+			lists.append(list)
+
+	func _sample_list(definition: Dictionary, sample: Dictionary) -> SampleList:
+		if not sample.has("row"):
+			var options: Array[Button] = []
+			for caption: String in sample.get("labels", []):
+				var button := Button.new()
+				button.text = caption
+				options.append(button)
+			var list := SampleList.new(_style, _assets, definition, "", options)
+			list._local.panel = panel_instance
+			list.set_inputs(definition.pageId, definition.inputs)
+			for record: Dictionary in sample.get("records", []):
+				list.add_record(record)
+			return list
+		definition.row = sample.row
+		if sample.has("chapters"):
+			definition.merge(sample.chapters)
+			var book := {"chapterSelectPage": definition, "entryId": definition.entryId, "nodes": {}}
+			for chapter: Dictionary in definition.entries:
+				if chapter.has("nodeId"):
+					book.nodes[chapter.nodeId] = {}
+			var state := StoryState.new()
+			state.setup(book)
+			return SampleChapters.new(_style, _assets, state, book, book.entryId, false)
+		if sample.row.collection.get("audio", false):
+			var audio := SampleAudio.new(_style, _assets, definition)
+			audio.show_entries(sample.records, 0, sample.count, sample.favoritesOnly)
+			return audio
+		var records := SampleRecords.new(_style, _assets, definition)
+		records.display(sample.records, 0, sample.count)
+		return records
+
+	func _show_placeholder(row: SampleList.RecordRow) -> void:
+		for part: Dictionary in row._items:
+			if part.layer.get("thumbnail", false):
+				var label := row._caption(part.node, {"style": {}}, "存档截图示例", true)
+				label.add_theme_font_size_override("font_size", 14)
+				label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func attach_display(sample: Dictionary) -> String:
+		var book: Variant = JSON.parse_string(FileAccess.get_file_as_string(sample.book))
+		if not book is Dictionary or book.get("version") != 1 or book.get("release", false) or book.has("quickSave"):
+			return "无法读取演出显示的剧情。"
+		display_viewport = SubViewport.new()
+		display_viewport.disable_3d = true
+		display_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		add_child(display_viewport)
+		display = CanvasStory.new()
+		var result := display.sample(display_viewport, book, sample)
+		if result.has("error"):
+			return result.error
+		# 演出显示只承载场景本身，外层页面负责对白、按钮和常驻控件。
+		var stage := display._stage
+		for layer in stage._frame.get_children():
+			if layer != stage._drawing:
+				layer.hide()
+		var item: Dictionary = by_id[sample.id]
+		var picture := TextureRect.new()
+		picture.texture = display_viewport.get_texture()
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if sample.fit == "cover" else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		item.node.clip_contents = true
+		item.node.add_child(picture)
+		picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		return ""
 
 	func revise(packet: Dictionary) -> void:
-		if by_id.is_empty():
-			for item: Dictionary in _items:
-				by_id[item.layer.id] = item
-		elif not packet.has("scene"):
+		if not packet.has("scene"):
 			if packet.has("layout"):
 				_layouts.clear()
 				_geometry.clear()
@@ -41,6 +140,13 @@ class CanvasPage extends "res://stage_game_page.gd":
 				var template: String = owner.get("layer", {}).get("templateId", id)
 				if states.has(template):
 					_paint(item, states[template])
+		for list in lists:
+			for row in list._rows:
+				for id: String in row._inputs:
+					row._refresh(id)
+					if states.has(id) and not row._inputs[id].button.disabled:
+						for face: Dictionary in row._faces.get(id, []):
+							row._paint(face, states[id])
 
 	func animated() -> bool:
 		for video in _videos:
@@ -58,6 +164,7 @@ var _page: CanvasPage
 var _story: CanvasStory
 var _book_path := ""
 var _book := {}
+var _story_assets: StageAssets
 var _revision := 0
 var _session := ""
 
@@ -84,11 +191,16 @@ func _serve() -> void:
 		return
 	_peer.set_no_delay(true)
 	_peer.put_data(_session.to_utf8_buffer())
+	var last_packet := Time.get_ticks_msec()
 	while _peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
 		await process_frame
 		_peer.poll()
 		if _peer.get_available_bytes() < 4:
+			if Engine.max_fps != 60 and Time.get_ticks_msec() - last_packet > 500:
+				Engine.max_fps = 60
 			continue
+		last_packet = Time.get_ticks_msec()
+		Engine.max_fps = 240
 		var packet: Dictionary = JSON.parse_string(_peer.get_utf8_string())
 		if packet.sessionId != _session or packet.revision <= _revision:
 			quit(1)
@@ -102,7 +214,12 @@ func _serve() -> void:
 				continue
 		else:
 			if packet.has("scene"):
-				_mount(packet)
+				var problem := _mount(packet)
+				if not problem.is_empty():
+					_unmount()
+					header.merge({"pageId": packet.pageId, "error": problem})
+					_peer.put_utf8_string(JSON.stringify(header))
+					continue
 			if _page == null or packet.pageId != _page.panel_instance.id:
 				quit(1)
 				return
@@ -112,6 +229,14 @@ func _serve() -> void:
 		await process_frame
 		if _page != null:
 			header.animated = _page.animated()
+		# 文字粒子的字形在首次绘制之后才能取样，再绘制一次得到实际粒子。
+		var refresh_display := _page != null and packet.has("sample") and _page.display.rasterizing_text
+		if refresh_display or (_story != null and _story.rasterizing_text):
+			_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
+			RenderingServer.force_draw(false)
+			await process_frame
+			if refresh_display:
+				_page.display_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 		RenderingServer.force_draw(false)
 		var image := _surface.get_texture().get_image()
@@ -131,8 +256,11 @@ func _serve() -> void:
 
 func _unmount() -> void:
 	if _page != null:
+		if _page.display != null:
+			_page.display.dispose()
 		_page.free()
 		_page = null
+		_surface.transparent_bg = false
 	if _story != null:
 		_story.dispose()
 		_story = null
@@ -143,7 +271,7 @@ func _sample(packet: Dictionary) -> Dictionary:
 	if packet.has("lineId"):
 		header.lineId = packet.lineId
 	if _story != null and _story.can_advance(packet):
-		header.merge(_story.advance_to(packet.time), true)
+		header.merge(_story.advance_to(packet), true)
 		return header
 	_unmount()
 	if packet.book != _book_path:
@@ -153,15 +281,18 @@ func _sample(packet: Dictionary) -> Dictionary:
 			return header
 		_book_path = packet.book
 		_book = data
+		# 回拖仍然重建剧情与时间轴，同一本书复用字形、立绘和媒体解码缓存。
+		_story_assets = StageAssets.new(data.get("assets", {}), data.get("stageText", {}), data.get("pageSpines", []))
 	_story = CanvasStory.new()
-	header.merge(_story.sample(_surface, _book, packet), true)
+	header.merge(_story.sample(_surface, _book, packet, _story_assets), true)
 	return header
 
 
-func _mount(packet: Dictionary) -> void:
+func _mount(packet: Dictionary) -> String:
 	_unmount()
 	_book_path = ""
 	_book = {}
+	_story_assets = null
 	var scene: Dictionary = packet.scene
 	_surface.size = Vector2i(scene.width, scene.height)
 	var assets := StageAssets.new(packet.assets, {}, packet.get("pageSpines", []))
@@ -173,9 +304,12 @@ func _mount(packet: Dictionary) -> void:
 	state.setup(scene.merged({"assets": packet.assets}))
 	context.bind_state(state, Callable())
 	var data: Dictionary = scene.page
+	_surface.transparent_bg = data.opening.presentation == "overlay"
 	data.layers = packet.layers
 	if packet.has("layout"):
 		data.layout = packet.layout
 	_page = CanvasPage.new(style, assets, _surface.size, data, Callable(), false, PageInstance.new(data))
 	_page.theme = style
+	_page.populate(data)
 	_surface.add_child(_page)
+	return _page.attach_display(packet.sample) if packet.has("sample") else ""

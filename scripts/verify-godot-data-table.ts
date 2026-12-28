@@ -5,6 +5,7 @@ import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { addRewards } from './lib/data-table-reference-fixture';
 import { createItemTableResource } from '../src/core/content-browser';
 import { createTableShop } from '../src/core/data-table-shop';
 import { planResourceShare, mergeResourceShare } from '../src/core/resource-share';
@@ -66,6 +67,8 @@ function copyShop(source: Project, presetId: string) {
   start.next = call.id;
   assert.notEqual(project.dataTables![0].id, source.dataTables![0].id);
   assert.deepEqual(project.dataTables![0].rows, source.dataTables![0].rows);
+  assert.notEqual(project.dataTables![1].id, source.dataTables![1].id);
+  assert.equal(project.dataTables![0].structure.columns.at(-1)?.targetTableId, project.dataTables![1].id);
   return project;
 }
 
@@ -73,6 +76,7 @@ async function verify() {
   const authored = createProject('旅行商店');
   const tableId = createItemTableResource(authored);
   const shop = createTableShop(authored, tableId, true);
+  addRewards(authored, shop);
   const file = path.join(directory, PROJECT_FILENAME);
   await fs.mkdir(directory, { recursive: true });
   await saveProject(file, authored);
@@ -86,9 +90,10 @@ async function verify() {
     const project = release ? (await loadProject(copyFile, copy.id, null)).project : source;
     const folder = release ? path.dirname(copyFile) : directory;
     assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
-    const table = project.dataTables![0];
+    const [table, rewards] = project.dataTables!;
     const order = table.rows.map(row => row.id);
     const plan = { tableId: table.id, order, balance: project.variables.find(variable => variable.type === 'number')!.id,
+      rewardTable: rewards.id, rewardRow: rewards.rows[1].id, hint: project.variables.find(variable => variable.type === 'string')!.id,
       progress: project.variables.find(variable => variable.type === 'boolean')!.id,
       buttonId: project.ui.customPages[0].components.find(component => component.kind === 'button' && component.text === '购买')!.id };
     const session = release ? await createGodotSession(undefined, project.id) : await createGodotSession(profile);
@@ -114,7 +119,12 @@ async function verify() {
         assert.deepEqual(order.map(id => Number(state.rows[id].price)), [10, 30, 15]);
         assert.deepEqual(order.map(id => Number(state.rows[id].quantity)), [0, 1, 0]);
         assert.equal(state.rows[order[1]].category, '关键道具');
-        assert.deepEqual(state.changes, { [table.id]: { [order[1]]: { quantity: { initial: 0, value: 1, type: 'number' } } } });
+        assert.equal(state.hint, '星辉卡');
+        assert.deepEqual(order.map(id => state.rows[id].earned), ['', '星辉卡', '']);
+        assert.deepEqual(state.changes, { [table.id]: { [order[1]]: {
+          quantity: { initial: 0, value: 1, type: 'number' },
+          earned: { initial: '', value: plan.rewardRow, type: 'tableRow', targetTableId: rewards.id },
+        } } });
       }
     } finally {
       for (const name of await fs.readdir(session.root)) {
@@ -130,7 +140,7 @@ try {
   Object.assign(process.env, isolated);
   console.log('物品表验收：' + output);
   await verify();
-  console.log('Godot 试玩、Windows 发行模板与隔离 PCK 通过购买、背包、任务和跨进程读档验收。');
+  console.log('Godot 试玩、Windows 发行模板与隔离 PCK 通过跨表奖励、购买、背包、任务和跨进程读档验收。');
 } finally {
   for (const [key, value] of previous) {
     if (value === undefined) delete process.env[key];

@@ -14,6 +14,10 @@
 .data-table-editor small { font-weight: normal; display: block; color: var(--muted); margin-top: 3px; }
 .data-table-editor td :is(input:not([type=checkbox]), select) { width: 100%; min-width: 105px; }
 .data-table-editor td input[type=number] { min-width: 80px; }
+.data-table-editor select { max-width: 260px; text-overflow: ellipsis; }
 .data-table-editor .table-options { flex-wrap: wrap; }
+.data-table-editor .table-options label { flex-basis: 100%; color: var(--muted); }
+.data-table-editor .table-options label input { min-width: 0; }
+.data-table-editor header label input { width: 140px; }
 .data-table-editor .table-options input { flex: 1 1 120px; }
 .data-table-editor [role=alert] { margin: 0; color: var(--danger); }

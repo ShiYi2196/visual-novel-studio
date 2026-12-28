@@ -746,6 +746,11 @@ async function checkEditor(fixture: Fixture) {
     await expect(position).toContainText(revised);
     await expect(button('蓝图调试')).toHaveAttribute('aria-pressed', 'true');
     await expect(button('步入')).toBeEnabled();
+    const controls = workspace.getByRole('group', { name: '阅读控制' });
+    const save = controls.getByRole('button', { name: '快存', exact: true });
+    const clean = controls.getByRole('button', { name: '纯净模式' });
+    await expect(save).toBeDisabled();
+    await expect(clean).toHaveAttribute('aria-pressed', 'false');
     await shot('debug');
     await button('步入').click();
     await expect.poll(() => events.filter(event => event.blueprintDebug?.phase === 'paused').at(-1)?.blueprintDebug?.site?.nodeId).toBe(graph.nodes[2].id);
@@ -753,9 +758,16 @@ async function checkEditor(fixture: Fixture) {
     await status('running');
     await expect.poll(() => events.filter(event => event.kind === 'position').at(-1)?.variables?.favor).toBe(3);
     await button('蓝图调试').click();
+    await expect(save).toBeEnabled();
+    for (const enabled of [true, false]) {
+      await clean.click();
+      await expect(clean).toHaveAttribute('aria-pressed', String(enabled));
+      await expect.poll(() => events.filter(event => event.reading && event.mode === 'window').at(-1)?.reading?.clean).toBe(enabled);
+    }
     const pauseEvents = events.length;
     await button('暂停').click();
     await status('paused');
+    await expect(save).toBeDisabled();
     await button('显示游戏窗口').click();
     await expect(button('显示游戏窗口')).toHaveAttribute('aria-busy', 'false', { timeout: 10000 });
     await status('paused');
@@ -771,6 +783,7 @@ async function checkEditor(fixture: Fixture) {
       return shown();
     };
     const running = await resumeWindow();
+    await expect(save).toBeEnabled();
     assert.ok(record.mainWindowId && running);
     const closed = await checkStandaloneWindow(root, path.join(fixture.profile, 'temp'), output, app, page, record.mainWindowId, native.pid, running);
     await status('paused');

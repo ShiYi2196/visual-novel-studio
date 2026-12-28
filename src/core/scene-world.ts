@@ -336,7 +336,11 @@ function objectForEdit(scene: Scene, objectId: string): SceneEntity {
   return object;
 }
 
-function prefabForEdit(project: Project, prefabId: string): ScenePrefab {
+export function sceneObjectForEdit(project: Project, sceneId: string, objectId: string): SceneEntity {
+  return objectForEdit(sceneForEdit(project, sceneId), objectId);
+}
+
+export function prefabForEdit(project: Project, prefabId: string): ScenePrefab {
   const prefab = project.scenePrefabs?.find(item => item.id === prefabId);
   if (!prefab) throw new Error('场景预制体已不存在，请重新选择。');
   return prefab;

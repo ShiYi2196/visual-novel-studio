@@ -8,6 +8,7 @@ import { addGameDataParameter } from '../src/core/game-data';
 import { createProject, makeId, projectSchema, type Project } from '../src/core/model';
 import { addParameter, addStoryParameter, gameParametersId } from '../src/core/parameter-sets';
 import { blueprintInputBindingsProjectFormat, sceneBehaviorProjectFormat, sceneWorldProjectFormat } from '../src/core/project-format';
+import { bindSceneTrigger } from '../src/core/scene-trigger-blueprints';
 import {
   addSceneObject, addScenePrefab, defaultSceneTraits, resolveSceneObjects, sceneWorldLimits, type ResolvedSceneEntity,
 } from '../src/core/scene-world';
@@ -72,7 +73,23 @@ async function openFromLine(page: Page, lineId: string) {
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.dialog-header')).toContainText(sceneName);
   await expect.poll(() => dialog.locator('.scene-world-background').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(8);
+  await expect(dialog.locator('canvas.story-godot-canvas')).toBeVisible({ timeout: 30_000 });
   return dialog;
+}
+
+async function canvasFrame(scope: Locator) {
+  const canvas = scope.locator('canvas.story-godot-canvas');
+  await expect(canvas).toBeVisible({ timeout: 30_000 });
+  const data = await canvas.evaluate((element: HTMLCanvasElement) => ({
+    png: element.toDataURL().split(',')[1], pid: Number(element.dataset.processId), revision: Number(element.dataset.revision),
+  }));
+  assert.ok(data.pid > 0 && data.revision > 0);
+  return { canvas, pid: data.pid, revision: data.revision, image: PNG.sync.read(Buffer.from(data.png, 'base64')) };
+}
+
+function pixel(image: PNG, x: number, y: number) {
+  const offset = (Math.floor(y) * image.width + Math.floor(x)) * 4;
+  return image.data.subarray(offset, offset + 3).toString('hex');
 }
 
 async function edit(scope: Locator, name: string, value: string | number) {
@@ -135,18 +152,25 @@ async function dragPlayer(page: Page, initial: Project) {
   const dx = 63, dy = 29;
   const movedX = 250 + Math.round(dx * initial.width / canvas.width);
   const movedY = 245 + Math.round(dy * initial.height / canvas.height);
+  const original = await canvasFrame(dialog);
+  const lantern = pixel(original.image, 358, 223);
   for (const cancel of [true, false]) {
     await page.mouse.move(startX, startY);
     await page.mouse.down();
     try {
       await page.mouse.move(startX + dx, startY + dy, { steps: 6 });
       await expect.poll(async () => Math.abs((await box(child)).x - before.x - dx)).toBeLessThan(1);
+      await expect.poll(async () => {
+        const { image, pid } = await canvasFrame(dialog);
+        return [pid, pixel(image, movedX, movedY), pixel(image, movedX + 108, movedY - 22)];
+      }).toEqual([original.pid, 'f7b74e', lantern]);
       if (cancel) await page.keyboard.press('Escape');
     } finally {
       await page.mouse.up();
     }
     await expect(field(dialog, '横坐标 X')).toHaveValue(String(cancel ? 250 : movedX));
     await expect(field(dialog, '纵坐标 Y')).toHaveValue(String(cancel ? 245 : movedY));
+    if (cancel) await expect.poll(async () => pixel((await canvasFrame(dialog)).image, 250, 245)).toBe('f7b74e');
   }
   const shortcut = button(dialog, '关闭场景布置');
   await shortcut.press('Control+z');
@@ -157,23 +181,57 @@ async function dragPlayer(page: Page, initial: Project) {
   await expect.poll(async () => Math.abs((await box(child)).y - before.y - dy)).toBeLessThan(1);
 }
 
-async function checkStoryPreview(context: DesktopAcceptanceContext, saved: Project) {
+async function checkSceneFrame(context: DesktopAcceptanceContext, saved: Project, name: string) {
   const scene = saved.scenes.find(item => item.name === sceneName)!;
   const objects = resolveSceneObjects(saved, scene).sort((first, second) => first.layer - second.layer);
-  const player = objects.find(item => item.name === '巡逻员')!;
-  const stage = context.page.locator('.story-preview-content .text-stage-world:visible').first();
-  const tiles = stage.locator(':scope > div[aria-hidden="true"] > :is(span,img)');
+  const stage = world(context.page).locator('.scene-world-canvas');
+  const { image, pid, revision } = await canvasFrame(stage);
+  assert.deepEqual([image.width, image.height], [saved.width, saved.height]);
+  await expect(stage.locator('.scene-world-background')).toBeHidden();
+  const tiles = stage.locator('[data-scene-canvas-object]');
   await expect(tiles).toHaveCount(objects.length);
-  const tile = tiles.nth(objects.indexOf(player));
-  await expect(tile).toBeInViewport({ ratio: .95 });
-  await expect(tile).toHaveCSS('background-color', 'rgb(247, 183, 78)');
-  const actual = await box(tile);
-  for (const [index, object] of objects.entries()) await checkPose(stage, tiles.nth(index), saved, object);
+  const colors: Record<string, string> = {};
+  for (const [index, object] of objects.entries()) {
+    const tile = tiles.nth(index);
+    await checkPose(stage, tile, saved, object);
+    await expect(tile).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const color = pixel(image, object.worldX, object.worldY);
+    colors[object.name] = color;
+    if (object.assetId) {
+      await expect(tile.locator('img')).toBeHidden();
+      // 同一张渐变图在这里以对象中心取样，与画布右下角的背景颜色不同。
+      assert.ok(/^4[345]6[123]aa$/.test(color), '对象图片中心取色异常 #' + color);
+    } else assert.equal(color, object.color.slice(1).toLowerCase(), object.name + ' 中心颜色');
+  }
+  const background = pixel(image, 8, 320);
+  assert.match(background, /^28..aa$/);
+  context.evidence[name] = { pid, revision, background, colors };
+  return image;
+}
+
+async function checkStoryPreview(context: DesktopAcceptanceContext, saved: Project, design: PNG) {
+  const scene = saved.scenes.find(item => item.name === sceneName)!;
+  const player = resolveSceneObjects(saved, scene).find(item => item.name === '巡逻员')!;
+  const { canvas, image, pid, revision } = await canvasFrame(context.page.locator('.story-preview-content:visible').first());
+  // 剧情舞台额外绘制对白框和可选的屏幕摇杆，分别核对游戏控件和布置区域。
+  const rows = Math.floor(saved.height * .65);
+  const joystick = scene.movement?.pointer === 'always';
+  if (joystick) assert.notEqual(pixel(image, 112, 385), pixel(design, 112, 385), '试玩摇杆应只在剧情舞台显示');
+  let comparedPixels = 0;
+  for (let y = 0; y < rows; y++) {
+    const left = joystick && y >= 300 ? 200 : 0;
+    const start = (y * saved.width + left) * 4;
+    const end = (y + 1) * saved.width * 4;
+    assert.ok(image.data.subarray(start, end).equals(design.data.subarray(start, end)), '场景布置与剧情舞台第 ' + y + ' 行不一致');
+    comparedPixels += saved.width - left;
+  }
+  context.evidence.story = { pid, revision, comparedPixels, joystick };
+  const stage = await box(canvas);
   const viewport = await context.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-  await context.capture('04-剧情预览', context.page, bytes => {
-    const image = PNG.sync.read(bytes);
-    const pixelX = Math.floor((actual.x + actual.width / 2) * image.width / viewport.width);
-    const pixelY = Math.floor((actual.y + actual.height / 2) * image.height / viewport.height);
+  await context.capture('04-剧情预览', context.page, png => {
+    const image = PNG.sync.read(png);
+    const pixelX = Math.floor((stage.x + stage.width * player.worldX / saved.width) * image.width / viewport.width);
+    const pixelY = Math.floor((stage.y + stage.height * player.worldY / saved.height) * image.height / viewport.height);
     const index = (pixelY * image.width + pixelX) * 4;
     const rgb = [...image.data.subarray(index, index + 3)];
     assert.ok(rgb.length === 3 && rgb.every((value, channel) => Math.abs(value - [247, 183, 78][channel]) < 5), '剧情预览中的玩家色块被遮挡');
@@ -249,6 +307,8 @@ async function withSceneWatch(context: DesktopAcceptanceContext, lineId: string,
 
 const acceptance: DesktopAcceptanceModule = {
   fixture,
+  expectedConsoleErrors: [{ urlPrefix: 'studio-asset://project/assets%2Fharbor.png?',
+    message: /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/ }],
   async run(context) {
     const { page } = context;
     const initial = await context.read();
@@ -279,7 +339,14 @@ const acceptance: DesktopAcceptanceModule = {
       await edit(dialog, '图层', -1);
       await expect(field(dialog, '移动速度')).toHaveCount(0);
       await expect(dialog.locator('[data-scene-canvas-object]').first()).toHaveAttribute('aria-label', '移动提灯');
+      const before = await canvasFrame(dialog);
+      assert.equal(pixel(before.image, 250, 245), 'f7b74e');
       await dragPlayer(page, initial);
+      const moved = await canvasFrame(dialog);
+      assert.equal(moved.pid, before.pid);
+      assert.ok(moved.revision > before.revision);
+      assert.notEqual(pixel(moved.image, 250, 245), 'f7b74e');
+      context.evidence.drag = { pid: moved.pid, before: before.revision, after: moved.revision };
       const player = objectRow(tree, '巡逻员');
       const rootId = await player.getAttribute('data-scene-tree-object');
       assert.ok(rootId);
@@ -290,9 +357,9 @@ const acceptance: DesktopAcceptanceModule = {
       await expect(objectRow(tree, '提灯')).toBeFocused();
       await expect(objectRow(tree, '提灯')).toHaveAttribute('aria-level', '2');
       const child = button(dialog, '移动提灯');
-      const before = await box(child);
+      const childBounds = await box(child);
       await field(dialog, '父对象').selectOption('');
-      await expect.poll(async () => Math.abs((await box(child)).x - before.x)).toBeLessThan(.1);
+      await expect.poll(async () => Math.abs((await box(child)).x - childBounds.x)).toBeLessThan(.1);
       await field(dialog, '父对象').selectOption(rootId);
       await expect(field(dialog, '横坐标 X')).toHaveValue('108');
       await player.click();
@@ -308,6 +375,32 @@ const acceptance: DesktopAcceptanceModule = {
       await expect(field(dialog, '碰撞方式')).toHaveCount(0);
       await expect(field(dialog, '移动速度')).toHaveCount(0);
       await context.capture('01-深色父子对象');
+    });
+    await context.check('隔离素材暂时离线时继续编辑，恢复后可重试 Godot 并撤销', async () => {
+      const file = path.join(path.dirname(context.projectFile), 'assets', 'harbor.png');
+      const held = file + '.held';
+      const retry = button(dialog, '重试 Godot');
+      await canvasFrame(dialog);
+      const backgroundStatus = () => dialog.locator('.scene-world-background').evaluate(async (image: HTMLImageElement) =>
+        (await fetch(image.src, { cache: 'no-store' })).status);
+      await fs.rename(file, held);
+      try {
+        assert.equal(await backgroundStatus(), 404);
+        await edit(dialog, '宽度', 52);
+        await expect(retry).toBeVisible({ timeout: 15_000 });
+        await expect(dialog.locator('.scene-world-background')).toBeVisible();
+        await expect(button(dialog, '移动巡逻员')).toHaveCSS('background-color', 'rgb(247, 183, 78)');
+        await context.capture('01a-离线编辑');
+      } finally {
+        await fs.rename(held, file);
+      }
+      assert.equal(await backgroundStatus(), 200);
+      await retry.click();
+      await canvasFrame(dialog);
+      await expect(retry).toHaveCount(0);
+      await close.press('Control+z');
+      await expect(field(dialog, '宽度')).toHaveValue('48');
+      await canvasFrame(dialog);
     });
     await context.check('仅可移动根对象显示控制，按键互换、手柄、屏幕摇杆与恢复默认均可撤销', async () => {
       const settings = dialog.locator('details.scene-movement');
@@ -358,6 +451,10 @@ const acceptance: DesktopAcceptanceModule = {
       await edit(dialog, '宽度', 172);
       await edit(dialog, '对象颜色值', '#b4c0ca');
       await expect(button(dialog, '删除预制体')).toBeDisabled();
+      const { image } = await canvasFrame(dialog);
+      assert.equal(pixel(image, 720 + 80, Number(playerY)), 'b4c0ca');
+      assert.equal(pixel(image, 980 + 60, initial.height / 2), 'b4c0ca');
+      assert.notEqual(pixel(image, 980 + 80, initial.height / 2), 'b4c0ca');
       await context.capture('02-编辑预制体源');
       await button(dialog, '返回对象').click();
       await expect(field(dialog, '宽度')).toHaveValue('130');
@@ -490,6 +587,7 @@ const acceptance: DesktopAcceptanceModule = {
       await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'true');
       await expect(page.locator('.project-title')).toHaveAttribute('title', context.projectFile);
       const saved = await saveWorld(context);
+      const design = await checkSceneFrame(context, saved, 'design');
       await close.click();
       await expect(dialog).toHaveCount(0);
       assert.equal(saved.schemaVersion, sceneBehaviorProjectFormat);
@@ -532,12 +630,13 @@ const acceptance: DesktopAcceptanceModule = {
       const timers = saved.blueprints.filter(graph => graph.id !== enterBlueprintId);
       assert.equal(timers.length, 1);
       assert.equal(saved.storyObjects?.[0].components[0].graphId, timers[0].id);
-      await checkStoryPreview(context, saved);
+      await checkStoryPreview(context, saved, design);
     });
     await context.check('重开后同场景另一句显示已保存对象，浅色和窄窗可编辑', async () => {
       await context.reopen();
       await context.setTheme('codexLight');
       const reopened = await openFromLine(context.page, passage.lines[0].id);
+      await checkSceneFrame(context, await context.read(), 'reopened');
       await expect(reopened.locator('[data-scene-tree-object]')).toHaveCount(5);
       await objectRow(reopened, '巡逻员').click();
       await expect(reopened.locator('details.scene-movement summary')).toContainText('D 向左、A 向右、W 向上、K 向下 · 屏幕摇杆');
@@ -602,6 +701,140 @@ const acceptance: DesktopAcceptanceModule = {
       await expect(objectRow(reopened, '入口')).toHaveAttribute('aria-selected', 'true');
       await expect(field(reopened, '进入时执行')).toHaveValue(enterBlueprintId);
       await button(reopened, '关闭场景布置').click();
+    });
+  },
+};
+
+const components: DesktopAcceptanceModule = {
+  async fixture(input) {
+    let project = await fixture(input);
+    const sceneId = project.scenes.find(scene => scene.name === sceneName)!.id;
+    const triggerVariableId = project.variables.find(variable => variable.name === '已到码头')!.id;
+    const prefabId = makeId('sceneprefab');
+    project = addScenePrefab(project, { id: prefabId, name: '客船', traits: { ...defaultSceneTraits(), width: 88, height: 56 } });
+    project = addSceneObject(project, sceneId, { id: 'boat', name: '海风号', prefabId, x: 290, y: 180, overrides: { width: 120 } });
+    project = addSceneObject(project, sceneId, { id: 'watch', name: '守望号', prefabId, x: 540, y: 180, overrides: { color: '#BD5365' } });
+    project = addSceneObject(project, sceneId, { id: 'daybreak', name: '晨曦号', prefabId, x: 800, y: 180 });
+    project = addSceneObject(project, project.scenes[0].id, { id: 'remote', name: '远洋号', prefabId, x: 150, y: 150 });
+    project = addSceneObject(project, sceneId, { id: 'sample', name: '样船', x: 1050, y: 180,
+      overrides: { color: '#FFB850', layer: 4, width: 82, height: 66, rotation: 15, speed: 132, control: 'ijkl' } });
+    project = addSceneObject(project, sceneId, { id: 'beacon', name: '灯塔', x: 1050, y: 390,
+      overrides: { color: '#1C9682', collision: 'trigger', shape: 'circle', triggerVariableId } });
+    project = addSceneObject(project, sceneId, { id: 'station', name: '驿站', x: 290, y: 180,
+      overrides: { color: '#1C9682', width: 150, height: 150 } });
+    return bindSceneTrigger(project, { sceneId, objectId: 'beacon' }, 'enterBlueprintId', undefined, { counter: true });
+  },
+  async run(context) {
+    const { page } = context;
+    const initial = await context.read();
+    const scene = initial.scenes.find(item => item.name === sceneName)!;
+    const passage = initial.nodes.find(node => node.kind === 'passage' && node.sceneId === scene.id);
+    assert.ok(passage?.kind === 'passage');
+    const lineId = passage.lines[0].id;
+    const dialog = world(page);
+    const close = button(dialog, '关闭场景布置');
+    const tools = dialog.getByRole('group', { name: '复用组件' });
+    const choose = (name: string) => objectRow(dialog, name).click();
+    const copy = async (from: string, kind: string, to: string) => {
+      await choose(from);
+      await field(tools, '组件类型').selectOption(kind);
+      await button(tools, '复制').click();
+      await choose(to);
+      await expect(field(tools, '组件类型')).toHaveValue(kind);
+      await expect(tools).toContainText('已复制「' + from + '」');
+    };
+    await context.check('复制外观、单步撤销和重做，回写源只影响同组的未覆盖属性', async () => {
+      await context.setTheme('codexDark');
+      await openFromLine(page, lineId);
+      await copy('样船', 'appearance', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '对象颜色值')).toHaveValue(/#ffb850/i);
+      await expect(field(dialog, '图层')).toHaveValue('4');
+      await expect(field(dialog, '宽度')).toHaveValue('120');
+      await close.press('Control+z');
+      await expect(field(dialog, '图层')).toHaveValue('0');
+      await close.press('Control+y');
+      await expect(field(dialog, '图层')).toHaveValue('4');
+      await context.assertNoHorizontalOverflow('深色组件操作', tools);
+      await context.capture('01-外观覆盖');
+      await button(tools, '应用到源').click();
+      await expect(button(tools, '应用到源')).toBeDisabled();
+      await close.press('Control+z');
+      await expect(button(tools, '应用到源')).toBeEnabled();
+      await close.press('Control+y');
+      await choose('守望号');
+      await expect(field(dialog, '图层')).toHaveValue('4');
+      await expect(field(dialog, '对象颜色值')).toHaveValue(/#bd5365/i);
+      await choose('晨曦号');
+      await expect(field(dialog, '对象颜色值')).toHaveValue(/#ffb850/i);
+      await expect(field(dialog, '宽度')).toHaveValue('88');
+    });
+    await context.check('移动分组回写所有实例，单独还原尺寸与变换，拒绝给移动对象粘贴触发器', async () => {
+      await copy('样船', 'movement', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '控制分组')).toHaveValue('ijkl');
+      await button(tools, '应用到源').click();
+      await copy('样船', 'transform', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '宽度')).toHaveValue('82');
+      await expect(field(dialog, '旋转')).toHaveValue('15');
+      await button(tools, '还原组件').click();
+      await expect(field(dialog, '宽度')).toHaveValue('88');
+      await expect(field(dialog, '旋转')).toHaveValue('0');
+      await expect(field(dialog, '控制分组')).toHaveValue('ijkl');
+      await copy('灯塔', 'collision', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(dialog.getByRole('alert')).toContainText('碰撞方式');
+      await expect(field(dialog, '移动速度')).toHaveValue('132');
+    });
+    await context.check('触发器复用同一进入蓝图，原子新建开关，撤销、重做和 Ctrl+S 保存', async () => {
+      await choose('驿站');
+      await expect(field(tools, '粘贴时绑定')).toHaveValue(':new');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '碰撞形状')).toHaveValue('circle');
+      await close.press('Control+z');
+      await expect(field(dialog, '碰撞方式')).toHaveValue('none');
+      await close.press('Control+y');
+      await expect(field(dialog, '进入时执行')).toHaveValue(initial.blueprints.at(-1)!.id);
+      await tools.scrollIntoViewIfNeeded();
+      await context.capture('02-复制触发器');
+      const saved = await saveWorld(context);
+      assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
+      assert.equal(saved.variables.length, initial.variables.length + 1);
+      assert.equal(saved.variables.at(-1)!.name, '进入驿站');
+      const remote = resolveSceneObjects(saved, saved.scenes[0])[0];
+      assert.deepEqual([remote.id, remote.color, remote.control, remote.speed], ['remote', '#FFB850', 'ijkl', 132]);
+      const stored = saved.scenes.find(item => item.id === scene.id)!;
+      assert.deepEqual(stored.objects!.map(item => [item.id, item.prefabId, item.x, item.y]), scene.objects!.map(item => [item.id, item.prefabId, item.x, item.y]));
+      assert.deepEqual(stored.objects![0].overrides, {});
+      assert.deepEqual(stored.objects![1].overrides, { color: '#BD5365' });
+      assert.deepEqual(saved.nodes, initial.nodes);
+      await close.click();
+    });
+    await context.check('重启后检查浅色主题、覆盖和绑定', async () => {
+      await context.reopen();
+      await context.setTheme('codexLight');
+      const reopened = await openFromLine(context.page, lineId);
+      await objectRow(reopened, '守望号').click();
+      await expect(field(reopened, '控制分组')).toHaveValue('ijkl');
+      const actions = reopened.getByRole('group', { name: '复用组件' });
+      await expect(button(actions, '还原组件')).toBeEnabled();
+      await actions.scrollIntoViewIfNeeded();
+      await context.assertNoHorizontalOverflow('浅色组件操作', actions);
+      await context.capture('03-浅色重开');
+      await objectRow(reopened, '驿站').click();
+      await expect(field(reopened, '进入时执行')).toHaveValue(initial.blueprints.at(-1)!.id);
+      await button(reopened, '关闭场景布置').click();
+    });
+    await context.check('内嵌 Godot 上报四个移动对象，重叠触发器单独开启', async () => {
+      await withSceneWatch(context, lineId, async ({ watch, movers }) => {
+        assert.equal(movers.length, 4);
+        await expect(watch).toContainText('6 个对象 · 2 个触发区');
+        await expect(watch).toContainText(/灯塔 · 已到码头：\s*否/);
+        await expect(watch).toContainText(/驿站 · 进入驿站：\s*是/);
+        await expect(watch).toContainText('海风号 · 横向 290 px · 纵向 180 px · IJKL');
+        await context.capture('04-运行时分组和触发', watch);
+      });
     });
   },
 };
@@ -730,31 +963,51 @@ const transforms: DesktopAcceptanceModule = {
       await expect(control).toHaveCount(0);
       await checkPose(canvas, button(dialog, '移动提灯'), project, childPose);
       await checkPose(canvas, canvas.locator('.scene-world-outline'), project, childPose);
+      const frame = await canvasFrame(dialog);
+      assert.equal(pixel(frame.image, 430, 415), '4c8dff');
+      assert.equal(pixel(frame.image, 350, 336), 'f7b74e');
+      assert.notEqual(pixel(frame.image, 460, 215), 'f7b74e');
       await context.capture('01-父子变换与圆形碰撞');
     });
     await context.check('画布手柄实时变换子树和碰撞轮廓，取消不写入，单次拖动可一步撤销', async () => {
       await objectRow(dialog, '巡逻员').click();
       const child = button(dialog, '移动提灯');
       const undo = () => button(dialog, '关闭场景布置').press('Control+z');
+      const original = await canvasFrame(dialog);
+      const checkLantern = async (x: number, y: number) => {
+        await expect.poll(async () => {
+          const { pid, image } = await canvasFrame(dialog);
+          return [pid, pixel(image, x, y), pixel(image, 430, 415) === '4c8dff'];
+        }).toEqual([original.pid, '4c8dff', false]);
+      };
       const rotate = async () => {
         await expect(dialog.locator('.scene-world-caption')).toContainText('旋转 0°');
+        await checkLantern(550, 135);
         await checkPose(canvas, child, project, { ...childPose, worldX: 550, worldY: 135, worldRotation: -60 });
       };
       await adjustGrip(page, '旋转', 'cancel', rotate);
       await expect(field(dialog, '旋转')).toHaveValue('90');
       await checkPose(canvas, child, project, childPose);
+      await expect.poll(async () => (await canvasFrame(dialog)).image.data.equals(original.image.data)).toBe(true);
       await adjustGrip(page, '旋转', 'apply', rotate);
       await expect(field(dialog, '旋转')).toHaveValue('0');
+      const rotated = await canvasFrame(dialog);
+      assert.equal(pixel(rotated.image, 550, 135), '4c8dff');
+      assert.notEqual(pixel(rotated.image, 430, 415), '4c8dff');
       await undo();
       await expect(field(dialog, '旋转')).toHaveValue('90');
       await adjustGrip(page, '等比缩放', 'apply', async () => {
         await expect(dialog.locator('.scene-world-caption')).toContainText('缩放 100%');
+        await checkLantern(390, 315);
         await checkPose(canvas, child, project, { ...childPose, worldX: 390, worldY: 315, worldScale: .75 });
         await checkPose(canvas, canvas.locator('[data-shape=circle]'), project,
           { width: 70, height: 70, worldX: 350, worldY: 215, worldRotation: 0, worldScale: 1 });
         await context.capture('01a-画布手柄预览');
       });
       await expect(field(dialog, '缩放')).toHaveValue('100');
+      const scaled = await canvasFrame(dialog);
+      assert.equal(pixel(scaled.image, 390, 315), '4c8dff');
+      assert.notEqual(pixel(scaled.image, 430, 415), '4c8dff');
       await undo();
       await expect(field(dialog, '缩放')).toHaveValue('200');
       await button(dialog, '旋转巡逻员').press('Shift+ArrowLeft');
@@ -765,6 +1018,9 @@ const transforms: DesktopAcceptanceModule = {
       await undo();
       await objectRow(dialog, '提灯').click();
       await checkPose(canvas, child, project, childPose);
+      const restored = await canvasFrame(dialog);
+      assert.equal(pixel(restored.image, 430, 415), '4c8dff');
+      context.evidence.transform = { rotated: rotated.revision, scaled: scaled.revision, restored: restored.revision };
     });
     await context.check('子对象拖动、方向键和目录拖放按画布方向移动，切换父级保持外观', async () => {
       await moveTransformedChild(page, project);
@@ -848,6 +1104,7 @@ const transforms: DesktopAcceptanceModule = {
     });
     await context.check('保存后核对所有移动分组和子对象世界变换，检查剧情预览及重开', async () => {
       const saved = await saveWorld(context);
+      const design = await checkSceneFrame(context, saved, 'design');
       await button(dialog, '关闭场景布置').click();
       await expect(dialog).toHaveCount(0);
       assert.equal(saved.schemaVersion, sceneBehaviorProjectFormat);
@@ -861,10 +1118,12 @@ const transforms: DesktopAcceptanceModule = {
       assert.equal(child.worldY, childPose.worldY);
       assert.equal(child.worldRotation, childPose.worldRotation);
       assert.equal(child.worldScale, childPose.worldScale);
-      await checkStoryPreview(context, saved);
+      await checkStoryPreview(context, saved, design);
       await context.reopen();
       await context.setTheme('codexLight');
       const reopened = await openFromLine(context.page, passage.lines[0].id);
+      const reopenedFrame = await checkSceneFrame(context, saved, 'reopened');
+      assert.ok(reopenedFrame.data.equals(design.data), '重开后场景画面改变');
       await objectRow(reopened, '巡航艇 2').click();
       await expect(field(reopened, '控制分组')).toHaveValue('arrows');
       await expect(field(reopened, '碰撞形状')).toHaveValue('box');
@@ -887,4 +1146,4 @@ const transforms: DesktopAcceptanceModule = {
   },
 };
 
-await runDesktopAcceptance({ artifactFolder: 'scene-world', label: '场景布置', modules: { layout: acceptance, transforms } });
+await runDesktopAcceptance({ artifactFolder: 'scene-world', label: '场景布置', modules: { layout: acceptance, transforms, components } });

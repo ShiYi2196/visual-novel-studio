@@ -41,37 +41,31 @@ func _key(code: Key, shift := false) -> void:
 
 
 func _move_pointer(height: float) -> void:
-	var toolbar = _player.stage._toolbar
+	var frame: Control = _player.stage._frame
 	var motion := InputEventMouseMotion.new()
-	motion.position = toolbar.get_global_transform_with_canvas() * Vector2(toolbar.size.x / 2, height)
+	motion.position = frame.get_global_transform_with_canvas() * Vector2(frame.size.x / 2, height)
 	motion.global_position = motion.position
 	root.push_input(motion, true)
 	await _settle()
 
 
-func _toolbar_access() -> void:
-	var toolbar = _player.stage._toolbar
-	_check(not toolbar._strip.is_visible_in_tree() and not toolbar._badge.is_visible_in_tree(), "独立窗口默认工具栏遮挡了作品")
-	await _capture("default")
-	await _move_pointer(2.0)
-	await _move_pointer(210.0)
-	await create_timer(0.32).timeout
-	_check(not toolbar._strip.is_visible_in_tree(), "快速划过顶边误展开工具栏")
+func _check_game_frame() -> void:
+	var stage = _player.stage
+	stage.finish_text()
+	await _settle()
+	var frame := root.get_texture().get_image().get_data()
+	_capture("default")
 	await _move_pointer(2.0)
 	await create_timer(0.32).timeout
 	await _move_pointer(40.0)
-	_check(toolbar._strip.is_visible_in_tree() and toolbar._badge.is_visible_in_tree(), "顶边停留没有调出试玩工具栏")
-	await _capture("toolbar")
-	await _move_pointer(210.0)
-	_check(not toolbar._strip.is_visible_in_tree(), "移出操作区没有收起试玩工具栏")
+	_check(root.get_texture().get_image().get_data() == frame, "顶边停留时作品上方出现了额外控件")
 	await _key(KEY_F6)
-	_check(toolbar._strip.is_visible_in_tree() and toolbar._paused, "暂停后没有显示试玩工具栏")
+	_check(stage._paused and root.get_texture().get_image().get_data() == frame, "暂停时画面出现了调试控件或提示")
+	_capture("paused")
 	await _key(KEY_F6)
-	_check(not toolbar._strip.is_visible_in_tree() and not toolbar._paused, "继续后没有收起试玩工具栏")
+	_check(not stage._paused and root.get_texture().get_image().get_data() == frame, "继续后作品画面发生了变化")
 	await _key(KEY_F8, true)
-	_check(toolbar._strip.is_visible_in_tree() and not _player.stage._clean, "固定工具栏误切换纯净模式")
-	await _move_pointer(310.0)
-	_check(toolbar._strip.is_visible_in_tree(), "固定后移动鼠标导致工具栏消失")
+	_check(not stage._clean and root.get_texture().get_image().get_data() == frame, "旧快捷键 Shift+F8 改变了作品画面")
 
 
 func _click(button: Button) -> void:
@@ -94,10 +88,9 @@ func _click(button: Button) -> void:
 
 func _slots() -> void:
 	var menu = _player.stage._game_menu
-	var toolbar = _player.stage._toolbar
-	await _toolbar_access()
+	await _check_game_frame()
 	await _key(KEY_F4)
-	_check(not toolbar._strip.is_visible_in_tree(), "作品菜单没有收起已固定的工具栏")
+	_check(_player.stage._reading.menu == "slots", "没有向编辑器同步存档菜单")
 	if not _check(menu.slot_mode == "save" and menu._record_page != null, "正文没有打开自定义保存页"):
 		return
 	_check(menu._record_page._rows.size() == 1 and menu._record_page._count == 4, "保存模板分页配置丢失")
@@ -108,7 +101,7 @@ func _slots() -> void:
 	await _click(menu._record_page._rows[0].button)
 	if not _check(not menu.browsing(), "保存没有回到正文"):
 		return
-	_check(toolbar._strip.is_visible_in_tree(), "保存后未恢复试玩工具栏")
+	_check(_player.stage._reading.canSave and not _player.stage._reading.has("menu"), "保存后未恢复阅读状态")
 	await _key(KEY_SPACE)
 	_check(_player.story._line.id == "log_1", "没有进入第二句")
 	await _key(KEY_F8)
@@ -123,7 +116,7 @@ func _slots() -> void:
 	for row in range(0, preview.get_height(), 3):
 		for column in range(0, preview.get_width(), 3):
 			if preview.get_pixel(column, row).v > 0.05:
-				if not _check(row > preview.get_height() * 0.6, "存档缩略图包含试玩工具栏或存档菜单"):
+				if not _check(row > preview.get_height() * 0.6, "存档缩略图包含临时提示或存档菜单"):
 					return
 				dialogue_visible = true
 	_check(dialogue_visible, "存档缩略图未保留作品对白")
@@ -146,11 +139,9 @@ func _slots() -> void:
 	_check(menu._slot_confirm.visible, "正文读取缺少确认")
 	await _click(menu._slot_confirm)
 	_check(not menu.browsing() and _player.story._line.id == "log_0", "读取未还原第一句")
-	_check(not toolbar.is_visible_in_tree(), "存档截图不应退出纯净模式")
+	_check(_player.stage._reading.clean and not _player.stage._notice.visible, "存档截图不应退出纯净模式")
 	await _key(KEY_F8)
-	_check(toolbar._strip.is_visible_in_tree(), "退出纯净模式时丢失了固定状态")
-	await _key(KEY_F8, true)
-	_check(not toolbar._strip.is_visible_in_tree(), "取消固定后工具栏没有收起")
+	_check(not _player.stage._reading.clean and _player.stage._notice.visible, "F8 未退出纯净模式")
 
 
 func _history() -> void:

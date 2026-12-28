@@ -16,7 +16,7 @@ import { visibleFrame, type Frame } from './godot-ui-frame';
 import { godotPanelBackground, godotUiSkin, projectGodotPage, type GodotUiAction, type GodotUiLayer } from './godot-ui-page';
 import type { GodotMediaRequest } from './godot-visuals';
 
-function chapterEntries(project: Project) {
+export function chapterEntries(project: Project) {
   const entries = storyMenuEntries(project, 'chapterList').map(({ id, name, nodeId }) => ({
     id, name, ...(nodeId ? { nodeId } : {}), members: [] as string[],
   }));
@@ -26,7 +26,7 @@ function chapterEntries(project: Project) {
   return entries;
 }
 
-function chapterList(project: Project, original: UiComponent, frame: Frame, view: ReturnType<typeof projectGodotPage>, collect: GodotMediaRequest) {
+export function chapterList(project: Project, original: UiComponent, frame: Frame, view: ReturnType<typeof projectGodotPage>, collect: GodotMediaRequest) {
   const component = collectionComponentAtSize(project, original, frame);
   const { id, list = {}, style = {}, skin } = component;
   const layout = musicCollectionLayout({ ...project, ui: view.theme }, component);

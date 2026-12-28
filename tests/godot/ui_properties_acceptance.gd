@@ -89,7 +89,7 @@ func _page(tide: String, caption: String, warning: bool, line: String = FIRST_LI
 
 func _save() -> void:
 	await _key(KEY_F2)
-	_check(_player.story.save_error.is_empty() and _player.stage._toolbar._notice.text.contains("已快存"),
+	_check(_player.story.save_error.is_empty() and _player.stage._notice.label.text.contains("已快存"),
 		"F2 快存失败 " + _player.story.save_error)
 
 
@@ -136,7 +136,7 @@ func _next_and_load() -> void:
 
 func _rollback() -> void:
 	await _key(KEY_X)
-	var notice: Label = _player.stage._toolbar._notice
+	var notice: Label = _player.stage._notice.label
 	_check(notice.is_visible_in_tree() and notice.text.contains("除数不能为零"), "未执行到除零失败节点，实际提示「%s」" % notice.text)
 	_check(_player.story._variables.get("tide") == "潮位上涨", "失败操作写入了无效读数")
 	_page("潮位上涨", "东堤封闭", true)

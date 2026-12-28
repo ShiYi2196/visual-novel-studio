@@ -177,7 +177,7 @@ func _depart() -> void:
 	_expect(true, 1, "恢复后尚未到期")
 	story.tick(0.125)
 	await _capture("confirm")
-	_check(not stage._toolbar._notice.visible, "旧操作的错误提示残留在新弹窗后面")
+	_check(not stage._notice.label.visible, "旧操作的错误提示残留在新弹窗后面")
 	_expect(false, 3, "启程等待结束")
 	_check(stage._confirmation.is_visible_in_tree() and stage._confirmation.message == "准备启程吗？", "等待后缺少启程确认")
 	_check(_starts == 0 and story._variables.visits == 1, "重复执行了点击事件或提前开始了游戏")
@@ -241,6 +241,7 @@ func _tally() -> void:
 	await _click(point)
 	await create_timer(0.35).timeout
 	var buttons = _player.stage._ui_wait._row
+	_check(buttons.get_child_count() == 2 and buttons.get_child(0).text == "等待中…", "等待界面应只提供进度提示与玩家取消按钮")
 	var cancel: Button = buttons.get_child(-1)
 	_check(cancel.is_visible_in_tree() and cancel.text.contains("取消"), "缺少可见的取消按钮")
 	await _click(cancel.get_global_transform_with_canvas() * (cancel.size * 0.5))

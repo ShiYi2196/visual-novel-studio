@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { Check, Frame, ImageOff, MapPin, Plus, Star } from 'lucide-react';
 import { effectiveCharacter, makeId, type Character, type CharacterFramingPreset, type Project } from '../core/model';
-import { characterDisplayPreset, characterDisplayPresets, characterFramingPreset, characterFramingPresets } from '../core/character-presets';
+import { characterDisplayPreset, characterDisplayPresets, characterFramingPreset, characterFramingPresets, displayPresetPlacement } from '../core/character-presets';
+import { previewPortrait, useActorMotionCanvas } from './actor-motion-canvas';
+import { useStoryCanvasDraft } from './useStoryCanvasDraft';
 import { portraitGeometry } from '../core/portrait';
 import { NumberInput } from './NumberInput';
 import type { AssetUrl } from './StageEditor';
@@ -96,6 +98,12 @@ export function CharacterPresets({ project, character, assetUrl, onChange }: { p
   const expression = effective.expressions.find(item => item.id === expressionId) ?? effective.expressions.find(item => item.id === effective.defaultExpressionId) ?? effective.expressions[0];
   const image = portraitGeometry(project.assets.find(item => item.id === expression?.assetId), project.width, project.height);
   const imageSource = expression && assetUrl(expression.assetId);
+  const canvasActions = useMemo(() => {
+    if (!expression) return;
+    const placement = displayPresetPlacement(project, character.id, expression.id, position.id, frame.id);
+    return [previewPortrait(character.id, expression.id, placement)];
+  }, [project, character.id, expression, position.id, frame.id]);
+  const godot = useActorMotionCanvas(project, canvasActions, 0, false);
   const ownPosition = character.displayPresets?.some(item => item.id === position.id), ownFrame = character.framingPresets?.some(item => item.id === frame.id);
   const canAddPosition = (character.displayPresets?.length ?? 0) < 64, canAddFrame = (character.framingPresets?.length ?? 0) < 64;
   const canEditPosition = !!ownPosition || canAddPosition, canEditFrame = !!ownFrame || canAddFrame;
@@ -117,6 +125,7 @@ export function CharacterPresets({ project, character, assetUrl, onChange }: { p
   const local = draft ?? frame, zoom = project.height * (local.bottom - local.top) / image.bounds.height;
   const previewX = position.x + (image.width / 2 - image.bounds.x - image.bounds.width / 2) * zoom / project.width;
   const previewY = local.top + offsetY + (image.height - image.bounds.y) * zoom / project.height;
+  useStoryCanvasDraft(draft && { kind: 'actor', id: character.id, x: previewX, y: previewY, scale: zoom }, godot.preview);
   const nextFrame = (event: PointerEvent<HTMLButtonElement>) => {
     const current = drag.current;
     if (!current || event.pointerId !== current.pointerId) return;
@@ -144,7 +153,7 @@ export function CharacterPresets({ project, character, assetUrl, onChange }: { p
     <div className="portrait-workbench">
       <section className="portrait-preview-pane" aria-label="预览">
         <header className="portrait-preview-toolbar">
-          <h3>组合预览</h3>
+          <h3>组合预览</h3>{godot.retry}
           <label>预览表情<select aria-label="预览表情" value={expression?.id ?? ''} disabled={!expression} onChange={event => setExpressionId(event.target.value)}>
             {!expression && <option value="">无表情</option>}
             {effective.expressions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -154,6 +163,8 @@ export function CharacterPresets({ project, character, assetUrl, onChange }: { p
           <div className="portrait-preview-screen" style={{ width: `${100 / span}%`, height: `${100 / span}%`, top: `${-viewMin / span * 100}%` }}>
             <span className="portrait-screen-caption">画面范围</span>
             {imageSource ? <img alt={effective.name} src={imageSource} draggable={false} style={{ width: `${image.width * zoom / project.width * 100}%`, height: `${image.height * zoom / project.height * 100}%`, left: `${previewX * 100}%`, top: `${previewY * 100}%` }} /> : <span className="portrait-preview-empty"><ImageOff size={18} />无立绘</span>}
+            {/* 屏幕之外继续显示立绘的完整边界，帮助作者调整构图。 */}
+            {godot.surface}
           </div>
           {(['top', 'bottom'] as const).map(edge => <div key={edge} className="portrait-guide" data-edge={edge} data-dragging={!!draft && drag.current?.edge === edge} style={{ top: `${(local[edge] + offsetY - viewMin) / span * 100}%` }}>
             <button type="button" aria-label={edge === 'top' ? '拖动立绘顶部' : '拖动立绘底部'} title={edge === 'top' ? '上下拖动调整立绘顶部' : '上下拖动调整立绘底部'} disabled={!canEditFrame} onPointerDown={event => beginDrag(edge, event)} onPointerMove={event => {

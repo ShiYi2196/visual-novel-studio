@@ -204,7 +204,7 @@ func _answer(accept: bool) -> void:
 
 func _investigate() -> void:
 	_scene()
-	_check(not _player.stage._toolbar._strip.is_visible_in_tree(), "试玩工具栏遮挡了游戏页")
+	_check(not _player.stage._notice.label.is_visible_in_tree() and _player.stage._reading.canSave, "游戏页出现多余的提示或无法存档")
 	_capture("scene")
 	await _key(KEY_SPACE)
 	_scene()
@@ -218,7 +218,7 @@ func _investigate() -> void:
 	await _key(KEY_ESCAPE)
 	_scene("logbook")
 	await _key(KEY_F2)
-	_check(_player.story.save_error.is_empty() and _player.stage._toolbar._notice.text.contains("已快存"),
+	_check(_player.story.save_error.is_empty() and _player.stage._notice.label.text.contains("已快存"),
 		"游戏页面快存失败 " + _player.story.save_error)
 	_scene("logbook")
 	await _press("window")

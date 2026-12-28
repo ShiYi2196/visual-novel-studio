@@ -10,6 +10,8 @@ import { portraitGeometry } from '../core/portrait';
 import { groupSummaryKeyframes, type SummaryKeyframeGroup } from '../core/summary-keyframes';
 import { keyframeCopyTime } from '../core/timeline-keyframe-edit';
 import { timelineRulerScale } from '../core/timeline-ruler';
+import { previewPortrait, useActorMotionCanvas } from './actor-motion-canvas';
+import { useStoryCanvasDraft } from './useStoryCanvasDraft';
 import { IconButton } from './components';
 import { CharacterStationImport } from './CharacterStationImport';
 import { focusEditedKeyframe, useKeyframeContextMenu, type KeyframeMenuTarget } from './KeyframeContextMenu';
@@ -40,6 +42,16 @@ export function ActorMotionTimeline({ project, characterId, motion, assetUrl, on
   const image = portraitGeometry(project.assets.find(asset => asset.id === expression?.assetId), project.width, project.height);
   const base = useMemo(() => ({ ...displayPresetPlacement(project, characterId, expression?.id ?? '', slot, framing === 'default' ? undefined : framing), rotation: 0, opacity: 1 }), [project, characterId, expression?.id, slot, framing]);
   const pose = { ...sampleActorMotion(base, motion, progress), ...pending };
+  const canvasActions = useMemo(() => {
+    if (!assetUrl || !expression) return;
+    return [previewPortrait(characterId, expression.id, base), {
+      kind: 'playActorMotion' as const, characterId, wait: true,
+      motion: { source: 'inline' as const, duration: motion.duration, amount: motion.amount, curves: motion.curves },
+    }];
+  }, [assetUrl, expression, characterId, base, motion.duration, motion.amount, motion.curves]);
+  const godot = useActorMotionCanvas(project, canvasActions, time, playing);
+  useStoryCanvasDraft(pending.x !== undefined || pending.y !== undefined
+    ? { kind: 'actor', id: characterId, x: pose.x, y: pose.y } : undefined, godot.preview);
   type MotionSummaryEntry = { property: typeof actorCurveProperties[number]; index: number };
   const summaryGroups = useMemo<SummaryKeyframeGroup<MotionSummaryEntry>[]>(() => groupSummaryKeyframes(
     actorCurveProperties.flatMap(property => (motion.curves[property] ?? []).map((frame, index) => ({ at: frame.at * motion.duration, entry: { property, index } }))),
@@ -134,10 +146,11 @@ export function ActorMotionTimeline({ project, characterId, motion, assetUrl, on
   return <section className="actor-motion-studio" aria-label="角色动画时间轴">
     <div className="actor-motion-editing-area" data-has-preview={!!assetUrl}>
       {assetUrl && <div className="actor-motion-view-panel">
-        <header className="actor-motion-view-tools"><strong>预览</strong><label><span>站位</span><select aria-label="预览站位" value={slot} onChange={event => setSlot(event.target.value)}><option value="default">角色默认</option>{characterDisplayPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label><span>构图</span><select aria-label="预览构图" value={framing} onChange={event => setFraming(event.target.value)}><option value="default">角色默认</option>{characterFramingPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></header>
+        <header className="actor-motion-view-tools"><strong>预览</strong>{godot.retry}<label><span>站位</span><select aria-label="预览站位" value={slot} onChange={event => setSlot(event.target.value)}><option value="default">角色默认</option>{characterDisplayPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label><span>构图</span><select aria-label="预览构图" value={framing} onChange={event => setFraming(event.target.value)}><option value="default">角色默认</option>{characterFramingPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></header>
         <div className="actor-motion-stage-surround"><div className="actor-motion-preview" aria-label="角色动画预览" style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, calc(var(--actor-motion-preview-height) * ${project.width / project.height}))` }}>
+          {godot.surface}
           <i className="actor-motion-guide" aria-hidden="true" style={{ top: `${base.y * 100}%` }} />
-          {expression && <img src={assetUrl(expression.assetId)} alt={character?.name} draggable={false} tabIndex={readOnly ? -1 : 0} style={{ width: `${image.width * Math.abs(pose.scale) / project.width * 100}%`, height: `${image.height * Math.abs(pose.scale) / project.height * 100}%`, left: `${pose.x * 100}%`, top: `${pose.y * 100}%`, opacity: pose.opacity, transform: `translate(-50%, -100%) rotate(${pose.rotation}deg) scale(${pose.scale < 0 ? -1 : 1})` }}
+          {expression && <img src={assetUrl(expression.assetId)} alt={character?.name} draggable={false} tabIndex={readOnly ? -1 : 0} style={{ width: `${image.width * Math.abs(pose.scale) / project.width * 100}%`, height: `${image.height * Math.abs(pose.scale) / project.height * 100}%`, left: `${pose.x * 100}%`, top: `${pose.y * 100}%`, opacity: godot.ready ? 0 : pose.opacity, transform: `translate(-50%, -100%) rotate(${pose.rotation}deg) scale(${pose.scale < 0 ? -1 : 1})` }}
             onPointerDown={event => { if (event.button || readOnly || playing || drag.current) return; const box = event.currentTarget.parentElement!.getBoundingClientRect(); if (!box.width || !box.height) return; event.preventDefault(); event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); drag.current = { element: event.currentTarget, pointerId: event.pointerId, x: event.clientX, y: event.clientY, width: box.width, height: box.height, pose }; }}
             onPointerMove={event => { if (drag.current?.pointerId === event.pointerId) setPending(changed(event.clientX, event.clientY)); }} onPointerCancel={cancel} onLostPointerCapture={cancel}
             onPointerUp={event => { if (drag.current?.pointerId !== event.pointerId) return; const next = changed(event.clientX, event.clientY); cancel(); if (Object.keys(next).length) writePose(next); }} />}

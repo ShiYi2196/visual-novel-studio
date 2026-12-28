@@ -12,6 +12,7 @@ import { EditorPageTextInput } from './EditorPageTextInput';
 import { GroupedParameterOptions } from './GroupedParameterOptions';
 import { IconButton } from './IconButton';
 import { NumberInput } from './NumberInput';
+import { SceneComponentActions } from './SceneComponentActions';
 import type { SceneWorldRow } from './SceneWorldCanvas';
 import type { SceneWorldEdit } from './SceneWorldDialog';
 import { SceneMovementFields } from './SceneMovementFields';
@@ -133,6 +134,10 @@ export function SceneWorldInspector({
           const prefabId = makeId('sceneprefab');
           apply('创建场景预制体', current => createScenePrefabFromObject(current, scene.id, object.id, prefabId));
         }}><Diamond size={14} />创建预制体</button>}
+    </>}
+    <SceneComponentActions project={project} sceneId={scene.id} target={target} instance={authored} prefab={prefab}
+      occupied={occupied} propertyNames={propertyNames} apply={apply} onChange={() => setPendingTrigger(false)} />
+    {object && <>
       <label className="scene-world-field"><span>父对象</span>
         <select aria-label="父对象" disabled={object.speed > 0} value={object.parentId ?? ''} onChange={event => reparent(object.id, event.currentTarget.value || undefined)}>
           <option value="">无（根对象）</option>

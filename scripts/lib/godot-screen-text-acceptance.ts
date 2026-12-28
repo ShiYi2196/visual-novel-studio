@@ -70,8 +70,8 @@ function screenSteps(): Step[] {
   const partial: Step = { lineId: 'paced', visible: moon };
   const click = { x: paced.x - .05, y: paced.y + .05 };
   return [
-    { lineId: 'before', width: 1280, shot: 'before' }, next('center', 'center-tools'),
-    { lineId: 'center', key: 'toggle', hidden: true, shot: 'tools-only' }, { lineId: 'center', key: 'toggle' },
+    { lineId: 'before', width: 1280, shot: 'before' }, next('center', 'center-normal'),
+    { lineId: 'center', key: 'toggle', hidden: true, shot: 'hidden-normal' }, { lineId: 'center', key: 'toggle' },
     { lineId: 'center', key: 'clean', shot: 'center' }, { lineId: 'center', key: 'toggle', hidden: true, shot: 'hidden' },
     { lineId: 'center', key: 'toggle', shot: 'restored' }, next('left'), next('right'), next('title'),
     { lineId: 'title', width: 960, shot: 'title-small' }, { ...next('subtitle'), width: 1280 }, next('breaks'),
@@ -80,7 +80,7 @@ function screenSteps(): Step[] {
     { lineId: 'wrap', width: 960, shot: 'wrap-small' },
     { ...next('paced', 'empty'), visible: '', width: 1280 }, reveal('', .1875), reveal('江', .0625, 'first'),
     reveal(firstRow, .75, 'wait'), reveal(firstRow, .5625, 'hold'), reveal(firstRow + '明', .0625, 'moon'),
-    reveal(moon, .125, 'partial'), { ...partial, key: 'clean', shot: 'typing-tools' },
+    reveal(moon, .125, 'partial'), { ...partial, key: 'clean', shot: 'typing-normal' },
     { ...partial, key: 'pause', tick: 3, paused: true, shot: 'paused' }, { ...partial, click, tick: 1, paused: true, shot: 'blocked' },
     { ...partial, key: 'resume', tick: .1875, shot: 'resumed' }, { ...partial, key: 'clean' },
     { ...partial, key: 'save', shot: 'saved' }, { ...partial, key: 'toggle', hidden: true, shot: 'partial-hidden' },
@@ -220,9 +220,9 @@ async function verifyPictures(directory: string, steps: Step[], original: PNG) {
     assert.deepEqual([image.width, image.height], [width, width * 9 / 16], `${step.shot} 与目标窗口尺寸不符`);
     pictures[step.shot] = image;
   }
-  const same = (name: string, reference: string, belowToolbar = false) => {
+  const same = (name: string, reference: string, belowNotice = false) => {
     const image = pictures[name], other = pictures[reference];
-    const start = belowToolbar ? Math.floor(image.height * .25) * image.width * 4 : 0;
+    const start = belowNotice ? Math.floor(image.height * .25) * image.width * 4 : 0;
     assert.ok(image.data.subarray(start).equals(other.data.subarray(start)), `${name} 与 ${reference} 的舞台像素不一致`);
   };
   const normal = pictures.before, bottom = normal.height / 2;
@@ -233,16 +233,12 @@ async function verifyPictures(directory: string, steps: Step[], original: PNG) {
   same('after-load', 'before', true);
   const hint = pixels(pictures['after-load'], undefined, bottom, normal.height, pictures['after-clean']);
   assert.ok(hint.count > 50 && hint.left > normal.width / 2 && hint.bottom < body.top, '读档后切回普通对白没有恢复右侧输入提示');
-  for (const label of ['hidden', 'wrap-empty', 'empty', 'partial-hidden']) {
+  for (const label of ['hidden-normal', 'hidden', 'wrap-empty', 'empty', 'partial-hidden']) {
     assert.equal(pixels(pictures[label]).count, 0, `${label} 纯色舞台上仍有可见内容`);
   }
   for (const [label, style] of Object.entries(placements)) checkLine(pictures[label], label, style);
   checkLine(pictures['title-small'], 'title-small', placements.title);
-  const toolbar = pictures['tools-only'], chrome = pixels(toolbar);
-  assert.ok(chrome.count > 500 && chrome.bottom < toolbar.height * .25, '隐藏字幕后应只剩顶部工具栏');
-  const header = Math.floor(toolbar.height * .25) * toolbar.width * 4;
-  assert.ok(pictures['center-tools'].data.subarray(0, header).equals(toolbar.data.subarray(0, header)), '居中字幕在工具栏附近出现了多余内容');
-  same('center-tools', 'center', true);
+  same('center-normal', 'center');
   same('restored', 'center');
   for (const label of ['breaks', 'wrap', 'wrap-small']) checkRows(pictures[label], label);
   const wrapped = pictures['wrap-first'];
@@ -262,7 +258,7 @@ async function verifyPictures(directory: string, steps: Step[], original: PNG) {
   near(pixels(pictures['continued-small'], jade, tailStart).width, fontSize * .75, 9, '缩放后续写的首字宽度');
   checkPrefix(pictures['continued-small'], pictures['completed-small'], 'continued-small');
   same('hold', 'wait');
-  for (const label of ['typing-tools', 'paused', 'blocked', 'resumed']) same(label, 'partial', true);
+  for (const label of ['typing-normal', 'paused', 'blocked', 'resumed']) same(label, 'partial');
   same('saved', 'partial');
   same('partial-restored', 'partial');
   same('stable', 'completed');

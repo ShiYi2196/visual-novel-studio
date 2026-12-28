@@ -262,9 +262,6 @@ func _turn_page(step: int) -> void:
 
 func _update_hint() -> void:
 	_cancel.modulate.a = 0.5 if _paused else 1.0
-	if _paused:
-		_hint.text = "已暂停    F6 继续"
-		return
 	var prefix := "%d/%d  PgUp/Dn    " % [_page + 1, _pages] if _pages > 1 else ""
 	if _hotspots.is_empty():
 		_hint.text = prefix + "当前没有可互动的区域"

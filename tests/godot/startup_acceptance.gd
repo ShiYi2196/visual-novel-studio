@@ -354,12 +354,12 @@ func _quick_roundtrip(node_id: String, first: String, last: String) -> void:
 		return
 	_story_line(node_id, first)
 	await _key(KEY_F2)
-	_check(_player.story.save_error.is_empty() and _player.stage._toolbar._notice.text.contains("已快存"),
+	_check(_player.story.save_error.is_empty() and _player.stage._notice.label.text.contains("已快存"),
 		first + " · 快存失败 " + _player.story.save_error)
 	await _key(KEY_SPACE)
 	_story_line(node_id, last)
 	await _key(KEY_F3)
-	_check(_player.stage._toolbar._notice.text.contains("已读取快存"), first + " · 快读未成功")
+	_check(_player.stage._notice.label.text.contains("已读取快存"), first + " · 快读未成功")
 	_story_line(node_id, first)
 	await _shot("story-loaded-" + node_id)
 	await _key(KEY_SPACE)

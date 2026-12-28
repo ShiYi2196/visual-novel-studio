@@ -34,6 +34,11 @@ export function uiSystemRepeatPreviewRecords(project: Project, row: UiComponent,
     return { key: `${options.saveMode ?? 'load'}:${page}:${slot}`, rowId: row.id, saveSample: filled, enabled,
       values: { saveSlotLabel: label, saveSlotTime: filled ? '2026-11-26 12:00' : '空存档', saveSlotEmpty: !filled, saveSlotEnabled: enabled } };
   });
+  return uiGalleryPreviewRecords(project, row, size, page, options);
+}
+
+export function uiGalleryPreviewRecords(project: Project, row: UiComponent, size: number, page: UiRepeatPage,
+  options: { unlocks?: readonly string[]; values?: Record<string, VariableValue> }): UiRepeatPreviewRecord[] {
   const entries = galleryEntries(project, row), index = typeof page === 'number' ? Math.max(0, Math.min(page, Math.ceil(entries.length / size) - 1)) : 0;
   return entries.slice(index * size, (index + 1) * size).map(entry => {
     const assetIds = galleryUnlockedAssets(row, entry, options.unlocks, options.values), enabled = assetIds.length > 0, cover = entry.thumbnailAssetId;

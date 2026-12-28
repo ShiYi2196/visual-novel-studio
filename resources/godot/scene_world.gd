@@ -128,8 +128,12 @@ func clear_input() -> void:
 	_input.clear()
 
 
+func movement_enabled() -> bool:
+	return _enabled and _motion != null and not _motion.player_id.is_empty()
+
+
 func can_control() -> bool:
-	return _enabled and _focused and _motion != null and not _motion.player_id.is_empty()
+	return _focused and movement_enabled()
 
 
 func pointer_mode() -> String:

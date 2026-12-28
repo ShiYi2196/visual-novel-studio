@@ -44,8 +44,9 @@ export function PreviewReadingControls({ state, onRequest }: {
 }) {
   const { sessionId } = state;
   const reading = previewReading(state);
+  const embedded = state.options.mode === 'embedded';
   useEffect(() => {
-    if (!sessionId || !reading) return;
+    if (!embedded || !sessionId || !reading) return;
     const shortcut = (event: KeyboardEvent) => {
       const action = readingShortcut(event, reading.reviewing);
       if (!action || document.hidden || !readingActionVisible(reading, action)) return;
@@ -58,7 +59,7 @@ export function PreviewReadingControls({ state, onRequest }: {
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [reading, sessionId, onRequest]);
+  }, [embedded, reading, sessionId, onRequest]);
   if (!sessionId || !reading) return null;
   const paused = state.phase === 'paused' || state.debug?.phase === 'paused';
   const menu = reading.menu;
@@ -75,10 +76,10 @@ export function PreviewReadingControls({ state, onRequest }: {
       const detail = reading.reviewing ? action === 'history' ? hint(action, reading) : '请先关闭对白回顾'
         : paused && action !== 'clean' ? '试玩已暂停，按 F6 继续后可用' : hint(action, reading);
       const shortcut = key === 'Backspace' ? '退格' : key;
-      return <button key={action} type="button" className="small-button" data-action={action} title={`${detail}（${shortcut}）`}
-        aria-label={caption} aria-keyshortcuts={key} aria-pressed={pressed} disabled={!canControlReading(state, action)}
+      return <button key={action} type="button" className="small-button" data-action={action} title={embedded ? `${detail}（${shortcut}）` : detail}
+        aria-label={caption} aria-keyshortcuts={embedded ? key : undefined} aria-pressed={pressed} disabled={!canControlReading(state, action)}
         onClick={() => void onRequest({ sessionId, action })}>
-        <Icon size={14} aria-hidden />{caption}<kbd aria-hidden>{shortcut}</kbd>
+        <Icon size={14} aria-hidden />{caption}{embedded && <kbd aria-hidden>{shortcut}</kbd>}
       </button>;
     })}
   </div>;
