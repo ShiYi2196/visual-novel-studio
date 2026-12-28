@@ -150,10 +150,12 @@ export function ActorMotionTimeline({ project, characterId, motion, assetUrl, on
         <div className="actor-motion-stage-surround"><div className="actor-motion-preview" aria-label="角色动画预览" style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, calc(var(--actor-motion-preview-height) * ${project.width / project.height}))` }}>
           {godot.surface}
           <i className="actor-motion-guide" aria-hidden="true" style={{ top: `${base.y * 100}%` }} />
-          {expression && <img src={assetUrl(expression.assetId)} alt={character?.name} draggable={false} tabIndex={readOnly ? -1 : 0} style={{ width: `${image.width * Math.abs(pose.scale) / project.width * 100}%`, height: `${image.height * Math.abs(pose.scale) / project.height * 100}%`, left: `${pose.x * 100}%`, top: `${pose.y * 100}%`, opacity: godot.ready ? 0 : pose.opacity, transform: `translate(-50%, -100%) rotate(${pose.rotation}deg) scale(${pose.scale < 0 ? -1 : 1})` }}
+          {expression && <div className="actor-motion-portrait" role="img" aria-label={character?.name} tabIndex={readOnly ? -1 : 0} style={{ width: `${image.width * Math.abs(pose.scale) / project.width * 100}%`, height: `${image.height * Math.abs(pose.scale) / project.height * 100}%`, left: `${pose.x * 100}%`, top: `${pose.y * 100}%`, transform: `translate(-50%, -100%) rotate(${pose.rotation}deg) scale(${pose.scale < 0 ? -1 : 1})` }}
             onPointerDown={event => { if (event.button || readOnly || playing || drag.current) return; const box = event.currentTarget.parentElement!.getBoundingClientRect(); if (!box.width || !box.height) return; event.preventDefault(); event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); drag.current = { element: event.currentTarget, pointerId: event.pointerId, x: event.clientX, y: event.clientY, width: box.width, height: box.height, pose }; }}
             onPointerMove={event => { if (drag.current?.pointerId === event.pointerId) setPending(changed(event.clientX, event.clientY)); }} onPointerCancel={cancel} onLostPointerCapture={cancel}
-            onPointerUp={event => { if (drag.current?.pointerId !== event.pointerId) return; const next = changed(event.clientX, event.clientY); cancel(); if (Object.keys(next).length) writePose(next); }} />}
+            onPointerUp={event => { if (drag.current?.pointerId !== event.pointerId) return; const next = changed(event.clientX, event.clientY); cancel(); if (Object.keys(next).length) writePose(next); }}>
+            {!godot.ready && <img src={assetUrl(expression.assetId)} alt="" draggable={false} style={{ opacity: pose.opacity }} />}
+          </div>}
           {!expression && <span className="actor-motion-empty-portrait">添加角色表情后可预览立绘</span>}
         </div></div>
         <footer className="actor-motion-view-caption"><span>{character?.name ?? '角色'} · {expression?.name ?? '暂无表情'}</span><span>{readOnly ? '继承动画 · 只读预览' : playing ? '正在播放' : '拖动立绘调整位置'}</span></footer>

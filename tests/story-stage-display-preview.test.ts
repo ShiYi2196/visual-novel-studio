@@ -9,11 +9,11 @@ import { createProject, type Project, type UiComponent } from '../src/core/model
 import { uiStageDisplayProjectFormat } from '../src/core/project-format';
 import { createVisualObject } from '../src/core/visual-object';
 
-type Renderer = typeof import('../src/renderer/StoryPreview') & typeof import('../src/renderer/DialoguePreview');
+type Renderer = typeof import('../src/renderer/StoryPreview') & typeof import('../src/renderer/DialoguePreview') & typeof import('../src/renderer/VisualObjectPreview');
 type DialogueProps = ComponentProps<Renderer['DialoguePreview']>;
 let rendererPromise: Promise<Renderer> | undefined;
 function renderer() {
-  return rendererPromise ??= build({ stdin: { contents: "export { TextPreview } from './StoryPreview'; export { DialoguePreview } from './DialoguePreview';", resolveDir: fileURLToPath(new URL('../src/renderer/', import.meta.url)) },
+  return rendererPromise ??= build({ stdin: { contents: "export { TextPreview } from './StoryPreview'; export { DialoguePreview } from './DialoguePreview'; export { VisualObjectPreview } from './VisualObjectPreview';", resolveDir: fileURLToPath(new URL('../src/renderer/', import.meta.url)) },
     bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external', loader: { '.css': 'empty' }, logLevel: 'silent' }).then(result => {
     const module = { exports: {} as Renderer };
     new Function('module', 'exports', 'require', result.outputFiles[0].text)(module, module.exports, createRequire(import.meta.url));
@@ -63,6 +63,54 @@ async function dialogue(project: Project, props: Partial<DialogueProps> = {}) {
   } }));
   return { markup, calls };
 }
+
+test('Godot 接手后保留对白接收端和画面文字排版，停止隐藏的逐字动画', async () => {
+  const { project } = fixture();
+  const props: DialogueProps = { project, assetUrl, text: '台词', speaker: '船长', interactionOnly: true, look: { loop: 'wave' }, reveal: .1 };
+  const spoken = await dialogue(project, props);
+  assert.deepEqual(spoken.calls, [true]);
+  assert.match(spoken.markup, /船长 .*台词/);
+  assert.doesNotMatch(spoken.markup, /styled-char|data-text-loop/);
+  const screen = await dialogue(project, { ...props, look: { placement: 'screen', loop: 'wave' }, onPlaceText: () => {},
+    marks: { spans: [{ start: 0, end: 1, style: { sizeScale: 2, loop: 'shake' } }] } });
+  assert.deepEqual(screen.calls, [false]);
+  assert.match(screen.markup, /is-draggable/);
+  assert.match(screen.markup, /font-size:2em[^>]*>台/);
+  assert.doesNotMatch(screen.markup, /styled-char-loop|data-text-loop/);
+  const fallback = await dialogue(createProject('本地对白'), { look: props.look });
+  assert.match(fallback.markup, /class="styled-char-loop" data-text-loop="wave"/);
+});
+
+test('Godot 接手后仅编辑框和播放中的视频声音需要对象图层', async () => {
+  const { VisualObjectPreview } = await renderer();
+  type Props = ComponentProps<typeof VisualObjectPreview>;
+  const project = createProject('媒体预览');
+  const image = createVisualObject('image', 'clouds');
+  const movie = createVisualObject('video', 'waves');
+  const requested: (string | undefined)[] = [];
+  const render = (object: Props['object'], props: Partial<Props> = {}) => renderToStaticMarkup(createElement(VisualObjectPreview, {
+    project, object, interactionOnly: true, elapsed: .4, playing: false, assetUrl: id => { requested.push(id); return assetUrl(id); }, ...props,
+  }));
+  const editing = { selected: () => false, select: () => {}, move: () => {} };
+  assert.equal(render(image), '');
+  assert.equal(render(image, { playing: true, editing: { ...editing, canSelect: () => false } }), '');
+  assert.equal(render(movie), '');
+  assert.equal(render({ ...movie, muted: true }, { playing: true }), '');
+  const editable = render({ ...image, maskAssetId: 'mask' }, { editing });
+  assert.match(editable, /data-visual-handle=/);
+  assert.doesNotMatch(editable, /<image|<mask/);
+  assert.deepEqual(requested, []);
+  const group = { ...createVisualObject('group'), children: [image, movie] };
+  assert.match(render(group, { playing: true }), /<video/);
+  assert.deepEqual(requested, ['waves']);
+  const frame: Props['frame'] = { object: image, elapsed: .4,
+    blend: { previous: { object: movie, elapsed: 1 }, elapsed: .4, rule: { mode: 'dissolve', duration: 1 } } };
+  assert.equal(render(image, { frame }), '');
+  assert.match(render(image, { frame, playing: true }), /<video/);
+  assert.deepEqual(requested, ['waves', 'waves']);
+  assert.ok(render(image, { interactionOnly: false }).includes('<image href="/fixture/clouds"'));
+  assert.match(render(movie, { interactionOnly: false }), /<video/);
+});
 
 test('dialogue paints one sampled stage on the wired attachment, using local size rather than the rotated bounding box', async () => {
   const { project, frame, target } = fixture();

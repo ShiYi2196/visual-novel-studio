@@ -51,7 +51,7 @@ try {
   await preview.getByLabel('角色横向位置 %', { exact: true }).fill('82');
   expect(await preview.locator('[data-instance-id="left"]').getAttribute('style')).toBe(leftStyle);
   await preview.getByLabel('角色表情', { exact: true }).selectOption(hero.expressions.at(-1)!.id);
-  await expect(preview.locator('[data-instance-id="right"] img')).toHaveAttribute('alt', `${hero.name}：${hero.expressions.at(-1)!.name}`);
+  await expect(preview.locator('[data-instance-id="right"]')).toHaveAttribute('aria-description', hero.expressions.at(-1)!.name);
   await preview.locator('.text-stage').screenshot({ path: path.join(output, 'three-instances.png') });
   await page!.locator('#line-second textarea').click();
   await expect(preview.locator('.text-stage-actor')).toHaveCount(2);

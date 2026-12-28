@@ -40,7 +40,6 @@
 .preview-stage-toggle.active { color: #b8eadc; background: #33564f; box-shadow: inset 0 0 0 1px #699f92; }
 .text-stage.editing { outline-color: #77b6a8; }
 .text-stage.editing .text-stage-actor { pointer-events: auto; touch-action: none; cursor: move; }
-.text-stage[data-godot-active] .text-stage-actor > img { visibility: hidden; }
 .timeline-player-transport .story-canvas-retry > span { display: none; }
 .text-stage.editing .text-stage-actor:hover { outline: 1px dashed #cceade; }
 .text-stage.editing .text-stage-actor.selected { outline: 2px solid #b4e8d6; outline-offset: 1px; }

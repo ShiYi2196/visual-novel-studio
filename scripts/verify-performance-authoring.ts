@@ -150,7 +150,7 @@ const initial = applyTextScript(project, source); expect(initial.issues).toEqual
   const second = page.locator('.story-line').filter({ hasText: '跟随发言人测试' }).last();
   await second.locator('.line-effect-chip').filter({ hasText: '跟随发言人测试' }).click();
   await second.getByLabel('单独设置表情', { exact: true }).check(); await second.getByLabel('表情', { exact: true }).selectOption(character.expressions[1].id);
-  await expect(page.locator('.text-stage-actor img')).toHaveAttribute('alt', `${character.name}：${character.expressions[1].name}`);
+  await expect(page.locator('.text-stage-actor')).toHaveAttribute('aria-description', character.expressions[1].name);
   await page.screenshot({ path: path.join(output, 'per-line-expression.png') });
   await page.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page.locator('.dirty-dot')).toHaveCount(0);
   const saved = (await loadProject(projectFile, undefined, null)).project;
