@@ -253,6 +253,61 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
       });
     },
   },
+  structure: {
+    fixture() {
+      const project = createProject('卡牌与物品');
+      createItemTableResource(project);
+      return project;
+    },
+    async run(context) {
+      const editor = () => context.page.getByRole('dialog', { name: '数据表编辑器' });
+      const open = async (id: string) => {
+        await context.page.locator('[data-workspace-tab="assets"]').click();
+        await context.page.locator('[data-content-key="dataTable:' + id + '"]').dblclick();
+      };
+      const source = (await context.read()).dataTables![0];
+      let created = '';
+      await context.check('按行结构新建空表，从另一张表复用枚举，独立修改选项', async () => {
+        await context.setTheme('codexDark');
+        await open(source.id);
+        await editor().getByRole('button', { name: /列定义/ }).click();
+        await editor().getByLabel('行结构名称').fill('道具定义');
+        await editor().getByLabel('类别枚举名称').fill('物品分类');
+        await editor().getByRole('button', { name: '按此结构新建表' }).click();
+        await expect(editor().getByLabel('表名', { exact: true })).toHaveValue('物品表 2');
+        await expect(editor().getByRole('button', { name: '数据行 (0)' })).toBeVisible();
+        await editor().getByLabel('表名', { exact: true }).fill('配方');
+        await editor().getByRole('button', { name: /列定义/ }).click();
+        await expect(editor().getByLabel('行结构名称')).toHaveValue('道具定义');
+        await editor().getByLabel('新列类型').selectOption('enum');
+        await editor().getByLabel('枚举来源').selectOption({ label: '复制自 物品表 / 类别' });
+        await editor().getByRole('button', { name: '添加列' }).click();
+        await expect(editor().getByLabel('类别 2枚举名称')).toHaveValue('物品分类');
+        await editor().getByLabel('类别 2选项 1').fill('药材');
+        await expect(editor().getByLabel('类别选项 1', { exact: true })).toHaveValue('补给');
+        await context.capture('01-structure');
+        await editor().getByRole('button', { name: '数据行 (0)' }).click();
+        await editor().getByRole('button', { name: '添加行' }).click();
+        const row = editor().getByLabel('第 1 行 · 物品名称');
+        await row.fill('清心露');
+        await row.press('Control+s');
+        await expect.poll(async () => (await context.read()).dataTables?.[1]?.rows[0]?.cells.title).toBe('清心露');
+        const [first, second] = (await context.read()).dataTables!;
+        created = second.id;
+        assert.notEqual(first.structure.id, second.structure.id);
+        assert.equal(first.rows.length, 3);
+        assert.equal(first.structure.columns[2].enumeration!.options[0].name, '补给');
+      });
+      await context.check('重开保留两张表和独立枚举', async () => {
+        await context.reopen();
+        await context.setTheme('codexLight');
+        await open(created);
+        await expect(editor().getByLabel('第 1 行 · 物品名称')).toHaveValue('清心露');
+        await expect(editor().getByLabel('第 1 行 · 类别 2').locator('option:checked')).toHaveText('药材');
+        await context.capture('02-reopened');
+      });
+    },
+  },
   bindings: {
     fixture: () => {
       const project = createProject('手动绑定练习');

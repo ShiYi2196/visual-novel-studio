@@ -1,6 +1,7 @@
 import { makeId, type Diagnostic, type Project } from './model';
 import { dataTableSchema, type DataColumn, type DataRow, type DataTable } from './data-table-schema';
 import { projectGraphs } from './project-resources';
+import { cloneData } from './clone-data';
 export * from './data-table-schema';
 
 export function dataCell(_table: DataTable, row: DataRow, column: DataColumn) {
@@ -44,6 +45,14 @@ export function dataRowUsage(project: Project, tableId: string, rowId: string, r
 export function createTableRow(table: DataTable): DataRow {
   if (table.rows.length >= 4096) throw new Error('数据表行数已达上限（4096 行）。');
   return { id: makeId('row'), enabled: true, cells: {} };
+}
+
+export function copyEnumColumn(source: DataColumn): DataColumn {
+  if (source.type !== 'enum' || !source.enumeration) throw new Error('请选择已有的枚举列。');
+  return {
+    id: makeId('column'), name: source.name, type: 'enum', defaultValue: source.defaultValue, state: source.state,
+    enumeration: { ...cloneData(source.enumeration), id: makeId('enum') },
+  };
 }
 
 export function createEmptyDataTable(): DataTable {

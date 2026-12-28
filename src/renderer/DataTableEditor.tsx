@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import { createTableRow, dataCell, dataRowUsage, type DataCell, type DataColumn, type DataTable } from '../core/data-table';
+import { createTableFromStructure } from '../core/content-browser';
+import { copyEnumColumn, createTableRow, dataCell, dataRowUsage, type DataCell, type DataColumn, type DataTable } from '../core/data-table';
 import { dataRowChoices, DataRowSelect } from './DataRowSelect';
 import { createTableShop, tableShopProblem } from '../core/data-table-shop';
 import { makeId, type Project } from '../core/model';
@@ -28,13 +29,20 @@ function Cell({ column, value, name, images, write }: {
 
 interface Props {
   project: Project; id: string; commit: Commit; onClose: () => void; onOpenPage: (id: string) => void;
+  onOpenTable: (id: string) => void;
 }
 
-export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Props) {
+export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOpenTable }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [structure, showStructure] = useState(false);
   const [type, setType] = useState<DataColumn['type']>('string');
   const [newTarget, setNewTarget] = useState('');
+  const [enumKey, setEnumKey] = useState('');
+  const enumerations = useMemo(() => type === 'enum' ? project.dataTables?.flatMap(source =>
+    source.structure.columns.filter(column => column.enumeration).map(column => ({
+      key: source.id + ':' + column.id, label: source.name + ' / ' + column.name, column,
+    }))) ?? [] : [], [type, project.dataTables]);
+  const fromEnum = enumerations.find(item => item.key === enumKey);
   const [notice, setNotice] = useState('');
   const [start, setStart] = useState(false);
   const table = project.dataTables?.find(item => item.id === id);
@@ -58,6 +66,17 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
   }
   function addColumn() {
     edit('添加数据列', target => {
+      if (fromEnum) {
+        const copy = copyEnumColumn(fromEnum.column);
+        const labels = new Set(target.structure.columns.map(column => column.name));
+        for (let i = 2; labels.has(copy.name); i++) {
+          const suffix = ' ' + i;
+          copy.name = fromEnum.column.name.slice(0, 120 - suffix.length).trimEnd() + suffix;
+        }
+        target.structure.columns.push(copy);
+        target.version++;
+        return;
+      }
       const optionId = makeId('option');
       target.structure.columns.push({ id: makeId('column'), name: '新' + labels[type] + '列', type, state: false,
         ...(type === 'tableRow' && { targetTableId: targetId }),
@@ -65,6 +84,13 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
         ...(type === 'enum' && { enumeration: { id: makeId('enum'), name: '新枚举', options: [{ id: optionId, name: '选项 1' }] } }) });
       target.version++;
     }, true);
+  }
+  function newTable() {
+    try {
+      let created = '';
+      const saved = commit('按结构新建数据表', draft => { created = createTableFromStructure(draft, id); }, { separate: true });
+      if (saved !== false && created) onOpenTable(created);
+    } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   }
   function targetSelect(label: string, selected: string, change: (id: string) => void) {
     return <select aria-label={label} value={selected} onChange={event => change(event.target.value)}>
@@ -108,7 +134,12 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
         const name = event.target.value;
         if (name.trim()) edit('数据表名称', target => { target.name = name; });
       }} />
-      <span title={id}>{table.structure.name} · 版本 {table.version}</span></>}
+      {structure && <label>结构名<input aria-label="行结构名称" maxLength={120} value={table.structure.name} onChange={event => {
+        const name = event.target.value;
+        if (name.trim()) edit('修改行结构名称', target => { target.structure.name = name; });
+      }} /></label>}
+      <span title={id}>{!structure && table.structure.name + ' · '}版本 {table.version}</span>
+      <button type="button" onClick={newTable} title="复制列定义、枚举和默认值，新表从零行开始">按此结构新建表</button></>}
       <IconButton title="关闭数据表" onClick={onClose}><X size={16} /></IconButton>
     </header>
     {!table ? <p>这张表已移除，可撤销或关闭窗口。</p> : <>
@@ -156,6 +187,11 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
                 {(column.defaultValue || table.rows.some(row => row.cells[column.id])) && <small>更换目标表会清空本列引用，可撤销</small>}
               </>}
               {column.enumeration && <div className="table-options">
+                <label>枚举名<input aria-label={column.name + '枚举名称'} maxLength={120} value={column.enumeration.name}
+                  onChange={event => {
+                    const name = event.target.value;
+                    if (name.trim()) patch(item => { item.enumeration!.name = name; });
+                  }} /></label>
                 {column.enumeration.options.map((option, i) => <input key={option.id} title={option.id} aria-label={column.name + '选项 ' + (i + 1)}
                   value={option.name} maxLength={120} onChange={event => { if (event.target.value.trim()) patch(item => { item.enumeration!.options[i].name = event.target.value; }); }} />)}
                 <button disabled={column.enumeration.options.length >= 256} onClick={() => patch(item => {
@@ -172,6 +208,10 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
         {structure ? <><select aria-label="新列类型" value={type} onChange={event => setType(event.target.value as DataColumn['type'])}>
           {Object.entries(labels).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select>
           {type === 'tableRow' && <label>目标表{targetSelect('新列目标表', targetId, setNewTarget)}</label>}
+          {enumerations.length > 0 && <label>枚举来源<select aria-label="枚举来源" value={fromEnum?.key ?? ''} onChange={event => setEnumKey(event.target.value)}>
+            <option value="">新建枚举</option>
+            {enumerations.map(item => <option key={item.key} value={item.key} title={item.column.enumeration?.name}>复制自 {item.label}</option>)}
+          </select></label>}
           <button disabled={columns.length >= 128} onClick={addColumn}><Plus size={14} />添加列</button></>
           : <button disabled={table.rows.length >= 4096} onClick={() => edit('添加数据行', target => { target.rows.push(createTableRow(target)); }, true)}><Plus size={14} />添加行</button>}
         <span>Ctrl+S 保存工程</span>

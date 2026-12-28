@@ -196,6 +196,24 @@ export function createItemTableResource(project: Project, folderId?: string) {
   return createDataTableResource(project, 'items', folderId);
 }
 
+/** 同一结构创建空表。列标识可沿用在同构表之间，行和单元格属于各自的数据表。 */
+export function createTableFromStructure(project: Project, sourceId: string) {
+  const source = project.dataTables?.find(item => item.id === sourceId);
+  if (!source) throw new Error('来源数据表已移除。');
+  const structure = cloneData(source.structure);
+  structure.id = makeId('struct');
+  const id = makeId('table');
+  for (const column of structure.columns) {
+    if (column.targetTableId === sourceId) {
+      column.targetTableId = id;
+      column.defaultValue = '';
+    }
+  }
+  const folder = project.contentBrowser?.assignments['dataTable:' + sourceId];
+  const folderId = project.contentBrowser?.folders.find(item => item.id === folder)?.id;
+  return addTableResource(project, { id, name: source.name, version: 1, structure, rows: [], description: '' }, folderId);
+}
+
 export function copyAssetSelection(project: Project, source: Project, keys: string[], destination?: string): string[] {
   const state = contentState(project), sourceState = contentState(source), result: string[] = [];
   if (destination && !state.folders.some(folder => folder.id === destination)) return result;

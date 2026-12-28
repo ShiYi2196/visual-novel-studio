@@ -5,19 +5,50 @@ import { createBlueprintIrVm } from '../src/core/blueprints/ir-vm';
 import { blueprintNodeDefaults } from '../src/core/blueprint';
 import { runBlueprintTrial } from '../src/core/blueprint-trial';
 import { prepareBlueprintTrial } from '../src/core/blueprint-trial-contract';
-import { copyAssetSelection, createItemTableResource, removeContentSelection } from '../src/core/content-browser';
-import { dataRowUsage, dataTableProblems, dataTableSchema, referencedDataTables, type DataTable } from '../src/core/data-table';
+import { copyAssetSelection, createContentFolder, createItemTableResource, createTableFromStructure, removeContentSelection } from '../src/core/content-browser';
+import { copyEnumColumn, dataRowUsage, dataTableProblems, dataTableSchema, referencedDataTables, type DataTable } from '../src/core/data-table';
 import { configureTableNode } from '../src/core/data-table-blueprint';
 import { dataTablePreview } from '../src/core/data-table-preview';
 import { createTableShop } from '../src/core/data-table-shop';
 import { buildExtension } from '../src/core/extension-authoring';
 import { createProject, projectSchema } from '../src/core/model';
+import { mutateProject } from '../src/core/project-mutation';
 import { pageAndBindingFormat, withAuthorWorkflowFormat } from '../src/core/project-format';
 import { mergeResourceShare, planResourceShare } from '../src/core/resource-share';
 import { validateProject } from '../src/core/validate';
 import { compileCanvasPage } from '../src/runtime/godot-canvas-page';
 import { compileGodotStory } from '../src/runtime/godot-story';
 import { expectCandidate, install, sha256 } from './helpers/extension-packages';
+
+test('按结构新建表保留同目录的外部依赖，重定向自身引用，枚举可独立修改', () => {
+  const project = createProject();
+  const folder = createContentFolder(project, '制作配方');
+  const source = createItemTableResource(project, folder);
+  const other = createItemTableResource(project);
+  const [base, lookup] = project.dataTables!;
+  base.structure.columns.push(
+    { id: 'parent', name: '上级', type: 'tableRow', state: false, targetTableId: source, defaultValue: base.rows[0].id },
+    { id: 'cost', name: '消耗', type: 'tableRow', state: true, targetTableId: other, defaultValue: lookup.rows[1].id },
+  );
+  const result = mutateProject(project, draft => { createTableFromStructure(draft, source); });
+  const next = result.dataTables![2];
+  assert.notEqual(next.id, source);
+  assert.notEqual(next.structure.id, base.structure.id);
+  assert.deepEqual(next.rows, []);
+  assert.equal(result.contentBrowser?.assignments['dataTable:' + next.id], folder);
+  assert.equal(next.structure.columns.at(-2)?.targetTableId, next.id);
+  assert.equal(next.structure.columns.at(-2)?.defaultValue, '');
+  assert.deepEqual(next.structure.columns.at(-1), base.structure.columns.at(-1));
+  const copy = copyEnumColumn(next.structure.columns[2]);
+  next.structure.columns.push(copy);
+  copy.enumeration!.options[0].name = '素材';
+  assert.equal(next.structure.columns[2].enumeration!.options[0].name, '补给');
+  assert.equal(base.structure.columns[2].enumeration!.options[0].name, '补给');
+  assert.deepEqual(dataTableProblems(result), []);
+  assert.equal(projectSchema.parse(result).dataTables!.length, 3);
+  assert.throws(() => createTableFromStructure(project, 'missing'), /已移除/);
+  assert.equal(project.dataTables?.length, 2);
+});
 
 function fixture() {
   const project = createProject('配置引用');
