@@ -45,7 +45,7 @@ export function useUiDesignerProjection({ project, pageId, components, preview, 
     return uiStagePlan([], 0, uiStageStorySample(project, selection)).sample;
   }, [hasStageDisplay, advanced, project, storyPosition?.nodeId, storyPosition?.lineId]);
 
-  const managed = useManagedListDesign(project, pageId, components, selectedId, selectPrimary);
+  const { samples: managed, selection: managedSelection } = useManagedListDesign(project, pageId, components, selectedId, selectPrimary);
   const { confirmation } = bindings;
   const inputs = useMemo(() => confirmation === undefined ? undefined : { message: confirmation }, [confirmation]);
   const designTooltip = useMemo(() => {
@@ -90,7 +90,7 @@ export function useUiDesignerProjection({ project, pageId, components, preview, 
     [bindings, tooltip, stage, saveMode, saveFilled, state]);
   return {
     controller, snapshots, designComponents, visibleInHierarchy, visibleOnCanvas, stateFor, hoverHandlers,
-    hasStageDisplay, stage, sampleBindings, motionBindings,
+    hasStageDisplay, stage, sampleBindings, motionBindings, managedSelection,
   };
 }
 

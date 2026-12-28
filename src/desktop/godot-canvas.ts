@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GodotCanvasFrame } from '../core/godot-canvas';
+import { builtinUiPageId } from '../core/ui-page-catalog';
 import { uiComponentLimit, uiRelativeRectSchema, type Project } from '../core/model';
 import { sceneWorldLimits } from '../core/scene-world';
 import { CanvasPageMedia } from './godot-canvas-media';
@@ -16,9 +17,14 @@ const shared = {
   sessionId: z.uuid(), revision: z.number().int().positive(), project: z.unknown().optional(),
 };
 const pageRequest = z.object({
-  ...shared, kind: z.literal('page').optional(), pageId: id,
+  ...shared, kind: z.literal('page').optional(),
+  pageId: z.union([id, z.string().refine(value => value.startsWith('ui:') && builtinUiPageId(value) === value)]),
   changes: z.array(z.object({ id, rect: uiRelativeRectSchema })).max(uiComponentLimit),
   states: z.record(id, z.enum(['idle', 'hover', 'pressed', 'selected', 'disabled'])),
+  preview: z.object({ saveMode: z.enum(['save', 'load']).optional(), filled: z.boolean().optional(),
+    managed: z.object({ selectedId: id.optional(), hostId: id.optional(), itemId: id.optional(),
+      sample: z.enum(['unlocked', 'locked', 'empty']).optional() }).optional(),
+    message: z.string().max(8192).optional(), stage: z.object({ nodeId: id, lineId: id }).optional() }).optional(),
 });
 const position = { x: z.number().finite(), y: z.number().finite() };
 const clip = { rootId: id, instanceId: id, ...position };
@@ -106,7 +112,7 @@ class CanvasSession {
         this.previousKind = 'story';
         frame = await this.story.draw(process, workspace, project, request, signal);
       } else {
-        frame = await this.page.draw(process, workspace, project, request, signal, this.previousKind === 'story');
+        frame = await this.page.draw(process, workspace, project, request, signal, this.story, this.previousKind === 'story');
         this.previousKind = 'page';
       }
       signal.throwIfAborted();

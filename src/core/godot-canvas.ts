@@ -1,11 +1,18 @@
 import type { Project, UiButtonState, UiComponent } from './model';
 import type { UiRectChange } from './ui-arrange';
+import type { ManagedDesignSelection } from './ui-managed-list';
 import { uiPlayerLayerSupported } from './ui-player-capabilities';
 
-/** 设计器与主进程共用普通页面的准入条件。 */
-export function supportsCanvasPage(components: readonly UiComponent[]) {
-  return components.every(item => !item.stageDisplay && !item.repeat
-    && (item.objectRoot || item.audioSource || uiPlayerLayerSupported(item.kind, 'gamePage')));
+export const canvasCollections = new Set<UiComponent['kind']>([
+  'choiceList', 'saveSlots', 'galleryGrid', 'historyList', 'musicTrackList', 'voiceCollection', 'chapterList',
+]);
+
+/** 设计器与主进程按页面实际使用的组件、系统内容决定是否提供取帧。 */
+export function supportsCanvasPage(components: readonly UiComponent[], pageId?: string) {
+  const hasSample = components.some(item => item.repeat || item.stageDisplay || canvasCollections.has(item.kind)
+    || item.scriptBehaviors?.some(behavior => behavior.builtin?.list));
+  if (pageId?.startsWith('ui:') && !hasSample && !(pageId === 'ui:messageBox' && components.length)) return false;
+  return components.every(item => item.objectRoot || item.audioSource || canvasCollections.has(item.kind) || uiPlayerLayerSupported(item.kind, 'gamePage'));
 }
 
 interface CanvasRevision {
@@ -33,6 +40,13 @@ export interface GodotCanvasPageRequest extends GodotCanvasPageStamp {
   project?: Project;
   changes: readonly UiRectChange[];
   states: Record<string, UiButtonState>;
+  preview?: {
+    saveMode?: 'save' | 'load';
+    filled?: boolean;
+    message?: string;
+    managed?: ManagedDesignSelection;
+    stage?: { nodeId: string; lineId: string };
+  };
 }
 
 /** 指针拖动只改变当前帧。场景实体使用作品像素，其他坐标相对于所属画布，旋转用度。 */

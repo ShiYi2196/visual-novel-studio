@@ -3,13 +3,14 @@ import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasPageFrame, t
 import type { Project, UiButtonState } from '../core/model';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import type { UiRectChange } from '../core/ui-arrange';
-import { resolveUiPageOpening } from '../core/ui-page-opening';
+import { uiPageComponents } from '../core/ui-logic';
 
 interface Sample {
   pageId: string;
   project: Project;
   changes: readonly UiRectChange[];
   states: Record<string, UiButtonState>;
+  preview?: GodotCanvasPageRequest['preview'];
 }
 
 /** 在途帧只保留一份；持续拖动时允许显示本页刚完成的帧，随后立即绘制最新位置。 */
@@ -30,7 +31,7 @@ export function canvasQueue(session: Promise<string>, render: (request: GodotCan
         const sample = pending, version = pageVersion;
         pending = undefined;
         const stamp = { sessionId, pageId: sample.pageId, revision: ++revision };
-        const frame = await render({ ...stamp, changes: sample.changes, states: sample.states,
+        const frame = await render({ ...stamp, changes: sample.changes, states: sample.states, preview: sample.preview,
           project: sample.project === sent ? undefined : sample.project });
         sent = sample.project;
         if (closed || version !== pageVersion) continue;
@@ -55,7 +56,8 @@ export function canvasQueue(session: Promise<string>, render: (request: GodotCan
     push(sample: Sample) {
       if (latest?.pageId !== sample.pageId) pageVersion++;
       else if (latest.project === sample.project && latest.changes === sample.changes
-        && JSON.stringify(latest.states) === JSON.stringify(sample.states)) return;
+        && JSON.stringify(latest.states) === JSON.stringify(sample.states)
+        && JSON.stringify(latest.preview) === JSON.stringify(sample.preview)) return;
       stopAnimation();
       latest = pending = sample;
       if (!busy) void flush();
@@ -64,15 +66,14 @@ export function canvasQueue(session: Promise<string>, render: (request: GodotCan
   };
 }
 
-export function useGodotCanvas(project: Project, pageId: string | undefined, rows: readonly UiHierarchyRow[], changes: readonly UiRectChange[]) {
+export function useGodotCanvas(project: Project, pageId: string | undefined, rows: readonly UiHierarchyRow[],
+  changes: readonly UiRectChange[], preview: GodotCanvasPageRequest['preview']) {
   const [enabled, setEnabled] = useState(false);
   const [painted, setPainted] = useState<string>();
   const [error, setError] = useState('');
   const surface = useRef<HTMLCanvasElement>(null);
   const queue = useRef<ReturnType<typeof canvasQueue> | undefined>(undefined);
-  const page = pageId && project.ui.customPages.find(item => item.id === pageId);
-  const available = !!(page && window.studio?.startGodotCanvas && project.gameRuntime?.pageId !== page.id
-    && resolveUiPageOpening(project, page.id).presentation !== 'overlay' && supportsCanvasPage(page.components));
+  const available = !!(pageId && window.studio?.startGodotCanvas && supportsCanvasPage(uiPageComponents(project, pageId), pageId));
   const active = available && enabled;
   const ready = active && painted === pageId;
   useLayoutEffect(() => {
@@ -82,7 +83,7 @@ export function useGodotCanvas(project: Project, pageId: string | undefined, row
     const session = bridge.startGodotCanvas!();
     const current = canvasQueue(session, request => bridge.renderGodotCanvas!(request), frame => {
       const canvas = surface.current;
-      const context = canvas?.getContext('2d', { alpha: false });
+      const context = canvas?.getContext('2d', { alpha: true });
       if (!canvas || !context) throw new Error('当前设备无法显示 Godot 画布。');
       if (canvas.width !== frame.width) canvas.width = frame.width;
       if (canvas.height !== frame.height) canvas.height = frame.height;
@@ -111,8 +112,8 @@ export function useGodotCanvas(project: Project, pageId: string | undefined, row
     if (!active || !pageId) return;
     const states = Object.fromEntries(rows.filter(row => row.component.kind === 'button' && row.state !== 'idle')
       .map(row => [row.component.id, row.state]));
-    queue.current?.push({ project, pageId, changes, states });
-  }, [active, project, pageId, changes, rows]);
+    queue.current?.push({ project, pageId, changes, states, preview });
+  }, [active, project, pageId, changes, rows, preview]);
   return {
     ready,
     button: available && <button type="button" className="ui-godot-toggle" aria-label="Godot 画布" aria-pressed={active}

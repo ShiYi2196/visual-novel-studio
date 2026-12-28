@@ -18,7 +18,7 @@ var _problem := ""
 var _outgoing := false
 
 
-func sample(surface: SubViewport, book: Dictionary, packet: Dictionary, assets: Stage.Assets) -> Dictionary:
+func sample(surface: SubViewport, book: Dictionary, packet: Dictionary, assets: Stage.Assets = null) -> Dictionary:
 	_packet = packet
 	_path = packet.route.nodes
 	if _path.is_empty() or _path.front() != book.entryId or _path.back() != packet.targetId:
