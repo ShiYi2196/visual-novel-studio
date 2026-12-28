@@ -12,6 +12,11 @@ var _finished := false
 var _pending := ""
 
 
+func _ready() -> void:
+	# 页面可在入树前完成配置。Godot 启用 _process 后再应用自动播放和速度设置。
+	_sync_process()
+
+
 func configure(layer: Dictionary, library: Array, sources: Dictionary) -> void:
 	_layer = layer
 	_sources = sources

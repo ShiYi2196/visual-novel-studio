@@ -13,6 +13,7 @@
 
 ## 快速入口
 
+- 普通自定义页的 Godot 画布先运行 `node --import tsx --test tests/godot-canvas.test.ts`。在能使用 FFmpeg 的 Windows 桌面构建后，运行 `node --import tsx scripts/verify-godot-canvas-editor.ts`。隔离工程包含数据表重复行、视频和 Spine。检查改字、拖动、缩放、旋转、吸附、多选、撤销、切页及进程回收。对照 `06-design.png`、`07-f5.png` 与 `page/report.json` 中的 `evidence.comparison`，扣除黑边后，标题、说明、按钮和两行文字的边界误差应在 3 个作品像素以内。两端分别采集至少三帧发生变化的视频和骨骼画面，另查单次视频结束后的封面、关闭自动播放的骨骼与停止续帧。
 - 编辑器播放节点：用 `node --import tsx --test tests/blueprint-ui-playback.test.ts tests/godot-ui-audio.test.ts tests/godot-ui-animations.test.ts` 核对目标推断、接线、复制、预演和编译。构建后运行 `node --import tsx scripts/verify-ui-component-context-editor.ts audio-animation-nodes playback-nodes`，核对音源卡片与参数栏同步、常驻选择、关联动画方向、撤销及保存重开。
 - 界面音源与动画：`corepack pnpm test:godot-ui-playback --keep-screenshots` 使用隔离工程，核对默认对白、普通游戏页和常驻画布的真实播放头、音频素材变量切换、分组音量、实例释放，以及动画关键帧、等待、暂停、取消、相对预设的画面像素和发布素材。Windows 再用发行模板加载带验收入口的临时 PCK，重复相同的声画检查；不含安装版更新。`test:godot-preview headless` 另测换向、瞬切、重置和默认背景源。
 - 构建后用 `node --import tsx scripts/verify-ui-component-context-editor.ts playback-nodes playback` 验收事件图快捷节点、目标和动作联动、撤销与保存重开、页面操作的自动选中，并对照深浅主题的创建菜单、添加组件和已放置组件的属性。自定义菜单、带有效列表的记录页和章节选择、使用分支图的剧情流程图可播放；缺少必要控件、使用系统进度列表或确认框等情况应说明限制。
