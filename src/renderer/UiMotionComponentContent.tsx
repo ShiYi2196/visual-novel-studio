@@ -76,7 +76,7 @@ export function prepareUiMotionPageContent(project: Project, pageId: string, uiI
     visible: (component: UiComponent) => (component.page !== 'save' || !component.saveMode || component.saveMode === saveMode) && snapshots.get(component.id)?.values.visible !== false,
     state: (component: UiComponent) => uiDesignPreviewState(overrides?.previewState ?? 'idle', component, snapshots.get(component.id)?.values, !component.action || uiActionAvailable(scoped.ui, component.action)),
   };
-  return { pageProject, theme: pageProject.ui, components, options, bindings, snapshots };
+  return { scoped, pageProject, theme: pageProject.ui, components, options, bindings, snapshots };
 }
 
 export function useUiMotionPageContent(project: Project, pageId: string, uiInstanceId?: string, components?: readonly UiComponent[], bindings?: UiMotionContentBindings) {

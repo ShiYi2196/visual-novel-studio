@@ -10,11 +10,13 @@ import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import { uiLayoutValues } from '../core/ui-layout';
 import { motionDragPose, motionHandleProperties, motionViewportPoint, type UiMotionDrag, type UiMotionHandle } from '../core/ui-motion-gizmo';
 import { uiPropertyApplies } from '../core/ui-properties';
+import { isUiStageDisplayActive } from '../core/ui-stage-display';
 import { previewUiMotionKeys, type UiMotionCanvasPoseHandle } from '../core/ui-motion-drag-preview';
 import type { TimelinePreviewClock } from '../core/timeline-preview-clock';
 import { useTimelineValue } from './TimelineClock';
 import { releaseTimelinePointer, useTimelineGestureCancellation, type TimelinePointerCapture } from './useTimelineGestureCancellation';
-import { renderUiComponentRows, uiComponentPreviewStyle } from './UiComponentVisual';
+import { renderUiComponentRows, uiComponentHitStyle, uiComponentPreviewStyle } from './UiComponentVisual';
+import { useGodotCanvas } from './useGodotCanvas';
 import { UiMotionComponentContent, prepareUiMotionPageContent, type UiMotionContentBindings } from './UiMotionComponentContent';
 import { UiMotionGizmo } from './UiMotionGizmo';
 import { useUiMotionDragPreview, useUiMotionDragSession } from './UiMotionDragPreview';
@@ -28,6 +30,12 @@ interface MotionEditing {
   onPose(id: string, values: UiMotionPose, time: number): void; onPause(): void;
 }
 type Drag = UiMotionDrag & TimelinePointerCapture & { id: string; time: number; clientX: number; clientY: number; feedback?: UiMotionCanvasPoseHandle };
+const noRectChanges = [] as const;
+const HitRow = memo(function HitRow({ project, row: { component, geometry }, scale }: { project: Project; row: UiHierarchyRow; scale: number }) {
+  return <div className="ui-motion-hit" data-animation-preview={component.id} style={uiComponentHitStyle(project, component, scale, geometry)} title={componentName(component)}>
+    {component.stageDisplay && !isUiStageDisplayActive(component) && <div className="ui-stage-display-guide" data-connected="false"><span>演出显示 · 未连接</span></div>}
+  </div>;
+});
 const PaintRow = memo(function PaintRow({ project, row: { component, geometry, state }, scale, assetUrl, bindings, behindMenu, selectedTooltip, deferBadge }: { project: Project; row: UiHierarchyRow; scale: number; assetUrl: AssetUrl; bindings: UiMotionContentBindings; behindMenu?: boolean; selectedTooltip: boolean; deferBadge: boolean }) {
   const style = uiComponentPreviewStyle(project, component, scale, state, component, geometry, project.ui);
   const contentBindings = useMemo(() => selectedTooltip && bindings.tooltip === undefined ? { ...bindings, tooltip: '按钮悬停提示' } : bindings, [bindings, selectedTooltip]);
@@ -39,7 +47,6 @@ const PaintRow = memo(function PaintRow({ project, row: { component, geometry, s
 export function UiMotionPageCanvas({ project, components, clip, clock, assetUrl, bindings, prepared, selected, onSelect, editing }: { project: Project; components: readonly UiComponent[]; clip: UiAnimationClip; clock: TimelinePreviewClock; assetUrl: AssetUrl; bindings?: UiMotionContentBindings; prepared?: ReturnType<typeof prepareUiMotionPageContent>; selected?: string; onSelect(id: string): void; editing?: MotionEditing }) {
   const slots = useUiDesignerMotionSlots();
   const surface = slots?.surface, markPainted = slots?.markPainted;
-  useLayoutEffect(() => { if (surface && markPainted) { markPainted(surface); return () => markPainted(null); } }, [surface, markPainted]);
   bindings ??= slots?.bindings;
   const frame = useRef<HTMLDivElement>(null), [width, setWidth] = useState(320);
   const gesture = useRef<Drag | undefined>(undefined), [dragPose, setDragPose] = useState<UiMotionPoseOverride>();
@@ -55,7 +62,22 @@ export function UiMotionPageCanvas({ project, components, clip, clock, assetUrl,
     if (original && keys !== track.keys) return { componentId: track.componentId, property: track.property, sample: prepareUiMotionSampler(keys, uiAnimationInitial(original, track.property)) };
   }, [clip.tracks, retime, page]);
   const overlay = dragPose ? { componentId: dragPose.componentId, values: { ...(dragPose.componentId === selected && editing?.pose), ...dragPose.values } } : retimed ? { componentId: retimed.componentId, values: { [retimed.property]: retimed.sample(time) } } : selected && editing?.pose ? { componentId: selected, values: editing.pose } : undefined;
-  const rows = plan.sample(time, overlay), selectedRow = rows.find(row => row.component.id === selected);
+  const { rows, motion: poses } = plan.sampleFrame(time, overlay);
+  const selectedRow = rows.find(row => row.component.id === selected);
+  const tooltipId = useMemo(() => page.bindings.tooltip === undefined ? page.components.find(component =>
+    component.binding === 'tooltip' && selected === (component.objectId ?? component.id))?.id : undefined, [page, selected]);
+  const preview = useMemo(() => ({
+    ...(slots?.preview ?? { saveMode: page.bindings.saveMode, filled: page.bindings.saveFilled }),
+    message: page.bindings.confirmation,
+    tooltipId: tooltipId ?? slots?.preview?.tooltipId,
+    motion: { time, poses },
+  }), [slots?.preview, page.bindings, tooltipId, time, poses]);
+  const godot = useGodotCanvas(page.scoped, slots && !surface ? undefined : clip.pageId, rows, noRectChanges, preview);
+  useLayoutEffect(() => {
+    if (!surface || !markPainted) return;
+    markPainted(surface, godot.ready);
+    return () => markPainted(null);
+  }, [surface, markPainted, godot.ready]);
   const scale = slots?.scale ?? width / project.width, theme = page.theme;
   const custom = project.ui.customPages.find(item => item.id === clip.pageId), settings = clip.pageId.startsWith('ui:') ? theme.pages?.[clip.pageId.slice(3) as keyof NonNullable<typeof theme.pages>] : undefined;
   const transparent = clip.pageId === 'ui:messageBox' || custom?.opening?.presentation === 'overlay';
@@ -94,9 +116,12 @@ export function UiMotionPageCanvas({ project, components, clip, clock, assetUrl,
   };
   const layout = selectedRow && uiLayoutValues(selectedRow.component);
   const layer = <div className={'ui-animation-preview ui-motion-viewport' + (!slots && transparent ? ' transparent' : '')} aria-label="控件动画画布" style={slots ? { position: 'absolute', inset: 0 } : { width, height: width * project.height / project.width, backgroundColor: transparent ? undefined : custom?.background ?? settings?.background ?? theme.background, color: theme.textColor, fontFamily: uiFontFamily(theme.fontAssetId) }} onPointerDown={begin} onPointerMove={event => change(event, false)} onPointerUp={event => change(event, true)} onDragStart={event => event.preventDefault()}>
-    {!slots && background && <img className="stage-background" src={assetUrl(background)} alt="界面背景" draggable={false} style={{ opacity: settings?.backgroundOpacity ?? 1 }}/>}
-    {renderUiComponentRows(rows.filter(row => row.visible), { project: page.pageProject, assetUrl, scale, nativeBackgroundOwner: slots?.nativeBackgroundOwner }, (row, deferBadge) => <PaintRow key={row.component.id} row={row} project={page.pageProject} scale={scale} assetUrl={assetUrl} deferBadge={deferBadge} bindings={page.bindings} selectedTooltip={row.component.binding === 'tooltip' && selected === (row.component.objectId ?? row.component.id)} behindMenu={!!slots?.nativeBackgroundOwner && (row.component.id === slots.nativeBackgroundOwner || row.component.objectId === slots.nativeBackgroundOwner)}/>)}
+    {!slots && !godot.ready && background && <img className="stage-background" src={assetUrl(background)} alt="界面背景" draggable={false} style={{ opacity: settings?.backgroundOpacity ?? 1 }}/>}
+    {godot.surface}
+    {renderUiComponentRows(rows.filter(row => row.visible), { project: page.pageProject, assetUrl, scale, nativeBackgroundOwner: slots?.nativeBackgroundOwner, interactionOnly: godot.ready }, (row, deferBadge) => godot.ready
+      ? <HitRow key={row.component.id} row={row} project={page.pageProject} scale={scale}/>
+      : <PaintRow key={row.component.id} row={row} project={page.pageProject} scale={scale} assetUrl={assetUrl} deferBadge={deferBadge} bindings={page.bindings} selectedTooltip={row.component.binding === 'tooltip' && selected === (row.component.objectId ?? row.component.id)} behindMenu={!!slots?.nativeBackgroundOwner && (row.component.id === slots.nativeBackgroundOwner || row.component.objectId === slots.nativeBackgroundOwner)}/>)}
     {selectedRow?.visible && selectedRow.geometry && layout && <UiMotionGizmo id={selectedRow.component.id} transparent={selectedRow.component.style?.opacity === 0} geometry={selectedRow.geometry} scale={scale} pivot={{ x: layout.pivotX, y: layout.pivotY }} enabled={allowed(selectedRow)} viewport={project}/>}
   </div>;
-  return slots ? slots.surface && createPortal(layer, slots.surface) : <div ref={frame} className="ui-motion-stage">{layer}</div>;
+  return <>{slots ? surface && createPortal(layer, surface) : <div ref={frame} className="ui-motion-stage">{layer}</div>}{godot.retry}</>;
 }
