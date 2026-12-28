@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { createProject } from '../src/core/model';
-import { parseProject, saveProject } from '../src/desktop/project-store';
+import { loadProject, saveProject } from '../src/desktop/project-store';
 import { adopt, bundledSource, expectCandidate, install } from '../tests/helpers/extension-packages';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
@@ -20,7 +20,7 @@ const checks: string[] = [], screenshots: string[] = [], errors: string[] = [];
 const processes: { pid: number | undefined; exitCode: number | null; signal: string | null }[] = [];
 const expectedIds = ['studio.card-catalog', 'studio.growth', 'studio.inventory', 'studio.tide-archive'];
 let app: ElectronApplication | undefined, main: Page | undefined, manager: Page | undefined, failure = '';
-const read = async () => parseProject(JSON.parse(await fs.readFile(projectFile, 'utf8'))).project;
+const read = async () => (await loadProject(projectFile, undefined, null)).project;
 const record = (text: string) => { checks.push(text); console.log('通过：' + text); };
 async function shot(name: string) {
   await manager!.screenshot({ path: path.join(output, name + '.png') });
@@ -66,6 +66,7 @@ try {
   const original = await read();
   await open();
   await expect.poll(ids).toEqual(expectedIds);
+  await expect(manager!.locator('.extension-card [data-extension-cover="ready"]')).toHaveCount(expectedIds.length);
   await shot('01-gameplay-catalog');
   record('默认本机列表显示四个选装玩法，退役样例和内置资源不作为可选扩展显示。');
 
