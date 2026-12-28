@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { dataTableRemovalImpact, removeDataTableMember } from '../core/data-table-removal';
 import { createTableFromStructure } from '../core/content-browser';
-import { copyEnumColumn, type DataColumn, type DataTable } from '../core/data-table';
+import { copyEnumColumn, dataTableColumnLimit, type DataColumn, type DataTable } from '../core/data-table';
 import { dataRowChoices, DataRowSelect } from './DataRowSelect';
 import { createTableShop, tableShopProblem } from '../core/data-table-shop';
 import { makeId, type Project } from '../core/model';
@@ -126,7 +126,7 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOp
     } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
   }
   const columns = table?.structure.columns ?? [];
-  const page = project.ui.customPages.find(page => page.components.some(component => component.tableRepeat?.tableId === id));
+  const pages = project.ui.customPages.filter(page => page.components.some(component => component.tableRepeat?.tableId === id));
   return <dialog ref={ref} className="data-table-editor" aria-label="数据表编辑器" onCancel={event => { event.preventDefault(); onClose(); }}>
     <header><h2>数据表</h2>
       {table && <><input aria-label="表名" maxLength={120} value={table.name} onChange={event => {
@@ -198,9 +198,14 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOp
             <option value="">新建枚举</option>
             {enumerations.map(item => <option key={item.key} value={item.key} title={item.column.enumeration?.name}>复制自 {item.label}</option>)}
           </select></label>}
-          <button disabled={columns.length >= 128} onClick={addColumn}><Plus size={14} />添加列</button></>}
+          <button disabled={columns.length >= dataTableColumnLimit} onClick={addColumn}><Plus size={14} />添加列</button></>}
         <span>Ctrl+S 保存工程</span>
-        {page ? <button onClick={() => onOpenPage(page.id)}>打开{page.name}</button> : !tableShopProblem(table) && <>
+        {pages.length > 1 && <select aria-label="打开关联页面" value="" onChange={event => onOpenPage(event.target.value)}>
+          <option value="" disabled>打开关联页面（{pages.length}）</option>
+          {pages.map(page => <option key={page.id} value={page.id}>{page.name}</option>)}
+        </select>}
+        {pages.length === 1 && <button onClick={() => onOpenPage(pages[0].id)}>打开{pages[0].name}</button>}
+        {!pages.length && !tableShopProblem(table) && <>
           {!project.scriptText && <label><input type="checkbox" checked={start} onChange={event => setStart(event.target.checked)} />新游戏时打开</label>}
           <button className="primary" onClick={shop}>生成商店玩法</button>
         </>}

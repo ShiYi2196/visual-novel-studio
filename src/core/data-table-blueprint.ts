@@ -130,6 +130,7 @@ export function tableNodeProblem(project: AuthoringProject, graph: AuthoringGrap
       const amount = row.cells[quantity.id] ?? quantity.defaultValue;
       if (Number(row.cells[price.id] ?? price.defaultValue) < 0) return label + `行 ${row.id} / 价格列 ${price.id} 必须非负。`;
       if (!Number.isSafeInteger(amount) || Number(amount) < 0) return label + `行 ${row.id} / 数量列 ${quantity.id} 必须为非负整数。`;
+      if (amount === Number.MAX_SAFE_INTEGER) return label + `行 ${row.id} / 数量列 ${quantity.id} 已达上限，无法再购买一件。`;
     }
   }
 }

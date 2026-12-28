@@ -223,6 +223,7 @@ await runDesktopAcceptance({ artifactFolder: 'extension-hub', label: '选装扩�
           await page.locator('.editor-page-menu-row').getByRole('button', { name: pack.name, exact: true }).click();
           const preview = page.getByRole('table', { name: table + '预览' });
           await expect(preview).toContainText(first);
+          await expect(button(page, '添加商店')).toHaveCount(pack.id === inventoryPackage.id ? 1 : 0);
           await expect(preview.locator('tbody tr')).toHaveCount(data.rows.length);
           await expect.poll(() => preview.locator('img').evaluateAll(images => images.filter(image => (image as HTMLImageElement).naturalWidth > 0).length)).toBe(data.rows.length);
           await context.assertNoHorizontalOverflow(pack.name, page.locator('.editor-page-detail'));
@@ -259,6 +260,85 @@ await runDesktopAcceptance({ artifactFolder: 'extension-hub', label: '选装扩�
       for (const { table, field, value } of samples) {
         assert.equal(reopened.dataTables!.find(item => item.name === table)!.rows[0].cells[field], value);
       }
+      const inventory = reopened.extensions!.installed.find(item => item.id === inventoryPackage.id)!;
+      const tableId = inventory.resources.find(resource => resource.kind === 'dataTable')!.projectId;
+      const openInventory = async () => {
+        await button(context.page, '添加页面').click();
+        await context.page.locator('.editor-page-menu-row').getByRole('button', { name: inventoryPackage.name, exact: true }).click();
+      };
+      await context.check('背包按需添加商店，取消、拒绝修改和撤销都保留原表', async () => {
+        const page = context.page;
+        await context.setTheme('codexLight');
+        await openInventory();
+        const dialog = page.getByRole('dialog', { name: '添加商店' });
+        await button(page, '添加商店').click();
+        await expect(dialog.getByLabel('初始金币')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        await button(page, '添加商店').click();
+        await dialog.getByLabel('初始金币').fill('45');
+        await dialog.getByLabel('默认单价').fill('12');
+        await context.capture('shop-create');
+        for (const allow of [false, true]) {
+          const confirm = page.waitForEvent('dialog', { timeout: 12000 }).then(async prompt => {
+            const expected = prompt.type() === 'confirm' && prompt.message().includes('数据表「背包物品」');
+            if (allow && expected) await prompt.accept();
+            else await prompt.dismiss();
+            assert.ok(expected, prompt.message());
+          });
+          await Promise.all([confirm, button(page, '创建商店').click()]);
+          if (!allow) {
+            await expect(dialog).toBeVisible();
+            await expect(dialog.getByLabel('默认单价')).toHaveValue('12');
+          }
+        }
+        await expect(dialog).toBeHidden();
+        await expect(page.getByLabel('玩法内容名称')).toHaveValue('旅行商店');
+        await expect(button(page, '添加商店')).toHaveCount(0);
+        await expect(page.getByRole('cell', { name: '12', exact: true })).toHaveCount(6);
+        const saved = await context.save();
+        assert.equal(saved.dataTables?.length, 2);
+        assert.deepEqual(saved.nodes, reopened.nodes);
+        assert.equal(saved.variables.find(item => item.name === '旅行商店 · 金币')?.initial, 45);
+        await button(page, '撤销').click();
+        await expect(button(page, '添加商店')).toBeVisible();
+        const undone = await context.save();
+        for (const key of ['dataTables', 'variables', 'blueprints', 'ui', 'gamePresets', 'editorPages'] as const) {
+          assert.deepEqual(undone[key], reopened[key]);
+        }
+        await button(page, '重做').click();
+        await expect(page.getByLabel('玩法内容名称')).toHaveValue('旅行商店');
+        await page.getByLabel('商店标题', { exact: true }).fill('山谷集市');
+        await page.getByLabel('返回按钮文字', { exact: true }).fill('离开集市');
+        await button(page, '编辑数据表').click();
+        const data = page.getByRole('dialog', { name: '数据表编辑器' });
+        await expect(data.getByLabel('打开关联页面').locator('option:not([disabled])')).toHaveCount(2);
+        await data.getByLabel('第 1 行 · 单价', { exact: true }).fill('9');
+        await button(page, '关闭数据表').click();
+        const priced = await context.save();
+        assert.equal(priced.dataTables!.find(item => item.id === tableId)!.rows[0].cells.price, 9);
+      });
+      await context.reopen();
+      await context.check('重开后从背包直达同一商店并在剧本使用', async () => {
+        const page = context.page;
+        await context.setTheme('codexDark');
+        await openInventory();
+        const list = page.getByRole('navigation', { name: '编辑页内容' });
+        await list.getByRole('button', { name: /背包与物品/ }).click();
+        await expect(button(page, '添加商店')).toHaveCount(0);
+        await button(page, '打开商店').click();
+        await expect(page.getByLabel('玩法内容名称')).toHaveValue('旅行商店');
+        await expect(page.getByRole('table', { name: '背包物品预览' }).locator('tbody tr').first().getByRole('cell').last()).toHaveText('9');
+        await expect(page.getByLabel('商店标题', { exact: true })).toHaveValue('山谷集市');
+        await expect(page.getByLabel('返回按钮文字', { exact: true })).toHaveValue('离开集市');
+        await context.assertNoHorizontalOverflow('联动商店', page.locator('.editor-page-detail'));
+        await context.capture('shop-linked');
+        await button(page, '在剧本使用').click();
+        const used = await context.save();
+        const preset = used.gamePresets!.find(item => item.name === '旅行商店')!;
+        assert.ok(used.nodes.some(item => item.kind === 'minigame' && item.presetId === preset.id));
+        assert.equal(used.blueprints.find(graph => graph.uiPageId === preset.pageId)?.nodes.find(node => node.type === 'purchaseItem')?.properties.tableId, tableId);
+      });
     },
   },
 } });

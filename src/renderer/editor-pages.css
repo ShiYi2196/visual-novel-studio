@@ -40,7 +40,6 @@
 .editor-page-table > header { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
 .editor-page-table > header strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .editor-page-table > header small { color: var(--muted); font-size: 11px; }
-.editor-page-table > header button { margin-left: auto; }
 .editor-page-table-scroll { overflow-x: auto; }
 .editor-page-table table { width: 100%; border-collapse: collapse; }
 .editor-page-table :is(th, td) { min-width: 64px; max-width: 240px; height: 30px; padding: 3px 10px; border-top: 1px solid var(--border); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

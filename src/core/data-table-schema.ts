@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const tablePageSizeLimit = 100;
 export const dataTableRowLimit = 4096;
+export const dataTableColumnLimit = 128;
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const name = z.string().trim().min(1).max(120);
@@ -31,7 +32,7 @@ export function validDataCell(column: DataColumn, value: unknown): value is Data
 
 export const dataTableSchema = z.strictObject({
   id, name, description: z.string().max(4000), version: z.number().int().positive(),
-  structure: z.strictObject({ id, name, columns: z.array(columnSchema).min(1).max(128) }),
+  structure: z.strictObject({ id, name, columns: z.array(columnSchema).min(1).max(dataTableColumnLimit) }),
   rows: z.array(rowSchema).max(dataTableRowLimit),
 }).superRefine((table, context) => {
   const issue = (path: (string | number)[], message: string) => context.addIssue({

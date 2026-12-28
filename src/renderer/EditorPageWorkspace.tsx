@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, CopyPlus, MoreHorizontal, Plus, Search, Trash2, X } from 'lucide-react';
 import { gamePresetCalls, gamePresetProblem, makeGamePreset, removeGamePreset, saveGamePreset, type GamePreset } from '../core/game-presets';
-import { editorPageExtension, editorPagePresets, saveEditorPage } from '../core/editor-pages';
+import { editorPageExtension, editorPagePresets, findEditorPageForPreset, saveEditorPage } from '../core/editor-pages';
 import { extensionCapabilityKeywords } from '../core/extension-capabilities';
 import { useExtensionCapabilities } from './useExtensionCapabilities';
 import { errorMessage } from '../core/error-message';
@@ -9,7 +9,7 @@ import { uiPageInterface } from '../core/ui-page-interface';
 import type { Project } from '../core/model';
 import { cloneData } from '../core/project-mutation';
 import type { Commit } from './editor';
-import { fallbackEditorPageId } from './editor-page-navigation';
+import { EditorPageNavigationContext, fallbackEditorPageId } from './editor-page-navigation';
 import { presetDescription, presetExtension, presetRemovalProblem, resourceSource } from './editor-page-options';
 import { GamePresetFields, GamePresetLayoutDesigner, GamePresetLibrary, InvestigationSceneEditor } from './lazy-preset-editors';
 import { useInvestigationSceneTools } from './useInvestigationSceneTools';
@@ -17,6 +17,8 @@ import { Empty, IconButton } from './components';
 import { WorkbenchDialog } from './WorkbenchDialog';
 import { EditorPageTextInput } from './EditorPageTextInput';
 import { EditorPageTable } from './EditorPageTable';
+import { EditorPageShop } from './EditorPageShop';
+import { isInventoryTable } from '../core/data-table-shop';
 import type { AssetUrl } from './StageEditor';
 import './game-presets.css';
 import './editor-pages.css';
@@ -29,6 +31,7 @@ export function EditorPageWorkspace({ project, pageId, commit, focus, assetUrl, 
 }) {
   const definition = project.editorPages?.find(page => page.id === pageId), fallback = pageId === fallbackEditorPageId;
   const capabilities = useExtensionCapabilities(project);
+  const openPreset = useContext(EditorPageNavigationContext);
   const presets = useMemo(() => fallback ? project.gamePresets ?? [] : editorPagePresets(project, pageId), [project.gamePresets, project.editorPages, pageId, fallback]);
   const selectionKey = `vns-editor-page-selection:${project.id}:${pageId}`;
   const [selected, setSelected] = useState(() => { try { return focus?.presetId ?? localStorage.getItem(selectionKey) ?? undefined; } catch { return focus?.presetId; } }), [query, setQuery] = useState(''), [error, setError] = useState('');
@@ -45,6 +48,15 @@ export function EditorPageWorkspace({ project, pageId, commit, focus, assetUrl, 
     return terms.some(term => term.toLocaleLowerCase().includes(search));
   });
   const current = visible.find(preset => preset.id === selected) ?? visible[0];
+  function selectShop(id: string) {
+    if (openPreset && project.gamePresets?.some(item => item.id === id) && !presets.some(item => item.id === id)) {
+      openPreset(id);
+      return;
+    }
+    setSelected(id);
+    setQuery('');
+    setError('');
+  }
   const tables = useMemo(() => {
     const page = project.ui.customPages.find(item => item.id === current?.pageId);
     if (!page) return [];
@@ -123,7 +135,11 @@ export function EditorPageWorkspace({ project, pageId, commit, focus, assetUrl, 
       {owner && canAdd && <p className="editor-page-source">{tables.length
         ? '同一页面的玩法共用数据表。点「复制并编辑」可单独设置页面输入。'
         : '此模板来自扩展「' + owner.name + '」。复制到当前作品后可编辑。'}</p>}
-      {tables.map(table => <EditorPageTable key={table.id} project={project} table={table} assetUrl={assetUrl} onOpen={onOpenTable} />)}
+      {tables.map(table => <EditorPageTable key={table.id} project={project} table={table} assetUrl={assetUrl} onOpen={onOpenTable}>
+        {canAdd && isInventoryTable(table) && <EditorPageShop project={project} table={table} currentPageId={current.pageId}
+          editorPageId={definition?.id ?? findEditorPageForPreset(project, current.id)?.id}
+          commit={commit} onOpenPage={onOpenPage} onSelect={selectShop} />}
+      </EditorPageTable>)}
       {problem && <p role="alert">{problem}</p>}{scene?.error && <p role="alert">{scene.error} <button type="button" onClick={() => onOpenPage(current.pageId)}>前往页面与事件</button></p>}
       <fieldset className="editor-page-content-fields" disabled={!!owner} onBlur={onEditEnd}>
         {scene?.value && tools ? <InvestigationSceneEditor key={current.id} project={project} value={scene.value} presetId={current.id} commit={commit} onOpenEvents={() => onOpenPage(current.pageId, 'events')} onOpenDefinition={onOpenDefinition} deferNames onChange={value => apply('编辑场景交互', draft => { tools.applyInvestigationScene(draft, value, current.id); })} /> : !current.scene && <>
