@@ -8,6 +8,7 @@ import { addGameDataParameter } from '../src/core/game-data';
 import { createProject, makeId, projectSchema, type Project } from '../src/core/model';
 import { addParameter, addStoryParameter, gameParametersId } from '../src/core/parameter-sets';
 import { blueprintInputBindingsProjectFormat, sceneBehaviorProjectFormat, sceneWorldProjectFormat } from '../src/core/project-format';
+import { bindSceneTrigger } from '../src/core/scene-trigger-blueprints';
 import {
   addSceneObject, addScenePrefab, defaultSceneTraits, resolveSceneObjects, sceneWorldLimits, type ResolvedSceneEntity,
 } from '../src/core/scene-world';
@@ -606,6 +607,140 @@ const acceptance: DesktopAcceptanceModule = {
   },
 };
 
+const components: DesktopAcceptanceModule = {
+  async fixture(input) {
+    let project = await fixture(input);
+    const sceneId = project.scenes.find(scene => scene.name === sceneName)!.id;
+    const triggerVariableId = project.variables.find(variable => variable.name === '已到码头')!.id;
+    const prefabId = makeId('sceneprefab');
+    project = addScenePrefab(project, { id: prefabId, name: '客船', traits: { ...defaultSceneTraits(), width: 88, height: 56 } });
+    project = addSceneObject(project, sceneId, { id: 'boat', name: '海风号', prefabId, x: 290, y: 180, overrides: { width: 120 } });
+    project = addSceneObject(project, sceneId, { id: 'watch', name: '守望号', prefabId, x: 540, y: 180, overrides: { color: '#BD5365' } });
+    project = addSceneObject(project, sceneId, { id: 'daybreak', name: '晨曦号', prefabId, x: 800, y: 180 });
+    project = addSceneObject(project, project.scenes[0].id, { id: 'remote', name: '远洋号', prefabId, x: 150, y: 150 });
+    project = addSceneObject(project, sceneId, { id: 'sample', name: '样船', x: 1050, y: 180,
+      overrides: { color: '#FFB850', layer: 4, width: 82, height: 66, rotation: 15, speed: 132, control: 'ijkl' } });
+    project = addSceneObject(project, sceneId, { id: 'beacon', name: '灯塔', x: 1050, y: 390,
+      overrides: { color: '#1C9682', collision: 'trigger', shape: 'circle', triggerVariableId } });
+    project = addSceneObject(project, sceneId, { id: 'station', name: '驿站', x: 290, y: 180,
+      overrides: { color: '#1C9682', width: 150, height: 150 } });
+    return bindSceneTrigger(project, { sceneId, objectId: 'beacon' }, 'enterBlueprintId', undefined, { counter: true });
+  },
+  async run(context) {
+    const { page } = context;
+    const initial = await context.read();
+    const scene = initial.scenes.find(item => item.name === sceneName)!;
+    const passage = initial.nodes.find(node => node.kind === 'passage' && node.sceneId === scene.id);
+    assert.ok(passage?.kind === 'passage');
+    const lineId = passage.lines[0].id;
+    const dialog = world(page);
+    const close = button(dialog, '关闭场景布置');
+    const tools = dialog.getByRole('group', { name: '复用组件' });
+    const choose = (name: string) => objectRow(dialog, name).click();
+    const copy = async (from: string, kind: string, to: string) => {
+      await choose(from);
+      await field(tools, '组件类型').selectOption(kind);
+      await button(tools, '复制').click();
+      await choose(to);
+      await expect(field(tools, '组件类型')).toHaveValue(kind);
+      await expect(tools).toContainText('已复制「' + from + '」');
+    };
+    await context.check('复制外观、单步撤销和重做，回写源只影响同组的未覆盖属性', async () => {
+      await context.setTheme('codexDark');
+      await openFromLine(page, lineId);
+      await copy('样船', 'appearance', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '对象颜色值')).toHaveValue(/#ffb850/i);
+      await expect(field(dialog, '图层')).toHaveValue('4');
+      await expect(field(dialog, '宽度')).toHaveValue('120');
+      await close.press('Control+z');
+      await expect(field(dialog, '图层')).toHaveValue('0');
+      await close.press('Control+y');
+      await expect(field(dialog, '图层')).toHaveValue('4');
+      await context.assertNoHorizontalOverflow('深色组件操作', tools);
+      await context.capture('01-外观覆盖');
+      await button(tools, '应用到源').click();
+      await expect(button(tools, '应用到源')).toBeDisabled();
+      await close.press('Control+z');
+      await expect(button(tools, '应用到源')).toBeEnabled();
+      await close.press('Control+y');
+      await choose('守望号');
+      await expect(field(dialog, '图层')).toHaveValue('4');
+      await expect(field(dialog, '对象颜色值')).toHaveValue(/#bd5365/i);
+      await choose('晨曦号');
+      await expect(field(dialog, '对象颜色值')).toHaveValue(/#ffb850/i);
+      await expect(field(dialog, '宽度')).toHaveValue('88');
+    });
+    await context.check('移动分组回写所有实例，单独还原尺寸与变换，拒绝给移动对象粘贴触发器', async () => {
+      await copy('样船', 'movement', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '控制分组')).toHaveValue('ijkl');
+      await button(tools, '应用到源').click();
+      await copy('样船', 'transform', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '宽度')).toHaveValue('82');
+      await expect(field(dialog, '旋转')).toHaveValue('15');
+      await button(tools, '还原组件').click();
+      await expect(field(dialog, '宽度')).toHaveValue('88');
+      await expect(field(dialog, '旋转')).toHaveValue('0');
+      await expect(field(dialog, '控制分组')).toHaveValue('ijkl');
+      await copy('灯塔', 'collision', '海风号');
+      await button(tools, '粘贴').click();
+      await expect(dialog.getByRole('alert')).toContainText('碰撞方式');
+      await expect(field(dialog, '移动速度')).toHaveValue('132');
+    });
+    await context.check('触发器复用同一进入蓝图，原子新建开关，撤销、重做和 Ctrl+S 保存', async () => {
+      await choose('驿站');
+      await expect(field(tools, '粘贴时绑定')).toHaveValue(':new');
+      await button(tools, '粘贴').click();
+      await expect(field(dialog, '碰撞形状')).toHaveValue('circle');
+      await close.press('Control+z');
+      await expect(field(dialog, '碰撞方式')).toHaveValue('none');
+      await close.press('Control+y');
+      await expect(field(dialog, '进入时执行')).toHaveValue(initial.blueprints.at(-1)!.id);
+      await tools.scrollIntoViewIfNeeded();
+      await context.capture('02-复制触发器');
+      const saved = await saveWorld(context);
+      assert.deepEqual(validateProject(saved).filter(issue => issue.severity === 'error'), []);
+      assert.equal(saved.variables.length, initial.variables.length + 1);
+      assert.equal(saved.variables.at(-1)!.name, '进入驿站');
+      const remote = resolveSceneObjects(saved, saved.scenes[0])[0];
+      assert.deepEqual([remote.id, remote.color, remote.control, remote.speed], ['remote', '#FFB850', 'ijkl', 132]);
+      const stored = saved.scenes.find(item => item.id === scene.id)!;
+      assert.deepEqual(stored.objects!.map(item => [item.id, item.prefabId, item.x, item.y]), scene.objects!.map(item => [item.id, item.prefabId, item.x, item.y]));
+      assert.deepEqual(stored.objects![0].overrides, {});
+      assert.deepEqual(stored.objects![1].overrides, { color: '#BD5365' });
+      assert.deepEqual(saved.nodes, initial.nodes);
+      await close.click();
+    });
+    await context.check('重启后检查浅色主题、覆盖和绑定', async () => {
+      await context.reopen();
+      await context.setTheme('codexLight');
+      const reopened = await openFromLine(context.page, lineId);
+      await objectRow(reopened, '守望号').click();
+      await expect(field(reopened, '控制分组')).toHaveValue('ijkl');
+      const actions = reopened.getByRole('group', { name: '复用组件' });
+      await expect(button(actions, '还原组件')).toBeEnabled();
+      await actions.scrollIntoViewIfNeeded();
+      await context.assertNoHorizontalOverflow('浅色组件操作', actions);
+      await context.capture('03-浅色重开');
+      await objectRow(reopened, '驿站').click();
+      await expect(field(reopened, '进入时执行')).toHaveValue(initial.blueprints.at(-1)!.id);
+      await button(reopened, '关闭场景布置').click();
+    });
+    await context.check('内嵌 Godot 上报四个移动对象，重叠触发器单独开启', async () => {
+      await withSceneWatch(context, lineId, async ({ watch, movers }) => {
+        assert.equal(movers.length, 4);
+        await expect(watch).toContainText('6 个对象 · 2 个触发区');
+        await expect(watch).toContainText(/灯塔 · 已到码头：\s*否/);
+        await expect(watch).toContainText(/驿站 · 进入驿站：\s*是/);
+        await expect(watch).toContainText('海风号 · 横向 290 px · 纵向 180 px · IJKL');
+        await context.capture('04-运行时分组和触发', watch);
+      });
+    });
+  },
+};
+
 async function formationFixture(input: DesktopAcceptanceFixture) {
   let project = await fixture(input);
   const sceneId = project.scenes.find(scene => scene.name === sceneName)!.id;
@@ -887,4 +1022,4 @@ const transforms: DesktopAcceptanceModule = {
   },
 };
 
-await runDesktopAcceptance({ artifactFolder: 'scene-world', label: '场景布置', modules: { layout: acceptance, transforms } });
+await runDesktopAcceptance({ artifactFolder: 'scene-world', label: '场景布置', modules: { layout: acceptance, transforms, components } });

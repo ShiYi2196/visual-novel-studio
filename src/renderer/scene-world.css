@@ -207,6 +207,10 @@ dialog.author-dialog-host > .dialog.scene-world-dialog {
 .scene-world-binding, .scene-world-behavior { gap: 8px; }
 .scene-world-binding { padding: 8px; border-radius: 5px; border: 1px solid var(--editor-border); }
 .scene-world-binding > div { display: flex; align-items: center; gap: 6px; }
+.scene-component-actions { display: grid; gap: 6px; border-block: 1px solid var(--editor-border); padding-block: 10px; }
+.scene-component-tools, .scene-component-sync { display: flex; gap: 6px; flex-wrap: wrap; }
+.scene-component-tools select { flex: 1 1 92px; min-width: 0; padding: 4px; font-size: 13px; }
+.scene-component-sync button { flex: 1; }
 .scene-world-behavior { border-top: 1px solid var(--editor-border); padding-block-start: 10px; }
 .scene-movement { min-width: 0; }
 .scene-trigger-actions { display: flex; flex-wrap: wrap; gap: 5px; }
