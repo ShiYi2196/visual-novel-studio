@@ -19,7 +19,8 @@ export function CharacterExpressionBrowser({ expressions, localIds, inheritedIds
   const [editing, setEditing] = useState('');
   const grid = useRef<HTMLDivElement>(null);
   const added = useRef<string | undefined>(undefined);
-  const [source, setSource] = useState<SourceFilter>('all');
+  const [selectedSource, setSource] = useState<SourceFilter>('all');
+  const source = inheritedIds.size ? selectedSource : 'all';
   const assetIndex = useMemo(() => new Map(assets.map(asset => [asset.id, asset])), [assets]);
   const filter = query.trim();
   const visible = expressions.filter(expression => {
@@ -55,7 +56,7 @@ export function CharacterExpressionBrowser({ expressions, localIds, inheritedIds
         <option value="inherited">继承</option>
         <option value="override">本地覆盖</option>
       </select>}
-      {expressions.length > 0 && <small role="status">{visible.length} / {expressions.length} 个表情</small>}
+      {(filter || source !== 'all') && <small role="status">{visible.length} / {expressions.length} 个表情</small>}
       <button type="button" className="small-button" disabled={!add} title={add ? undefined : '请先导入立绘素材'} onClick={() => {
         added.current = add?.();
         if (added.current) reset();

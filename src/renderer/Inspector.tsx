@@ -30,7 +30,7 @@ import { isStandaloneNode } from '../core/standalone-performance';
 import { PerformancePlaybackFields } from './PerformancePlaybackFields';
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, Copy, Plus, RefreshCw, Settings2, Save, FileCode2, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, Plus, RefreshCw, Settings2, Save, FileCode2, Sparkles, Trash2, X } from "lucide-react";
 import { connectNode, effectiveCharacter, effectiveScene, inheritanceReaches, effectDefinitionSchema, makeId, newNode, targets, type Asset, type AssetCategory, type AnimationKeyframe, type Character, type EffectDefinition, type Project, type StageAction, type StoryNode, type SceneTransition, type Scene, type Variable } from "../core/model";
 import {
   actionNames,
@@ -85,7 +85,7 @@ import { InteractionConditions } from './InteractionConditions';
 import { ObjectEventDetails } from './ObjectEventFields';
 import { StoryBlueprintResults } from './BlueprintCallResults';
 import { EditorPageTextInput } from './EditorPageTextInput';
-import { characterDefaultExpression, characterLegacyBlueprint, characterDeletionDependents, removeUnreferencedCharacter } from '../core/character-legacy';
+import { characterDefaultExpression, characterLegacyBlueprint, characterDeletionDependents, removeUnreferencedCharacter, restoredCharacterDefaultExpression } from '../core/character-legacy';
 import { nonSpeakerModes } from '../core/character-appearance';
 import { CharacterColorControl } from './CharacterColorControl';
 import { CharacterExpressionBrowser } from './CharacterExpressionBrowser';
@@ -1160,14 +1160,21 @@ export function ResourceInspector({
       }, { separate: true });
       expressionRemoval.current?.close();
     };
-    const firstPortrait = categoryAssets(project, 'image', 'portrait')[0];
+    const showAppearance = !characterSection || characterSection === 'appearance';
+    const firstPortrait = showAppearance ? categoryAssets(project, 'image', 'portrait')[0] : undefined;
+    const restored = showAppearance && base && character.defaultExpressionId ? restoredCharacterDefaultExpression(project, character.id) : undefined;
+    const firstExpression = effective.expressions[0];
+    const setDefault = (id?: string) => commit('角色默认表情', draft => {
+      const owner = draft.characters.find(item => item.id === character.id)!;
+      if (id) owner.defaultExpressionId = id;
+      else delete owner.defaultExpressionId;
+    }, { separate: true });
     const localExpressionIds = new Set(character.expressions.map(expression => expression.id));
     const inheritedExpressionIds = new Set((base?.expressions ?? []).map(expression => expression.id));
     return (
       <>
-        {character.baseCharacterId && <section className="character-setting-card" aria-label="旧角色关联">
-          <h3>旧工程角色关联</h3>
-          {base ? <><p className="muted">未单独调整的表情、构图、站位、角色过渡和文字演出继续沿用“{base.name}”的设置。</p><button type="button" className="small-button" onClick={() => selectResource({ kind: 'character', id: base.id })}>查看关联角色：{base.name}</button></>
+        {character.baseCharacterId && <section className="character-setting-card character-association" aria-label="旧角色关联">
+          {base ? <><p className="muted">未单独调整的表情、构图、站位、过渡和文字演出沿用关联角色的设置。</p><button type="button" className="small-button" onClick={() => selectResource({ kind: 'character', id: base.id })}>查看关联角色：{base.name}</button></>
             : <p role="alert">关联角色已不存在（{character.baseCharacterId}），请撤销删除或从备份恢复该角色；这项错误会阻止生成试玩。</p>}
         </section>}
         {(oldBlueprint.blueprintId || character.blueprintDisabled) && <section className="character-setting-card" aria-label="旧角色显示后蓝图">
@@ -1184,7 +1191,7 @@ export function ResourceInspector({
           </div>
           {character.blueprintDisabled && !oldBlueprint.graph?.native && <p className="muted">还原后重新采用原有绑定及上级角色的停用设置；只恢复这项额外蓝图。</p>}
         </section>}
-        {(!characterSection || characterSection === 'appearance') && <>
+        {showAppearance && <>
         <section className="character-setting-card character-expression-settings" aria-label="角色表情">
         <div className="character-basic-fields">
           <Field label="角色名称"><input value={character.name} onChange={e => edit("角色名称", c => { c.name = e.target.value; })} /></Field>
@@ -1194,10 +1201,23 @@ export function ResourceInspector({
               if (draft.id === project.id && owner?.color === character.color) owner.color = color;
             }, { separate: true }) === false) return false;
           }} /></Field>
-          <Field label="默认表情"><select aria-label="角色默认表情" value={defaultExpression.missing ? defaultExpression.configuredId : defaultExpression.expression?.id ?? ''} disabled={!effective.expressions.length} onChange={event => edit('角色默认表情', c => { c.defaultExpressionId = event.target.value; })}>{!effective.expressions.length && <option value="">没有表情</option>}{defaultExpression.missing && <option value={defaultExpression.configuredId} disabled>缺失表情：{defaultExpression.configuredId}</option>}{effective.expressions.map(expression => <option key={expression.id} value={expression.id}>{expression.name}</option>)}</select></Field>
+          <Field label="默认表情"><select aria-label="角色默认表情" value={defaultExpression.missing ? defaultExpression.configuredId : defaultExpression.expression?.id ?? ''}
+            disabled={!firstExpression} onChange={event => setDefault(event.target.value)}>
+            {!firstExpression && <option value="">没有表情</option>}
+            {defaultExpression.missing && <option value={defaultExpression.configuredId} disabled>缺失表情：{defaultExpression.configuredId}</option>}
+            {effective.expressions.map(expression => <option key={expression.id} value={expression.id}>{expression.name}</option>)}
+          </select></Field>
+          {base && firstExpression && <div className="character-default-source">
+            {!character.defaultExpressionId && !defaultExpression.missing && <small className="muted" aria-label="默认表情来源">
+              {defaultExpression.source ? '沿用旧关联角色“' + defaultExpression.source.name + '”' : '使用第一个表情'}
+            </small>}
+            {restored?.expression && !restored.missing
+              ? <button type="button" className="small-button" onClick={() => setDefault()}>还原默认表情：{restored.expression.name}{restored.source ? '（沿用“' + restored.source.name + '”）' : '（第一个表情）'}</button>
+              : defaultExpression.expression?.id !== firstExpression.id && <button type="button" className="small-button" onClick={() => setDefault(firstExpression.id)}>使用第一个表情</button>}
+          </div>}
         </div>
         {defaultExpression.missing && <p className="muted" role="alert">原默认表情已不存在（{defaultExpression.configuredId}），请重新指定默认表情。</p>}
-        {!effective.expressions.length && <p className="muted">没有表情</p>}
+        {!firstExpression && !firstPortrait && <p className="muted">先在资源管理器中导入立绘，再添加表情。</p>}
         <CharacterExpressionBrowser key={project.id + '/' + character.id}
           expressions={effective.expressions} localIds={localExpressionIds} inheritedIds={inheritedExpressionIds} assets={project.assets}
           add={firstPortrait && (() => {
@@ -1223,9 +1243,13 @@ export function ResourceInspector({
                 value={expression.assetId}
                 onChange={(value) => editExpression("表情素材", expression.id, item => { item.assetId = value ?? "missing"; })}
               />
-              <small className="muted">{localExpressionIds.has(expression.id) ? inheritedExpressionIds.has(expression.id) ? "本地覆盖" : "本地" : `沿用旧关联角色“${base?.name ?? character.baseCharacterId}”`}</small>
             </div>
-            <button type="button" className={`small-button ${defaultExpression.expression?.id === expression.id ? 'active' : ''}`} aria-pressed={defaultExpression.expression?.id === expression.id} onClick={() => edit('设为默认表情', c => { c.defaultExpressionId = expression.id; })}>{defaultExpression.expression?.id === expression.id ? '默认表情' : '设为默认'}</button>
+            <div className="expression-status">
+              <button type="button" className="small-button" aria-pressed={defaultExpression.expression?.id === expression.id} onClick={() => setDefault(expression.id)}>
+                {defaultExpression.expression?.id === expression.id ? <><Check size={14} />默认表情</> : '设为默认'}
+              </button>
+              {base && <small className="muted">{!localExpressionIds.has(expression.id) ? '继承' : inheritedExpressionIds.has(expression.id) ? '本地覆盖' : '本地新增'}</small>}
+            </div>
             {localExpressionIds.has(expression.id) ? inheritedExpressionIds.has(expression.id)
               ? <IconButton title="恢复表情继承" onClick={() => edit("恢复表情继承", c => { c.expressions = c.expressions.filter(item => item.id !== expression.id); })}><RefreshCw size={13} /></IconButton>
               : <IconButton title="删除表情" onClick={() => deleteExpression(expression.id)}><Trash2 size={13} /></IconButton>

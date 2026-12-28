@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { createProject } from '../src/core/model';
+import { validateProject } from '../src/core/validate';
 import { withAuthorWorkflowFormat } from '../src/core/project-format';
 import { saveProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
@@ -19,7 +20,7 @@ project.assets.push({ id: 'portrait', name: '验收立绘', path: 'portrait.svg'
 project.assets.push({ id: 'smile', name: '微笑立绘', path: 'smile.svg', kind: 'image', width: 160, height: 280 });
 project.characters = [
   { id: 'hero', name: '主角', color: '#ffffff', defaultExpressionId: 'happy', expressions: [{ id: 'normal', name: '平静', assetId: 'portrait' }, { id: 'happy', name: '开心', assetId: 'smile' }, { id: 'listen', name: '倾听', assetId: 'portrait' }], nonSpeakerAppearance: { mode: 'expression', expressionId: 'listen' } },
-  { id: 'friend', name: '朋友', color: '#ffffff', expressions: [{ id: 'normal', name: '平静', assetId: 'portrait' }], nonSpeakerAppearance: { mode: 'color', tint: '#6688aa', opacity: .4 } },
+  { id: 'friend', name: '朋友', color: '#ffffff', expressions: [{ id: 'friend_normal', name: '平静', assetId: 'portrait' }], nonSpeakerAppearance: { mode: 'color', tint: '#6688aa', opacity: .4 } },
   { id: 'child', name: '关联角色', color: '#ffffff', baseCharacterId: 'hero', expressions: [{ id: 'normal', name: '平静覆盖', assetId: 'portrait' }] },
 ];
 const passage = project.nodes.find(node => node.kind === 'passage')!;
@@ -33,22 +34,37 @@ try {
   await fs.mkdir(fixture, { recursive: true });
   await fs.writeFile(path.join(fixture, 'portrait.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="280"><rect width="160" height="280" fill="#b95051"/></svg>');
   await fs.writeFile(path.join(fixture, 'smile.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="280"><rect width="160" height="280" fill="#5190b9"/></svg>');
-  await saveProject(projectFile, withAuthorWorkflowFormat(project));
+  const checked = withAuthorWorkflowFormat(project);
+  assert.deepEqual(validateProject(checked).filter(issue => issue.severity === 'error'), []);
+  await saveProject(projectFile, checked);
   app = await launchDesktopFixture({ root, profile, projectFile });
   page = await app.firstWindow(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
   await expect(page.locator('.project-title strong')).toHaveText(project.name, { timeout: 45000 });
   await page.locator('[data-workspace-tab="characters"]').click();
   await page.locator('.character-item[data-character-id="child"] > button:first-child').click();
   const childPanel = page.getByRole('tabpanel', { name: '表情', exact: true });
-  await childPanel.getByLabel('表情来源').selectOption('override');
-  await expect(childPanel.locator('.expression-editor:not(.expression-add-card)')).toHaveCount(1);
+  const defaultExpression = childPanel.getByLabel('角色默认表情', { exact: true });
+  await expect(defaultExpression).toHaveValue('happy');
+  await expect(childPanel.getByLabel('默认表情来源', { exact: true })).toContainText('沿用旧关联角色“主角”');
+  await childPanel.getByRole('button', { name: '使用第一个表情', exact: true }).click();
+  await expect(defaultExpression).toHaveValue('normal');
+  const restore = childPanel.getByRole('button', { name: '还原默认表情：开心（沿用“主角”）', exact: true });
+  await restore.click();
+  await expect(defaultExpression).toHaveValue('happy');
+  await defaultExpression.press('Control+z');
+  await expect(defaultExpression).toHaveValue('normal');
+  await defaultExpression.press('Control+z');
+  await expect(defaultExpression).toHaveValue('happy');
+  record('明确指定默认表情、还原关联与逐步撤销');
+  await childPanel.getByLabel('表情来源', { exact: true }).selectOption('override');
+  await expect(childPanel.locator('.expression-editor')).toHaveCount(1);
   await expect(childPanel.getByLabel('表情名称')).toHaveValue('平静覆盖');
-  await childPanel.getByLabel('表情来源').selectOption('inherited');
-  await expect(childPanel.locator('.expression-editor:not(.expression-add-card)')).toHaveCount(2);
+  await childPanel.getByLabel('表情来源', { exact: true }).selectOption('inherited');
+  await expect(childPanel.locator('.expression-editor')).toHaveCount(2);
   await childPanel.getByLabel('搜索表情或立绘').fill('不存在');
   await expect(childPanel.getByText('没有匹配的表情')).toBeVisible();
   await childPanel.getByRole('button', { name: '清除筛选' }).click();
-  await expect(childPanel.locator('.expression-editor:not(.expression-add-card)')).toHaveCount(3);
+  await expect(childPanel.locator('.expression-editor')).toHaveCount(3);
   await childPanel.getByLabel('搜索表情或立绘').fill('倾听');
   await expect(childPanel.getByLabel('表情名称')).toHaveValue('倾听');
   await page.screenshot({ path: path.join(output, '02-expression-search.png') });
@@ -58,11 +74,12 @@ try {
   await childPanel.getByRole('button', { name: '清除表情搜索' }).click();
   await expect(page.locator('.dirty-dot')).toHaveCount(0);
   record('关联表情来源筛选、名称搜索与清除不写入工程');
-  await childPanel.getByLabel('表情来源').selectOption('inherited');
+  await childPanel.getByLabel('表情来源', { exact: true }).selectOption('inherited');
   await childPanel.getByLabel('搜索表情或立绘').fill('倾听');
   const rename = childPanel.getByLabel('表情名称', { exact: true });
   await rename.fill('微');
-  await rename.pressSequentially('笑');
+  await rename.press('End');
+  await page.keyboard.insertText('笑');
   await expect(rename).toHaveValue('微笑');
   await childPanel.getByLabel('搜索表情或立绘').focus();
   await expect(childPanel.getByText('没有匹配的表情')).toBeVisible();
@@ -70,9 +87,9 @@ try {
   await expect(rename).toHaveCount(4);
   await expect(rename.last()).toBeFocused();
   await rename.last().fill('深思');
-  await childPanel.getByLabel('表情来源').selectOption('local');
+  await childPanel.getByLabel('表情来源', { exact: true }).selectOption('local');
   await expect(rename).toHaveValue('深思');
-  await childPanel.getByLabel('表情来源').selectOption('all');
+  await childPanel.getByLabel('表情来源', { exact: true }).selectOption('all');
   await page.getByRole('button', { name: '作品设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '作品设置', exact: true });
   await settings.getByRole('button', { name: '编辑器外观', exact: true }).click();
@@ -83,6 +100,7 @@ try {
   await owner.dispose();
   await expect(page.locator('html')).toHaveAttribute('data-editor-theme', 'codexLight');
   await expect(rename).toHaveCount(4);
+  expect(await childPanel.locator('.expression-editor').evaluateAll(cards => cards.every(card => card.scrollWidth <= card.clientWidth + 1))).toBe(true);
   await page.screenshot({ path: path.join(output, '03-expression-light.png') });
   record('筛选中持续改名、本地覆盖和新增后选中可编辑表情');
   await page.locator('.character-item[data-character-id="hero"]').click();
@@ -90,6 +108,8 @@ try {
   const panel = page.getByRole('tabpanel', { name: '表情', exact: true });
   await expect(panel.getByRole('radio', { name: '非发言时切换表情' })).toBeChecked();
   await expect(panel.getByLabel('角色默认表情')).toHaveValue('happy');
+  await expect(panel.getByLabel('表情来源', { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: path.join(output, '04-expression-local.png') });
   await panel.getByRole('radio', { name: '非发言时变色' }).check();
   await panel.getByRole('button', { name: '调色' }).click();
   const palette = page.getByRole('dialog', { name: '非发言立绘调色' });
@@ -117,7 +137,7 @@ try {
   await expect(page.locator('.character-item[data-character-id="hero"] .character-portrait img')).toHaveCount(1);
   await page.locator('.character-item[data-character-id="child"] > button:first-child').click();
   await page.getByRole('tab', { name: '表情', exact: true }).click();
-  await childPanel.getByLabel('表情来源').selectOption('local');
+  await childPanel.getByLabel('表情来源', { exact: true }).selectOption('local');
   await expect(rename).toHaveValue('深思');
   record('保存重开与目录默认表情头像');
   const deleteButton = page.locator('.character-item[data-character-id="friend"] button[aria-label^="删除角色"]');
