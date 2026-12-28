@@ -6,7 +6,7 @@ import { makeGamePreset, saveGamePreset } from './game-presets';
 import { makeId, newNode, type BlueprintNode, type Project, type UiComponent } from './model';
 import { ensureUiClickEvent } from './ui-logic';
 import { insertUiObject, uiObjectMembers } from './ui-objects';
-import { dataTableProjectFormat, requireProjectFormat } from './project-format';
+import { requireProjectFormat, tableListProjectFormat } from './project-format';
 
 export function tableShopProblem(table: DataTable) {
   for (const [id, type] of Object.entries({ title: 'string', category: 'enum', price: 'number', quantity: 'number', quest: 'boolean' })) {
@@ -22,7 +22,7 @@ export function createTableShop(project: Project, tableId: string, openAtStart =
   const problem = tableShopProblem(table);
   if (problem) throw new Error(problem);
   const columns = new Map(table.structure.columns.map(column => [column.id, column]));
-  requireProjectFormat(project, dataTableProjectFormat);
+  requireProjectFormat(project, tableListProjectFormat);
   let name = '旅行商店';
   for (let i = 2; project.ui.customPages.some(page => page.name === name); i++) name = '旅行商店 ' + i;
   const page = createCustomUiPage(project, name);
@@ -57,9 +57,23 @@ export function createTableShop(project: Project, tableId: string, openAtStart =
       propertyControls: { text: { mode: 'follow', stack: { version: 1, type: 'string', base: { kind: 'template', parts: [text, { kind: 'variable', variableId }] } } } } });
   }
   status('金币  ', balance, .67, .07, .24);
-  status('', hint, .09, .82, .62);
+  status('', hint, .09, .82, .29);
   const row = insertUiObject(project, page.id, undefined, { name: '商品行', x: .08, y: .3, width: .84, height: .13 });
-  row.tableRepeat = { tableId, gap: 10 };
+  row.tableRepeat = { tableId, gap: 10, pageSize: 3, filterFieldId: 'category' };
+  const navigation = { ...label, fontSize: 20, textColor: '#f2f7ff', background: '#314960', hoverBackground: '#40647c',
+    disabledBackground: '#1c3043', disabledTextColor: '#839aae', radius: 8 };
+  function control(role: 'filter' | 'previous' | 'next', text: string, x: number, y: number, width: number) {
+    add('button', { name: text, text, action: undefined, x, y, width, height: .08, style: navigation, tableControl: { ownerId: row.id, role } });
+  }
+  control('filter', '切换类别', .32, .085, .115);
+  add('text', { name: '当前类别', text: '', x: .45, y: .085, width: .205, height: .08,
+    style: { ...label, align: 'left' }, tableControl: { ownerId: row.id, role: 'filterLabel' } });
+  control('previous', '上一页', .39, .835, .085);
+  add('text', { name: '商品范围', text: '', x: .48, y: .835, width: .16, height: .08,
+    style: { ...label, fontSize: 20 }, tableControl: { ownerId: row.id, role: 'range' } });
+  control('next', '下一页', .645, .835, .085);
+  add('text', { name: '缺货提示', text: '暂无符合条件的商品', x: .08, y: .45, width: .84, height: .12,
+    style: label, tableControl: { ownerId: row.id, role: 'empty' } });
   const child = { parentId: row.id, y: 0, height: 1 };
   add('image', { ...child, name: '行底色', imageMode: 'color', x: 0, width: 1, style: { background: '#20374c', radius: 9 } });
   for (const [key, x, width] of [['title', .02, .23], ['category', .26, .17], ['price', .44, .13], ['quantity', .59, .17]] as const) {

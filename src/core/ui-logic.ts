@@ -34,6 +34,7 @@ export const uiControllerActionEditProblem = '此按钮的主操作由页面控�
 
 export function uiButtonPrimaryActionEditProblem(project: Project, pageId: string, componentId: string): string | undefined {
   const components = uiPageComponents(project, pageId);
+  if (components.find(component => component.id === componentId)?.tableControl) return '请先解除此按钮的列表操作。';
   if (resolveUiControllerPage(project, components).actionTargets?.has(componentId)) return uiControllerActionEditProblem;
   if (!pageId.startsWith('ui:')) return;
   const button = components.find(component => component.id === componentId);

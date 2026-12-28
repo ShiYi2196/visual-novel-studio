@@ -42,8 +42,9 @@ func _key(code: Key) -> void:
 		root.push_input(event, true)
 
 
-func _click(action: String) -> bool:
-	var button: Button = _page._inputs.get(_plan.buttonId + ":" + action, {}).get("button")
+func _click(action: String, cancel_with_wheel := false) -> bool:
+	var id: String = _plan.controls.get(action, _plan.buttonId + ":" + action)
+	var button: Button = _page._inputs.get(id, {}).get("button")
 	if button == null or not button.is_visible_in_tree() or button.disabled:
 		_fail("按钮不可用：" + action)
 		return false
@@ -64,7 +65,91 @@ func _click(action: String) -> bool:
 		event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
 		event.pressed = down
 		root.push_input(event, true)
+		if down and cancel_with_wheel:
+			_scroll(MOUSE_BUTTON_WHEEL_DOWN, center, MOUSE_BUTTON_MASK_LEFT)
 	return not _failed
+
+
+func _scroll(direction: MouseButton, point: Vector2, mask: MouseButtonMask = 0) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = point
+	event.global_position = event.position
+	event.button_index = direction
+	event.button_mask = mask
+	event.pressed = true
+	root.push_input(event, true)
+
+
+func _wheel(direction: MouseButton) -> void:
+	_scroll(direction, Vector2(575, 360))
+	await _frames(2)
+
+
+func _view(label: String, category: String, span: String, expected: Array, previous: bool, next: bool) -> bool:
+	await _frames(3)
+	var rows := []
+	var readout := {}
+	var buttons := 0
+	for item: Dictionary in _page._items:
+		var layer: Dictionary = item.layer
+		if layer.has("tableControl"):
+			var role: String = layer.tableControl.role
+			if role == "empty":
+				readout[role] = item.node.is_visible_in_tree()
+			elif item.has("button"):
+				readout[role] = item.button.is_visible_in_tree() and not item.button.disabled
+			else:
+				readout[role] = item.label.text if item.label.is_visible_in_tree() else ""
+		if layer.get("templateId") != _plan.buttonId:
+			continue
+		buttons += 1
+		if _page._inputs.get(layer.id, {}).get("button") != item.button or item.button.get_meta("component_id") != layer.id:
+			_fail(label + " 复用的按钮与当前行不对应")
+			return false
+		if item.button.is_visible_in_tree() and not item.button.disabled:
+			rows.append(layer.tableRow.rowId)
+		elif layer.has("tableRow") or not item.button.disabled:
+			_fail(label + " 残留可点击的旧行")
+			return false
+	var wanted := {"range": span, "filterLabel": category, "empty": expected.is_empty(), "previous": previous, "next": next, "filter": true}
+	if buttons != 3 or rows != expected or readout != wanted:
+		_fail(label + " 列表不符：" + JSON.stringify([rows, expected, readout, wanted, buttons]))
+		return false
+	_results[label] = {"visible": rows, "controls": readout}
+	if root.get_texture().get_image().save_png(_directory.path_join(label + ".png")) != OK:
+		_fail("无法截取列表画面")
+		return false
+	return true
+
+
+func _last_page() -> bool:
+	for index in 9:
+		if not _click("next"):
+			return false
+		await _frames(2)
+	return await _view(_plan.mode + "-last", "全部类别", "28–30 / 30", _plan.order, true, false)
+
+
+func _browse() -> bool:
+	var rows: Array = _plan.allRows
+	if not _click(rows[0], true) or not await _view("cancelled", "全部类别", "1–3 / 30", rows.slice(0, 3), false, true):
+		return false
+	if not _player.story._state.tables.changes.is_empty():
+		_fail("按住购买按钮滚动时误买商品")
+		return false
+	await _wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	if not await _view("scroll", "全部类别", "2–4 / 30", rows.slice(1, 4), true, true):
+		return false
+	await _wheel(MOUSE_BUTTON_WHEEL_UP)
+	if not _click("next") or not await _view("next", "全部类别", "4–6 / 30", rows.slice(3, 6), true, true):
+		return false
+	if not _click("previous") or not await _view("previous", "全部类别", "1–3 / 30", rows.slice(0, 3), false, true):
+		return false
+	if not _click("filter") or not await _view("supply", "补给", "1–3 / 26", [rows[0], rows[2], rows[3]], false, true):
+		return false
+	if not _click("filter") or not await _view("keys", "关键道具", "1–3 / 4", _plan.keys.slice(0, 3), false, true):
+		return false
+	return _click("next") and await _view("filtered", "关键道具", "4–4 / 4", [_plan.order[1]], true, false)
 
 
 func _check(label: String, money: int, count: int) -> bool:
@@ -121,10 +206,22 @@ func _run() -> void:
 		_player.story.command("start")
 		await _frames(8)
 	_page = _player.stage._game_page
-	if not await _check(_plan.mode + "-new", 60, 0):
+	var initial = _player.story._state
+	if initial.variables[_plan.balance] != 60 or initial.variables[_plan.progress] or not initial.tables.changes.is_empty():
+		_fail("新游戏初值错误")
+		return
+	if not await _view(_plan.mode + "-first", "全部类别", "1–3 / 30", _plan.allRows.slice(0, 3), false, true):
 		return
 	if _plan.mode == "save":
-		if not _click(_plan.order[1]) or not await _check("bought", 30, 1):
+		if not await _browse() or not await _check("save-new", 60, 0):
+			return
+		if not _click(_plan.order[1]) or not await _check("filtered-purchase", 30, 1):
+			return
+		if not _click("filter") or not await _view("empty", "装备", "0 / 0", [], false, false):
+			return
+		if not _click("filter") or not await _view("reset", "全部类别", "1–3 / 30", _plan.allRows.slice(0, 3), false, true):
+			return
+		if not await _last_page() or not await _check("bought", 30, 1):
 			return
 		_key(KEY_F2)
 		await _frames(6)
@@ -139,7 +236,9 @@ func _run() -> void:
 		_key(KEY_F3)
 		await _frames(10)
 		_page = _player.stage._game_page
-		if not await _check("restored", 30, 1):
+		if not await _view("restored-first", "全部类别", "1–3 / 30", _plan.allRows.slice(0, 3), false, true):
+			return
+		if not await _last_page() or not await _check("restored", 30, 1):
 			return
 		var state: Dictionary = _player.story._state.tables.changes
 		var book := {"dataTables": _player.story._state.tables.definitions.duplicate(true)}

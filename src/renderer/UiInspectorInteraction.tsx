@@ -135,7 +135,7 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
       })()}
     </div>}
   </li>) : undefined;
-  const actionEditor = button && !actionDriven && !clickAttachment && (!clickEntries || !!component.action) && <>
+  const actionEditor = button && !component.tableControl && !actionDriven && !clickAttachment && (!clickEntries || !!component.action) && <>
     <Field label="点击时" title={actionInfo ? actions.includes(component.action!) ? actionInfo.description : '原动作已保留，当前页面不可用。' : undefined}><select aria-label="点击动作" data-popup-result={component.action === 'confirmYes' || component.action === 'confirmNo' || undefined} value={component.action ?? ''} onChange={event => edit(target => {
       target.action = event.target.value as UiComponent['action'] || undefined;
       if (target.action !== 'start') delete target.newGame;
@@ -187,7 +187,8 @@ export function UiInspectorInteraction({ project, component, pageId, edit, commi
         {(component.action || component.blueprintId || component.events?.beforeClick || component.events?.onClick || component.events?.onShow || component.scriptBehaviors?.length || component.shortcut) && <p role="alert">本行按钮仍有普通动作或蓝图，请先移除这些旧绑定；它们不能作为每行独立操作执行。</p>}
         {(component.action || component.blueprintId || component.events || component.scriptBehaviors?.length || component.shortcut) && <button type="button" className="small-button" onClick={() => edit(target => { delete target.action; delete target.blueprintId; delete target.events; delete target.scriptBehaviors; delete target.shortcut; }, { separate: true })}>清除本行按钮的普通动作与挂载</button>}
       </div> : <div className="ui-inspector-click">
-      {owner ? <UiClickSteps key={JSON.stringify([project.id, project.ui.activeInstanceId, owner, component.id])} project={project} component={component} pageId={owner} commit={commit} attachment={clickAttachment}
+      {component.tableControl ? clickEntries && <ol className="ui-click-steps-external" aria-label="先执行的点击逻辑">{clickEntries}</ol>
+        : owner ? <UiClickSteps key={JSON.stringify([project.id, project.ui.activeInstanceId, owner, component.id])} project={project} component={component} pageId={owner} commit={commit} attachment={clickAttachment}
         blocked={actionDriven} singleRoute={onlyRoute} primary={actionEditor} prefix={clickEntries} onOpenDefinition={onOpenDefinition ?? onOpenGraph} onOpenEventGraph={onOpenGraph}
         onAddEvent={actionDriven ? undefined : addClickEvent} onOpenClickEvent={openClickEvent} /> : actionEditor}
       </div>}

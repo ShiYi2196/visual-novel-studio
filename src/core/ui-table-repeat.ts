@@ -19,6 +19,29 @@ export function uiTableColumnFits(component: UiComponent, column: DataColumn) {
   return component.kind === 'image' ? column.type === 'asset' : component.kind === 'text' && column.type !== 'asset';
 }
 
+export function uiTableFilterColumn(column: DataColumn) {
+  return column.type === 'enum' && !column.state;
+}
+
+export const tableControlNames = {
+  previous: '上一页', next: '下一页', filter: '切换类别', range: '显示范围', filterLabel: '当前类别', empty: '空列表提示',
+} as const;
+
+export type TableControl = NonNullable<UiComponent['tableControl']>;
+
+export function uiTableControlFits(role: TableControl['role'], list?: UiComponent['tableRepeat']) {
+  return !!list?.pageSize && (role !== 'filter' && role !== 'filterLabel' || !!list.filterFieldId);
+}
+
+export function uiTableControlConflict(component: UiComponent) {
+  if (component.kind === 'button') {
+    if (component.action || component.recordAction || component.scriptBehaviors?.some(item => item.event === 'click')) {
+      return '请先解除按钮的点击动作或点击步骤。';
+    }
+  } else if (component.kind === 'text') return uiTableSourceConflict(component);
+  else return '列表控件只能绑定到按钮或文字。';
+}
+
 export function uiTableSourceConflict(component: UiComponent) {
   const inputs = uiControllerPageInputs(component);
   if (component.kind === 'text' && (component.binding || component.propertyControls?.text || inputs?.text)) {
@@ -43,27 +66,43 @@ export interface UiTableTemplate {
 export function uiTablePage(project: Project, page: CustomUiPage, components = page.components) {
   const problems: Diagnostic[] = [];
   const templates = new Map<string, UiTableTemplate>();
-  if (!components.some(component => component.tableRepeat || component.tableFieldId)) return { problems, templates };
+  if (!components.some(component => component.tableRepeat || component.tableFieldId || component.tableControl)) return { problems, templates };
   const allowed = uiTablePageAllowed(project, page);
   const byId = new Map(components.map(component => [component.id, component]));
   const tables = new Map(project.dataTables?.map(table => [table.id, table]));
   const report = (component: UiComponent, reason: string, tableId?: string) => {
     problems.push({ severity: 'error', code: 'ui.tableRepeat',
       ui: { page: 'custom', customPageId: page.id, componentId: component.id },
-      ...(tableId && { dataTable: { tableId, columnId: component.tableFieldId } }),
+      ...(tableId && { dataTable: { tableId, columnId: component.tableFieldId ?? component.tableRepeat?.filterFieldId } }),
       message: `页面「${page.name}」(${page.id}) / 控件「${component.name || component.text || component.id}」(${component.id}) / ${reason}` });
   };
   for (const owner of components) {
     if (!owner.tableRepeat) continue;
-    const { tableId } = owner.tableRepeat;
+    const { tableId, pageSize, filterFieldId } = owner.tableRepeat;
     const table = tables.get(tableId);
     if (!allowed || owner.page !== 'custom') report(owner, '数据表重复行只支持自定义普通游戏页。', tableId);
     else if (owner.kind !== 'panel' || owner.objectId) report(owner, '请把数据表重复行设置在独立的对象或面板上。', tableId);
     else if (owner.height <= 0) report(owner, '数据表重复行的高度必须大于零。', tableId);
     else if (!table) report(owner, `找不到数据表「${tableId}」，请重新选择。`, tableId);
-    else templates.set(owner.id, { owner, table, rows: table.rows.filter(row => row.enabled), fields: new Map() });
+    else {
+      if (filterFieldId && (!pageSize || !table.structure.columns.some(column => column.id === filterFieldId && uiTableFilterColumn(column)))) {
+        report(owner, '列表筛选需要启用分页并选择不随存档变化的枚举列。', tableId);
+      }
+      templates.set(owner.id, { owner, table, rows: table.rows.filter(row => row.enabled), fields: new Map() });
+    }
   }
   for (const component of components) {
+    if (component.tableControl) {
+      const { ownerId, role } = component.tableControl;
+      const target = byId.get(ownerId)?.tableRepeat;
+      const button = role === 'previous' || role === 'next' || role === 'filter';
+      const conflict = uiTableControlConflict(component);
+      if (!allowed || !uiTableControlFits(role, target)) report(component, '请重新选择当前页面的分页列表和适用的控件用途。');
+      else if (component.kind !== (button ? 'button' : 'text')) report(component, '「' + tableControlNames[role] + '」需要' + (button ? '按钮' : '文字') + '组件。');
+      else if (component.repeat || component.tableRepeat || uiAncestors(components, component.id).some(parent => parent.tableRepeat || parent.repeat)) {
+        report(component, '请把列表控件放在重复行之外。');
+      } else if (conflict) report(component, conflict);
+    }
     let owner = component.tableRepeat ? component : undefined;
     let parentId = uiObjectParentId(component);
     for (let depth = 0; parentId && depth <= uiHierarchyDepthLimit; depth++) {
@@ -106,7 +145,7 @@ export function uiTablePage(project: Project, page: CustomUiPage, components = p
 export function uiTableProblems(project: Project): Diagnostic[] {
   const problems = project.ui.customPages.flatMap(page => uiTablePage(project, page).problems);
   function checkSystem(components: UiComponent[], instanceId?: string) {
-    for (const component of components) if (component.tableRepeat || component.tableFieldId) {
+    for (const component of components) if (component.tableRepeat || component.tableFieldId || component.tableControl) {
       problems.push({ severity: 'error', code: 'ui.tableRepeat', ui: { page: component.page, componentId: component.id, instanceId },
         message: `系统页「${component.page}」控件「${component.name || component.id}」(${component.id}) 的数据表绑定只支持自定义普通游戏页。` });
     }

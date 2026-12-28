@@ -8,7 +8,7 @@ import { uiBuiltinAdapter } from '../core/ui-builtin-components';
 import { hasUiPresenterWiring } from '../core/ui-system-presenters';
 import { resolveUiControllerPage } from '../core/ui-controller-routes';
 import type { uiTableAuthoring } from '../core/ui-table-authoring';
-import { UiTableField } from './UiTableRepeatFields';
+import { UiTableControlField, UiTableField } from './UiTableRepeatFields';
 import { uiInspectorMemberSearch } from '../core/ui-inspector-search';
 import { uiInspectorMemberDescription, type UiInspectorEditor } from '../core/ui-inspector-sections';
 import { uiInspectorViewComponent } from '../core/ui-inspector-collection';
@@ -383,6 +383,7 @@ function UiInlineMemberCard({
   const controllerProperties = useMemo(() => {
     const properties = uiPageControllerProperties(member, controllerLinks);
     if (member.tableFieldId && (member.kind === 'text' || member.kind === 'image')) properties.push(member.kind);
+    if (member.tableControl && member.tableControl.role !== 'empty' && member.kind === 'text') properties.push('text');
     return properties;
   }, [member, controllerLinks]);
   const viewDriven = controllerLinks.some(({ route }) => route.kind === 'view');
@@ -482,6 +483,7 @@ function UiInlineMemberCard({
             <button type="button" className="text-button" onClick={() => finishRename(true)}>完成</button>
           </div>}
             <UiPageControllerLinkNotice links={controllerLinks} title={controllerTitle} onSelect={onSelect} omitActions={clickReceiver} />
+            {tableAuthoring && <UiTableControlField pageId={pageId} member={member} authoring={tableAuthoring} edit={edit} />}
             {playbackHint && <p className="ui-object-help" role="note" title={uiPlaybackGuidance} aria-description={uiPlaybackGuidance}>{playbackHint}。</p>}
             {clickReceiver && panel.visual && <p className="ui-object-help" role="note">此点击组件保留了旧式按钮的内置外观；新外观使用独立的文字和图像组件。</p>}
             {panel.sections.map(section => <UiPropertyGroup key={section.id} id={`member-${member.id}-${section.id}`} title={section.title} className="ui-member-section"

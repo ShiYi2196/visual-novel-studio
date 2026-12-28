@@ -180,7 +180,8 @@ export const uiScriptBehaviorShape = inTargetGraph(object({ id: define('uiScript
   })) }), 'graphId');
 export const componentShape = object({
   id: define('component'), parentId: component, objectId: component, assetId: asset, posterId: asset, skin,
-  tableRepeat: object({ tableId: use('dataTable') }), tableFieldId: none('重复行所用数据表内部的列标识'),
+  tableRepeat: object({ tableId: use('dataTable'), filterFieldId: none('列表筛选所用的表内列标识') }),
+  tableControl: object({ ownerId: component, role: none('列表操作或文字用途') }), tableFieldId: none('重复行所用数据表内部的列标识'),
   active: none('对象或组件的启用开关'), visible: none('对象或组件的显隐开关'),
   audioSource: object({ assetId: asset }), dialogueIndicator: object({ assetId: asset, parameterId: variable, targetId: component }),
   controller: object({ enabled: none('控制器启用开关'), routes: list(by('kind', controllerSources, object({ targetId: component }))), openSlots: list(by('kind', controllerSources)) }),

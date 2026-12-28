@@ -293,7 +293,8 @@ export function removeContentSelection(project: Project, keys: string[]) {
   const used = new Set<string>();
   const inspect = (value: unknown, key = '', path: ReferencePath = []): void => {
     // The table shape already covers every project reference. Cell text and local IDs can match unrelated resources.
-    if (path[0] === 'dataTables' || key === 'tableFieldId') return;
+    if (path[0] === 'dataTables' || key === 'tableFieldId' || path.at(-2) === 'tableRepeat' && key === 'filterFieldId'
+      || path.at(-2) === 'tableControl' && key === 'role') return;
     if (['id', 'name', 'text', 'subtitle', 'sourcePath', 'path', 'scriptText', 'contentBrowser'].includes(key)) return;
     if (typeof value === 'string') {
       if (described.has(JSON.stringify(path))) return;

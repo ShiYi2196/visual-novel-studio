@@ -293,7 +293,8 @@ function targetProblem(project: Project, route: RouteLike, component: UiComponen
 }
 
 export function uiControllerTargetMatches(project: Project, route: RouteLike, component: UiComponent, components: readonly UiComponent[], pageId = controllerPageId(project, component.page, components)): boolean {
-  if (component.tableFieldId && uiControllerWritesContent(route, component)) return false;
+  if ((component.tableFieldId || component.tableControl) && uiControllerWritesContent(route, component)) return false;
+  if (component.tableControl && route.kind === 'action') return false;
   return !targetProblem(project, route, component, pageComponentsById(components), undefined, pageId);
 }
 
