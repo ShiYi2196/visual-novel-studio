@@ -45,7 +45,7 @@ const storyRequest = z.object({
   transitionAt: z.number().finite().nonnegative().optional(),
   visibility: z.object({
     background: z.boolean().optional(), actors: z.boolean().optional(), visualObjects: z.boolean().optional(),
-    hud: z.boolean().optional(), interface: z.boolean().optional(),
+    hud: z.boolean().optional(), interface: z.boolean().optional(), interactionHints: z.boolean().optional(),
     hiddenActors: z.array(actorKey).optional(), hiddenVisualObjects: z.array(id).optional(),
   }).optional(),
 });

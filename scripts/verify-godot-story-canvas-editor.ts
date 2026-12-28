@@ -361,6 +361,9 @@ async function run(context: DesktopAcceptanceContext) {
     const manual = await readFrame(canvas, undefined, auto.revision);
     checkBackground(manual.image, 'forest');
     await checkKeeper(canvas, .25, false);
+    const inside = await canvas.evaluate((surface: HTMLCanvasElement) =>
+      [...surface.getContext('2d')!.getImageData(.12 * surface.width, .37 * surface.height, 1, 1).data.slice(0, 3)]);
+    assert.deepEqual(inside, backgrounds.forest, '编辑器热区下方不应重复绘制玩家热区');
     await capture('03b-interaction-reference');
     await reference.selectOption('');
     const blank = await readFrame(canvas, undefined, manual.revision);

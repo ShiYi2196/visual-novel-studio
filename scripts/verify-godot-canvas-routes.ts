@@ -163,14 +163,14 @@ async function simultaneousSessions(project: Project) {
       const frame = await canvas.render({ kind: 'story', sessionId: right, revision: ++revision, time: 0,
         completed: true, targetId: 'inspect', referenceId, routeChoices: {} });
       assert.equal(frame.processId, east.processId);
-      references[referenceId ?? 'auto'] = [...frame.pixels.slice(0, 3)];
+      references[referenceId === '' ? 'blank' : referenceId ?? 'auto'] = [...frame.pixels.slice(0, 3)];
     }
     expectColor(references.west_bank, colors.red);
     expectColor(references.east_bank, colors.blue);
     expectColor(references.late, colors.blue);
     expectColor(references.island_ref, colors.purple);
-    assert.notDeepEqual(references[''], colors.green);
-    assert.notDeepEqual(references[''], references.east_bank);
+    assert.notDeepEqual(references.blank, colors.green);
+    assert.notDeepEqual(references.blank, references.east_bank);
     expectColor(references.auto, colors.red);
     return { left: west.processId, right: east.processId, afterClose: changed.processId, references };
   } finally {

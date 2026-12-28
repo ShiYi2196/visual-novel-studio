@@ -464,7 +464,7 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
     actionCount: elapsed === undefined && active.selected ? active.actionCount : undefined,
     time: (elapsed ?? completedTime) / 1000, completed: elapsed === undefined,
     transitionAt: performanceSample && hasFollowing && !embeddedTimeline ? performanceSample.end / 1000 : undefined,
-    visibility: canvasVisibility, referenceId,
+    visibility: interaction && commit ? { ...canvasVisibility, interactionHints: false } : canvasVisibility, referenceId,
   } : undefined);
   useStoryCanvasDraft(stageEdit.point && { kind: 'actor', ...stageEdit.point }, godot.preview);
   const renderStage = (routed: boolean) => {
