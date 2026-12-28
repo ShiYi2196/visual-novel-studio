@@ -45,6 +45,7 @@ const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).di
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
 const manager = () => extension!.getByRole('dialog', { name: '扩展', exact: true });
 const browser = () => extension!.getByRole('region', { name: '编辑器工具列表', exact: true });
+const toolStatus = () => browser().locator('.editor-plugin-feedback').getByRole('status');
 const review = () => extension!.getByRole('region', { name: '工具结果预览', exact: true });
 const applyButton = () => button(browser(), '确认应用');
 const line = (project: Project) => {
@@ -257,7 +258,7 @@ try {
 
   await check('启用确认展示作者与内容指纹，取消保持停用', 'desktop', async () => {
     await response(1); await button(browser(), '启用工具…').click();
-    await expect(browser()).toContainText('已取消，启用状态保持不变');
+    await expect(toolStatus()).toContainText('已取消，启用状态保持不变');
     await expect.poll(async () => (await info()).enabled).toBe(false);
     await response(0); await button(browser(), '启用工具…').click();
     await expect.poll(async () => (await info()).enabled).toBe(true);
@@ -411,7 +412,7 @@ try {
         return { captured: probe.captured, released: probe.released, requestId: probe.requestId, result: probe.completion };
       });
       assert.match(completion.result?.message ?? '', /取消/);
-      await expect(browser().getByRole('status')).toContainText('已取消');
+      await expect(toolStatus()).toContainText('已取消');
       await expect(button(browser(), '运行并预览')).toBeEnabled();
       await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
       assert.ok(sameProjectValue((await current()).project, before)); await cleanContext();
@@ -511,7 +512,7 @@ try {
   await check('从示例源码制作固定版本，保持开发源并拒绝同版覆盖', 'desktop', async () => {
     const sourceParent = contained(path.join(scratch, '工具开发源'));
     await fs.mkdir(sourceParent); await choose(sourceParent); await button(browser(), '新建工具源码…').click();
-    await expect(browser().getByRole('status')).toContainText('已创建示例源码');
+    await expect(toolStatus()).toContainText('已创建示例源码');
     const created = await fs.readdir(sourceParent, { withFileTypes: true });
     assert.equal(created.length, 1); assert.ok(created[0].isDirectory() && !created[0].isSymbolicLink());
     const directory = contained(path.join(sourceParent, created[0].name)), manifestFile = path.join(directory, editorPluginManifestFile);
@@ -519,7 +520,7 @@ try {
     const codeFile = path.join(directory, 'main.cjs'), sourceCode = await fs.readFile(codeFile, 'utf8'), editedCode = sourceCode + '\nmodule.exports.localDevelopment = true;\n';
     await fs.writeFile(codeFile, editedCode);
     await choose(manifestFile); await button(browser(), '制作工具版本…').click();
-    await expect(browser().getByRole('status')).toContainText('已制作并加入本机');
+    await expect(toolStatus()).toContainText('已制作并加入本机');
     const published = (await catalog()).find(item => item.manifest.id === metadata.id && item.manifest.version === metadata.version);
     assert.ok(published); contained(published.directory); assert.equal(published.enabled, false);
     assert.equal(published.manifest.files.find(file => file.path === 'main.cjs')?.sha256, digest(editedCode));
