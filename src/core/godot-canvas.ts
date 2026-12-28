@@ -61,6 +61,8 @@ export interface GodotCanvasStoryRequest extends GodotCanvasStoryStamp {
     visualObjects?: boolean;
     hud?: boolean;
     interface?: boolean;
+    /** 互动舞台由编辑器绘制热区，仍保留游戏中的提示面板。 */
+    interactionHints?: boolean;
     /** 编辑器的 actorKey，包含同一角色的实例编号或旧实例名。 */
     hiddenActors?: readonly string[];
     /** 演出对象的 instanceId。 */

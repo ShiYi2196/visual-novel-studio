@@ -367,6 +367,9 @@ func _apply_visibility(stage: Stage, options: Dictionary) -> void:
 		stage._chapter.hide()
 		stage._menu.hide()
 		stage._interaction.hide()
+	elif not options.get("interactionHints", true):
+		# 编辑器接管可拖动的热区。仅隐藏自身绘制的框与名称，子节点仍显示提示面板。
+		stage._interaction.self_modulate.a = 0.0
 	if stage._hud != null and not options.get("hud", true):
 		stage._hud.hide()
 	var world := stage._world
