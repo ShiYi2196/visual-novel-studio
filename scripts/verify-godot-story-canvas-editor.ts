@@ -17,6 +17,7 @@ import { closeLineSheet, lineSheetPreview, openLineSheet, storySidePreview } fro
 import type { DesktopAcceptanceContext, DesktopAcceptanceFixture } from './lib/modular-desktop-context';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { openStoryMode } from './lib/story-workspace';
+import { expectWorkbenchSaved, workbenchSaveState } from './lib/ui-design-controls';
 
 const backgrounds = { coast: [24, 64, 122], forest: [18, 91, 65] };
 const lead = .5;
@@ -233,6 +234,20 @@ async function checkPlayer(context: DesktopAcceptanceContext) {
   }
 }
 
+async function openPreset(page: Page, id: string) {
+  await page.locator('[data-workspace-tab="assets"]').click();
+  await field(page, '资源显示范围').selectOption('all');
+  await field(page, '搜索资源和蓝图').fill(presetName);
+  await page.locator('[data-content-key="timeline:' + id + '"]').dblclick();
+  return page.getByRole('region', { name: '时间轴工作区', exact: true });
+}
+
+async function selectMiddleKeyframe(workspace: Locator) {
+  await workspace.locator('.timeline-clip').click({ position: { x: 30, y: 18 } });
+  await button(workspace, '下一帧：水平位置 %').click();
+  return field(workspace, '水平位置 %');
+}
+
 async function run(context: DesktopAcceptanceContext) {
   const { page, check, capture, setTheme, evidence } = context;
   const graph = projectGraphs(await context.read()).find(item => item.name === presetName);
@@ -293,16 +308,11 @@ async function run(context: DesktopAcceptanceContext) {
   const standalone = page.getByRole('region', { name: '时间轴工作区', exact: true });
   const canvas = canvasFor(standalone, 'performance_preview', 'performance_preview_line');
   await check('资源管理器打开独立演出，往返拖动播放头', async () => {
-    await page.locator('[data-workspace-tab="assets"]').click();
-    await field(page, '资源显示范围').selectOption('all');
-    await field(page, '搜索资源和蓝图').fill(graph.name);
-    await page.locator('[data-content-key="timeline:' + graph.id + '"]').dblclick();
+    await openPreset(page, graph.id);
     await scrub(context, '05-standalone-light', canvas, await presetAxis(standalone));
   });
   await check('修改两秒处的水平位置关键帧，同刻重绘并一次撤销还原像素', async () => {
-    await standalone.locator('.timeline-clip').click({ position: { x: 30, y: 18 } });
-    await button(standalone, '下一帧：水平位置 %').click();
-    const input = page.getByRole('spinbutton', { name: '水平位置 %', exact: true });
+    const input = await selectMiddleKeyframe(standalone);
     await expect(input).toHaveValue('50');
     const before = await readFrame(canvas, 2);
     checkSignal(before.image, .5);
@@ -324,6 +334,28 @@ async function run(context: DesktopAcceptanceContext) {
     await scrub(context, '06-event-light', canvas, await presetAxis(timeline));
   });
   await check('从本段试玩并在原生窗按 F5，对照背景与信号灯四边', () => checkPlayer(context));
+  await check('编辑关键帧后按 Ctrl+S，关闭并重开工程后在同一时刻核对画面', async () => {
+    await openPreset(page, graph.id);
+    await presetAxis(standalone);
+    const input = await selectMiddleKeyframe(standalone);
+    await expect(input).toHaveValue('50');
+    const original = await readFrame(canvas, 2);
+    await input.fill('68');
+    await input.blur();
+    const edited = await readFrame(canvas, 2, original.revision);
+    checkSignal(edited.image, .68);
+    await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'true');
+    await page.keyboard.press('Control+s');
+    await expectWorkbenchSaved(page);
+    await context.reopen();
+    const reopened = await openPreset(context.page, graph.id);
+    await presetAxis(reopened);
+    await expect(await selectMiddleKeyframe(reopened)).toHaveValue('68');
+    const restored = await readFrame(canvasFor(reopened, 'performance_preview', 'performance_preview_line'), 2);
+    assert.equal(restored.image.rgba, edited.image.rgba);
+    evidence.savedKeyframe = { edited: edited.image, reopened: restored.image };
+    await capture('09-reopened');
+  });
 }
 
 await runDesktopAcceptance({ artifactFolder: 'godot-story-canvas', label: '剧情画布', modules: { story: { fixture, run } } });

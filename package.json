@@ -120,6 +120,7 @@
           "godot/project.godot",
           "godot/tools/pack.gd",
           "godot/tools/canvas.gd",
+          "godot/tools/canvas_story.gd",
           "godot-bin/Godot_v4.8-stable_win64.exe",
           "godot-bin/windows_release_x86_64.exe",
           "godot-bin/web_dlink_nothreads_release.zip",

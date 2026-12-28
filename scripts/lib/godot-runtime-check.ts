@@ -6,7 +6,7 @@ import { isGodotPlayerFile, type GodotPlayer } from '../../src/desktop/godot-pla
 import { webPlayer } from '../../src/desktop/godot-release-pack';
 
 const packer = 'tools/pack.gd';
-const canvas = 'tools/canvas.gd';
+const canvasTools = new Set(['tools/canvas.gd', 'tools/canvas_story.gd']);
 const probe = 'check-all.gd';
 type CheckDirectory = Pick<GodotPlayer, 'root' | 'player'>;
 
@@ -53,12 +53,13 @@ export async function writeGodotCheckProbe(player: string, scripts: readonly str
   const scene = await playerScene(player, included);
   const missing: string[] = [];
   for (const script of scripts) {
-    if (script !== packer && script !== canvas && !included.has(script)) throw new Error('未纳入播放器的脚本：' + script);
+    if (script !== packer && !canvasTools.has(script) && !included.has(script)) throw new Error('未纳入播放器的脚本：' + script);
     const source = await fs.readFile(path.join(player, script), 'utf8');
     for (const { file, line } of scriptReferences(source)) {
       const target = file.startsWith('res://') ? path.posix.normalize(file.slice(6))
         : path.posix.isAbsolute(file) ? file : path.posix.join(path.posix.dirname(script), file);
-      if (!included.has(target)) missing.push(`${script}:${line} → ${file}`);
+      const canvasDependency = canvasTools.has(script) && canvasTools.has(target) && scripts.includes(target);
+      if (!included.has(target) && !canvasDependency) missing.push(`${script}:${line} → ${file}`);
     }
   }
   if (missing.length) throw new Error('脚本依赖未纳入播放器，请检查路径、文件名和大小写：\n' + missing.join('\n'));
@@ -70,8 +71,9 @@ export async function writeGodotCheckProbe(player: string, scripts: readonly str
 export async function prepareGodotRuntimeCheck(session: GodotPlayer, resources: string) {
   const scripts = [...await session.preparePlayer(resources), packer];
   const source = path.join(resources, 'godot');
-  const editorCanvas = path.join(source, canvas);
-  if (await fs.stat(editorCanvas).then(file => file.isFile(), () => false)) scripts.push(canvas);
+  for (const tool of canvasTools) {
+    if (await fs.stat(path.join(source, tool)).then(file => file.isFile(), () => false)) scripts.push(tool);
+  }
   const included = new Set(scripts);
   const files = await fs.readdir(source, { recursive: true, withFileTypes: true });
   const missing = files.filter(file => file.isFile() && /\.gd$/i.test(file.name))
@@ -80,7 +82,9 @@ export async function prepareGodotRuntimeCheck(session: GodotPlayer, resources: 
   if (missing.length) throw new Error('以下脚本未纳入播放器或打包工具，请检查目录和文件名：' + missing.join('、'));
   await fs.mkdir(path.join(session.player, 'tools'));
   await fs.copyFile(path.join(source, packer), path.join(session.player, packer));
-  if (included.has(canvas)) await fs.copyFile(editorCanvas, path.join(session.player, canvas));
+  for (const tool of canvasTools) {
+    if (included.has(tool)) await fs.copyFile(path.join(source, tool), path.join(session.player, tool));
+  }
   const packerSource = await fs.readFile(path.join(session.player, packer), 'utf8');
   if ([...scriptReferences(packerSource)].some(reference => reference.file === 'res://web_player.gd')) {
     await fs.writeFile(path.join(session.player, 'web_player.gd'), webPlayer, { flag: 'wx' });

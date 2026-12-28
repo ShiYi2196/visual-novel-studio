@@ -25,7 +25,7 @@ await prepareGodot();
 for (const relative of [
   'CONTENT-NOTICES.md', godotLicenseDirectory + '/LICENSE.txt',
   ...godotBinaries.map(name => 'godot-bin/' + name), 'godot/project.godot', 'godot/main.tscn',
-  'godot/player.gd', 'godot/story.gd', 'godot/blueprint_vm.gd', 'godot/tools/canvas.gd', 'godot/tools/pack.gd',
+  'godot/player.gd', 'godot/story.gd', 'godot/blueprint_vm.gd', 'godot/tools/canvas.gd', 'godot/tools/canvas_story.gd', 'godot/tools/pack.gd',
 ]) {
   const file = path.join(resourceRoot, relative);
   if (!included(file, { isDirectory: () => false })) throw new Error('发行资源清单未包含 ' + relative);

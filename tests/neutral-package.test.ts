@@ -153,7 +153,7 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
   assert.ok(resources?.filter);
   const allowedRoots = new Set(['templates', 'extensions', 'runtime', 'single-exe', 'spine', 'tools', 'licenses', 'export-tools.json', 'CONTENT-NOTICES.md', 'godot', 'godot-bin']);
   assert.deepEqual(resources.filter.filter(pattern => pattern.startsWith('godot/')).sort(), [
-    'godot/*.gd', 'godot/main.tscn', 'godot/project.godot', 'godot/tools/canvas.gd', 'godot/tools/pack.gd',
+    'godot/*.gd', 'godot/main.tscn', 'godot/project.godot', 'godot/tools/canvas.gd', 'godot/tools/canvas_story.gd', 'godot/tools/pack.gd',
   ]);
   assert.deepEqual(resources.filter.filter(pattern => pattern.startsWith('godot-bin/')).sort(), [
     'godot-bin/Godot_v4.8-stable_win64.exe', 'godot-bin/android_release.apk',
@@ -172,7 +172,7 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
   for (const resourcePath of [
     'CONTENT-NOTICES.md',
     'godot/project.godot', 'godot/main.tscn', 'godot/player.gd', 'godot/story.gd',
-    'godot/tools/canvas.gd', 'godot/tools/pack.gd',
+    'godot/tools/canvas.gd', 'godot/tools/canvas_story.gd', 'godot/tools/pack.gd',
     'extensions/studio.base-1.1.0/extension.vns.json',
     'extensions/studio.tide-archive-1.2.0/extension.vns.json',
   ]) {

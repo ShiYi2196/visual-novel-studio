@@ -74,8 +74,11 @@ func display(info: Dictionary, assets: Assets, frozen: bool = false) -> Array[St
 
 
 func seek(elapsed: float) -> void:
-	if parallel and _entrance > 0.0 and modulate.a < 1.0:
-		_enter(sin(minf(elapsed / _entrance, 1.0) * PI * 0.5))
+	if _motion != null:
+		_motion.kill()
+		_motion = null
+	if _entrance > 0.0:
+		_enter(sin(clampf(elapsed / _entrance, 0.0, 1.0) * PI * 0.5))
 
 
 func _enter(progress: float) -> void:

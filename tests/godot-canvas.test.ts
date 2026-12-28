@@ -46,6 +46,7 @@ test('画布单页投影复用玩家布局，临时拖动不改作品，改字�
   page.opening = { presentation: 'overlay' };
   assert.throws(compile, /叠加/);
   assert.equal(isGodotPlayerFile('tools/canvas.gd'), false);
+  assert.equal(isGodotPlayerFile('tools/canvas_story.gd'), false);
 });
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
