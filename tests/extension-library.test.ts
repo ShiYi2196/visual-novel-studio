@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { retiredExtensionFixtureDirectory, retiredExtensionFixtures } from '../scripts/lib/retired-extension-fixtures';
 import { extensionCoverFile, extensionCoverMaxBytes, extensionCoverPath, extensionCoverUrl } from '../src/core/extension-cover';
-import { assetFiles, createProject, type Project } from '../src/core/model';
+import { assetFiles, createProject, newNode, type Project } from '../src/core/model';
+import { editorPagePresets } from '../src/core/editor-pages';
+import { validateProject } from '../src/core/validate';
+import { compileGodotStory } from '../src/runtime/godot-story';
 import { extensionMediaPath, isExtensionMediaPath, packageContents } from '../src/core/extension-package';
 import { planExtension, type ExtensionManifest } from '../src/core/extensions';
 import { assetSourcePath, autosaveProject, loadProject, saveProject } from '../src/desktop/project-store';
@@ -488,10 +491,49 @@ test('the bundled catalog lists the official base and gameplay packages and can 
   const { cache } = await fixture(context);
   const bundled = path.join(root, 'resources', 'extensions'), library = new ExtensionLibrary(cache, bundled);
   const manifests = await library.list();
-  assert.deepEqual([...new Set(manifests.map(manifest => manifest.id))].sort(), ['studio.base', 'studio.tide-archive']);
+  assert.deepEqual([...new Set(manifests.map(manifest => manifest.id))].sort(), ['studio.base', 'studio.card-catalog', 'studio.tide-archive']);
   assert.deepEqual(await library.getProblems(), []);
   for (const manifest of manifests) assert.deepEqual(await readExtensionFolder(await library.getDirectory(manifest.id, manifest.version)), await library.source(manifest.id, manifest.version));
   await assertLibraryInstallation(library, manifests, bundled);
+});
+
+test('卡牌图鉴按需添加、重开与移除，剧本调用保护同一页面、数据表和卡面', async context => {
+  const { cache, projectRoot } = await fixture(context);
+  const library = new ExtensionLibrary(cache, path.join(root, 'resources', 'extensions'));
+  const packageId = 'studio.card-catalog';
+  const source = await library.source(packageId, '1.0.0');
+  assert.deepEqual(source.manifest.bindings, []);
+  const original = createProject('图鉴验收');
+  const installed = expectCandidate(planExtension(original, { kind: 'install', packageId }, source));
+  assert.equal(original.dataTables?.length ?? 0, 0);
+  assert.equal(original.editorPages?.length ?? 0, 0);
+  const file = path.join(projectRoot, 'project.vns.json');
+  await library.prepare(source.manifest, projectRoot, new Set(installed.assets.flatMap(assetFiles)));
+  await saveProject(file, installed, projectRoot);
+  const { project } = await loadProject(file);
+  const removed = expectCandidate(planExtension(project, { kind: 'remove', packageId }));
+  for (const group of [removed.editorPages, removed.gamePresets, removed.dataTables, removed.ui.customPages, removed.assets]) {
+    assert.equal(group?.length ?? 0, 0);
+  }
+  const [preset] = editorPagePresets(project, project.editorPages![0].id);
+  const page = project.ui.customPages.find(item => item.id === preset.pageId)!;
+  const table = project.dataTables![0];
+  assert.equal(page.components.find(item => item.tableRepeat)?.tableRepeat?.tableId, table.id);
+  assert.equal(table.rows.length, 6);
+  assert.ok(table.rows.every(row => project.assets.some(asset => asset.id === row.cells.art)));
+  const start = project.nodes.find(node => node.kind === 'start')!;
+  const call = newNode('minigame', start.sceneId);
+  assert.ok(call.kind === 'minigame');
+  project.nodes.push({ ...call, template: 'preset', presetId: preset.id, presetInputs: { heading: '星辰手册' },
+    success: start.next, failure: start.next, cancel: start.next });
+  start.next = call.id;
+  assert.equal(planExtension(project, { kind: 'remove', packageId }).canApply, false);
+  const detached = expectCandidate(planExtension(project, { kind: 'detach', packageId }));
+  detached.dataTables![0].rows[0].cells.title = '晨光';
+  assert.deepEqual(validateProject(detached).filter(item => item.severity === 'error'), []);
+  const { diagnostics, warnings, book } = compileGodotStory(detached, {}, 'catalog');
+  assert.deepEqual([...diagnostics, ...warnings], []);
+  assert.deepEqual(book.dataTables![table.id].order, table.rows.map(row => row.id));
 });
 
 test('retired bundled folders are skipped before reading, while explicitly imported current-format packages remain usable', async context => {

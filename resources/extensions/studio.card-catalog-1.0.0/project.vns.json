@@ -1,0 +1,1030 @@
+{
+  "dataTables": [
+    {
+      "id": "catalog_cards",
+      "name": "卡牌资料",
+      "description": "每行一张卡牌。停用行可以从图鉴中隐藏卡牌。",
+      "version": 1,
+      "structure": {
+        "id": "card_record",
+        "name": "卡牌",
+        "columns": [
+          {
+            "id": "title",
+            "name": "名称",
+            "type": "string",
+            "state": false,
+            "defaultValue": "新卡牌"
+          },
+          {
+            "id": "category",
+            "name": "类别",
+            "type": "enum",
+            "state": false,
+            "defaultValue": "attack",
+            "enumeration": {
+              "id": "card_category",
+              "name": "卡牌类别",
+              "options": [
+                {
+                  "id": "attack",
+                  "name": "攻击"
+                },
+                {
+                  "id": "defense",
+                  "name": "防御"
+                },
+                {
+                  "id": "support",
+                  "name": "辅助"
+                }
+              ]
+            }
+          },
+          {
+            "id": "cost",
+            "name": "费用",
+            "type": "number",
+            "state": false,
+            "defaultValue": 1
+          },
+          {
+            "id": "effect",
+            "name": "效果",
+            "type": "string",
+            "state": false,
+            "defaultValue": ""
+          },
+          {
+            "id": "art",
+            "name": "卡面",
+            "type": "asset",
+            "state": false,
+            "defaultValue": ""
+          }
+        ]
+      },
+      "rows": [
+        {
+          "id": "flare",
+          "enabled": true,
+          "cells": {
+            "title": "破晓",
+            "category": "attack",
+            "cost": 1,
+            "effect": "对一个目标造成 6 点伤害。",
+            "art": "dawn"
+          }
+        },
+        {
+          "id": "tide",
+          "enabled": true,
+          "cells": {
+            "title": "潮汐之盾",
+            "category": "defense",
+            "cost": 2,
+            "effect": "获得 10 点护盾，持续到下回合。",
+            "art": "dusk"
+          }
+        },
+        {
+          "id": "guide",
+          "enabled": true,
+          "cells": {
+            "title": "星引",
+            "category": "support",
+            "cost": 1,
+            "effect": "抽取 2 张牌，选择 1 张放回牌库顶。",
+            "art": "night"
+          }
+        },
+        {
+          "id": "blaze",
+          "enabled": true,
+          "cells": {
+            "title": "流火",
+            "category": "attack",
+            "cost": 3,
+            "effect": "对所有敌人造成 8 点伤害。",
+            "art": "dawn"
+          }
+        },
+        {
+          "id": "moon",
+          "enabled": true,
+          "cells": {
+            "title": "月影",
+            "category": "defense",
+            "cost": 1,
+            "effect": "本回合受到的下一次伤害减半。",
+            "art": "dusk"
+          }
+        },
+        {
+          "id": "wish",
+          "enabled": true,
+          "cells": {
+            "title": "许愿星",
+            "category": "support",
+            "cost": 0,
+            "effect": "弃掉 1 张牌，下回合多获得 1 点能量。",
+            "art": "night"
+          }
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 63,
+  "id": "pkg_he6oiz",
+  "name": "卡牌图鉴",
+  "version": "1.0.0",
+  "extensions": {
+    "formatVersion": 2,
+    "installed": [],
+    "adoptions": [],
+    "credits": [
+      {
+        "id": "studio.card-catalog",
+        "name": "卡牌图鉴",
+        "version": "1.0.0",
+        "author": "叙事工坊",
+        "license": "CC0-1.0；原创卡面、页面与文案，可使用、改写和分享。",
+        "resourceIds": [
+          "catalog_preset",
+          "catalog_page",
+          "catalog_cards",
+          "catalog_editor",
+          "dawn",
+          "dusk",
+          "night"
+        ]
+      }
+    ]
+  },
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [
+    {
+      "id": "dawn",
+      "name": "攻击牌面",
+      "kind": "image",
+      "path": "assets/dawn.png",
+      "width": 320,
+      "height": 448
+    },
+    {
+      "id": "dusk",
+      "name": "防御牌面",
+      "kind": "image",
+      "path": "assets/dusk.png",
+      "width": 320,
+      "height": 448
+    },
+    {
+      "id": "night",
+      "name": "辅助牌面",
+      "kind": "image",
+      "path": "assets/night.png",
+      "width": 320,
+      "height": 448
+    }
+  ],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [
+    {
+      "id": "catalog_events",
+      "name": "卡牌图鉴 · 事件图",
+      "uiPageId": "catalog_page",
+      "kind": "ui",
+      "nodes": [
+        {
+          "id": "catalog_node_0",
+          "type": "event",
+          "name": "页面显示时",
+          "x": 60,
+          "y": 60,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "catalog_node_1",
+          "type": "eventClick",
+          "name": "关闭按钮 · 点击时",
+          "x": 60,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "catalog_part_5",
+            "uiInstanceId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "catalog_node_2",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 500,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "catalog_page"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "catalog_page",
+            "result": "完成",
+            "reason": "completed"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "catalog_link_0",
+          "fromNodeId": "catalog_node_1",
+          "fromPinId": "exec",
+          "toNodeId": "catalog_node_2",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [],
+      "exposedOutputs": []
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "gamePresets": [
+    {
+      "id": "catalog_preset",
+      "name": "卡牌图鉴",
+      "description": "在数据表「卡牌资料」中编辑卡牌，所有使用本页的预设共用这张表。复制预设可单独设置标题和返回按钮文字。",
+      "pageId": "catalog_page"
+    }
+  ],
+  "editorPages": [
+    {
+      "id": "catalog_editor",
+      "name": "卡牌图鉴",
+      "kind": "gamePresets",
+      "presetIds": [
+        "catalog_preset"
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "pkg_chapter_he6oiz",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_he6oiz",
+      "name": "开场",
+      "chapterId": "pkg_chapter_he6oiz"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_he6oiz",
+      "name": "开始",
+      "sceneId": "pkg_scene_he6oiz",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_he6oiz"
+    },
+    {
+      "id": "pkg_passage_he6oiz",
+      "name": "第一段",
+      "sceneId": "pkg_scene_he6oiz",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_he6oiz",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_he6oiz"
+    },
+    {
+      "id": "pkg_end_he6oiz",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_he6oiz",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_he6oiz",
+  "ui": {
+    "pageInterfaces": {
+      "catalog_page": {
+        "version": 1,
+        "inputs": [
+          {
+            "id": "heading",
+            "name": "图鉴标题",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "卡牌图鉴"
+          },
+          {
+            "id": "exit",
+            "name": "返回按钮文字",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "返回剧情"
+          }
+        ],
+        "outputs": []
+      }
+    },
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "components": [],
+    "customPages": [
+      {
+        "id": "catalog_page",
+        "name": "卡牌图鉴",
+        "components": [
+          {
+            "id": "catalog_part_0",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "页面标题",
+            "kind": "panel",
+            "text": "",
+            "x": 0.08,
+            "y": 0.055,
+            "width": 0.53,
+            "height": 0.115
+          },
+          {
+            "id": "catalog_part_1",
+            "page": "custom",
+            "objectId": "catalog_part_0",
+            "name": "页面标题",
+            "kind": "text",
+            "text": "卡牌图鉴",
+            "propertyControls": {
+              "text": {
+                "mode": "follow",
+                "stack": {
+                  "version": 1,
+                  "type": "string",
+                  "base": {
+                    "kind": "pageInput",
+                    "pageId": "catalog_page",
+                    "parameterId": "heading"
+                  }
+                }
+              }
+            },
+            "style": {
+              "fontSize": 38,
+              "textColor": "#ffdfa8",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_2",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "关闭按钮",
+            "kind": "panel",
+            "text": "",
+            "x": 0.765,
+            "y": 0.84,
+            "width": 0.155,
+            "height": 0.085
+          },
+          {
+            "id": "catalog_part_3",
+            "page": "custom",
+            "objectId": "catalog_part_2",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#236763",
+              "radius": 9
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_4",
+            "page": "custom",
+            "objectId": "catalog_part_2",
+            "name": "文字",
+            "kind": "text",
+            "text": "关闭",
+            "propertyControls": {
+              "text": {
+                "mode": "follow",
+                "stack": {
+                  "version": 1,
+                  "type": "string",
+                  "base": {
+                    "kind": "pageInput",
+                    "pageId": "catalog_page",
+                    "parameterId": "exit"
+                  }
+                }
+              }
+            },
+            "style": {
+              "fontSize": 21,
+              "textColor": "#e4fffc",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_5",
+            "page": "custom",
+            "objectId": "catalog_part_2",
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "textColor": "#f5f7f7",
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_6",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "页面背景",
+            "kind": "panel",
+            "text": "",
+            "layer": -1,
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_7",
+            "page": "custom",
+            "objectId": "catalog_part_6",
+            "name": "页面背景",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#101c30"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_8",
+            "page": "custom",
+            "objectRoot": true,
+            "tableRepeat": {
+              "tableId": "catalog_cards",
+              "gap": 13,
+              "pageSize": 3,
+              "filterFieldId": "category"
+            },
+            "name": "卡牌行",
+            "kind": "panel",
+            "text": "",
+            "x": 0.08,
+            "y": 0.207,
+            "width": 0.84,
+            "height": 0.176
+          },
+          {
+            "id": "catalog_part_9",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "catalog_part_8",
+            "name": "行底色",
+            "kind": "panel",
+            "text": "",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_10",
+            "page": "custom",
+            "objectId": "catalog_part_9",
+            "name": "行底色",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#20324b",
+              "radius": 12
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_11",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "catalog_part_8",
+            "name": "卡面",
+            "kind": "panel",
+            "text": "",
+            "x": 0.016,
+            "y": 0.09,
+            "width": 0.069,
+            "height": 0.82
+          },
+          {
+            "id": "catalog_part_12",
+            "page": "custom",
+            "objectId": "catalog_part_11",
+            "tableFieldId": "art",
+            "name": "卡面",
+            "kind": "image",
+            "text": "",
+            "imageMode": "image",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_13",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "catalog_part_8",
+            "name": "名称",
+            "kind": "panel",
+            "text": "",
+            "x": 0.11,
+            "y": 0.09,
+            "width": 0.215,
+            "height": 0.45
+          },
+          {
+            "id": "catalog_part_14",
+            "page": "custom",
+            "objectId": "catalog_part_13",
+            "tableFieldId": "title",
+            "name": "名称",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 26,
+              "textColor": "#fff5df",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_15",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "catalog_part_8",
+            "name": "类别",
+            "kind": "panel",
+            "text": "",
+            "x": 0.11,
+            "y": 0.54,
+            "width": 0.215,
+            "height": 0.355
+          },
+          {
+            "id": "catalog_part_16",
+            "page": "custom",
+            "objectId": "catalog_part_15",
+            "tableFieldId": "category",
+            "name": "类别",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 19,
+              "textColor": "#8de0d0",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_17",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "catalog_part_8",
+            "name": "效果",
+            "kind": "panel",
+            "text": "",
+            "x": 0.335,
+            "y": 0,
+            "width": 0.51,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_18",
+            "page": "custom",
+            "objectId": "catalog_part_17",
+            "tableFieldId": "effect",
+            "name": "效果",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c1d4e4",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_19",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "catalog_part_8",
+            "name": "费用",
+            "kind": "panel",
+            "text": "",
+            "x": 0.87,
+            "y": 0.09,
+            "width": 0.1,
+            "height": 0.45
+          },
+          {
+            "id": "catalog_part_20",
+            "page": "custom",
+            "objectId": "catalog_part_19",
+            "tableFieldId": "cost",
+            "name": "费用",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 29,
+              "textColor": "#ffdfa8",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_21",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "catalog_part_8",
+            "name": "费用标签",
+            "kind": "panel",
+            "text": "",
+            "x": 0.87,
+            "y": 0.54,
+            "width": 0.1,
+            "height": 0.355
+          },
+          {
+            "id": "catalog_part_22",
+            "page": "custom",
+            "objectId": "catalog_part_21",
+            "name": "费用标签",
+            "kind": "text",
+            "text": "费用",
+            "style": {
+              "fontSize": 18,
+              "textColor": "#c1d4e4",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_23",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "当前类别",
+            "kind": "panel",
+            "text": "",
+            "x": 0.61,
+            "y": 0.07,
+            "width": 0.16,
+            "height": 0.085
+          },
+          {
+            "id": "catalog_part_24",
+            "page": "custom",
+            "objectId": "catalog_part_23",
+            "tableControl": {
+              "ownerId": "catalog_part_8",
+              "role": "filterLabel"
+            },
+            "name": "当前类别",
+            "kind": "text",
+            "text": "当前类别",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c1d4e4",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_25",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "切换类别",
+            "kind": "panel",
+            "text": "",
+            "x": 0.77,
+            "y": 0.07,
+            "width": 0.15,
+            "height": 0.085
+          },
+          {
+            "id": "catalog_part_26",
+            "page": "custom",
+            "objectId": "catalog_part_25",
+            "tableControl": {
+              "ownerId": "catalog_part_8",
+              "role": "filter"
+            },
+            "name": "切换类别",
+            "kind": "button",
+            "text": "切换类别",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 21,
+              "textColor": "#e7f5ff",
+              "disabledTextColor": "#8ba3bc",
+              "background": "#304762",
+              "hoverBackground": "#425f7b",
+              "disabledBackground": "#1a2a40",
+              "radius": 9,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_27",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "上一页",
+            "kind": "panel",
+            "text": "",
+            "x": 0.305,
+            "y": 0.84,
+            "width": 0.11,
+            "height": 0.085
+          },
+          {
+            "id": "catalog_part_28",
+            "page": "custom",
+            "objectId": "catalog_part_27",
+            "tableControl": {
+              "ownerId": "catalog_part_8",
+              "role": "previous"
+            },
+            "name": "上一页",
+            "kind": "button",
+            "text": "上一页",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 21,
+              "textColor": "#e7f5ff",
+              "disabledTextColor": "#8ba3bc",
+              "background": "#304762",
+              "hoverBackground": "#425f7b",
+              "disabledBackground": "#1a2a40",
+              "radius": 9,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_29",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "显示范围",
+            "kind": "panel",
+            "text": "",
+            "x": 0.415,
+            "y": 0.84,
+            "width": 0.17,
+            "height": 0.085
+          },
+          {
+            "id": "catalog_part_30",
+            "page": "custom",
+            "objectId": "catalog_part_29",
+            "tableControl": {
+              "ownerId": "catalog_part_8",
+              "role": "range"
+            },
+            "name": "显示范围",
+            "kind": "text",
+            "text": "显示范围",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c1d4e4",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_31",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "下一页",
+            "kind": "panel",
+            "text": "",
+            "x": 0.585,
+            "y": 0.84,
+            "width": 0.11,
+            "height": 0.085
+          },
+          {
+            "id": "catalog_part_32",
+            "page": "custom",
+            "objectId": "catalog_part_31",
+            "tableControl": {
+              "ownerId": "catalog_part_8",
+              "role": "next"
+            },
+            "name": "下一页",
+            "kind": "button",
+            "text": "下一页",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 21,
+              "textColor": "#e7f5ff",
+              "disabledTextColor": "#8ba3bc",
+              "background": "#304762",
+              "hoverBackground": "#425f7b",
+              "disabledBackground": "#1a2a40",
+              "radius": 9,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "catalog_part_33",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "空列表提示",
+            "kind": "panel",
+            "text": "",
+            "x": 0.08,
+            "y": 0.46,
+            "width": 0.84,
+            "height": 0.085
+          },
+          {
+            "id": "catalog_part_34",
+            "page": "custom",
+            "objectId": "catalog_part_33",
+            "tableControl": {
+              "ownerId": "catalog_part_8",
+              "role": "empty"
+            },
+            "name": "空列表提示",
+            "kind": "text",
+            "text": "此类别暂无卡牌",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c1d4e4",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          }
+        ],
+        "background": "#101c30",
+        "modal": true
+      }
+    ]
+  }
+}

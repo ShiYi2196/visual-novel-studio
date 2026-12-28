@@ -16,6 +16,8 @@ import { extensionManifestFile, readExtensionFolder } from '../src/desktop/exten
 import { atomicWrite, PROJECT_FILENAME } from '../src/desktop/project-store';
 import { investigationSceneAuthor, sceneInvestigationAssets, sceneInvestigationPackage, sceneInvestigationPresetIds } from './lib/investigation-scene-sample';
 import { investigationEditorAuthor, investigationEditorPackage, investigationEditorPageId } from './lib/extension-editor-page-sample';
+import { catalogAuthor, catalogPackage, catalogSelection } from './lib/card-catalog';
+import { catalogArt, catalogCover } from './lib/card-catalog-art';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'resources', 'extensions');
 
@@ -25,6 +27,7 @@ interface Bundled {
   assets?: Record<string, () => Buffer>;
 }
 const bundled: Bundled[] = [
+  { folder: catalogPackage.id + '-' + catalogPackage.version, source: catalogAuthor, selection: catalogSelection, metadata: catalogPackage, cover: catalogCover, assets: catalogArt },
   { folder: `${investigationEditorPackage.id}-${investigationEditorPackage.version}`, source: investigationEditorAuthor, selection: { pages: [], blueprints: [], editorPages: [investigationEditorPageId], gamePresets: sceneInvestigationPresetIds }, metadata: investigationEditorPackage, cover: sceneInvestigationAssets['assets/investigation-room.png'], assets: sceneInvestigationAssets },
   { folder: `${sceneInvestigationPackage.id}-${sceneInvestigationPackage.version}`, source: investigationSceneAuthor, selection: { pages: [], blueprints: [], gamePresets: sceneInvestigationPresetIds }, metadata: sceneInvestigationPackage, cover: sceneInvestigationAssets['assets/investigation-room.png'], assets: sceneInvestigationAssets },
 ];

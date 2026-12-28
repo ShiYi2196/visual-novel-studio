@@ -1,0 +1,48 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.card-catalog",
+  "name": "卡牌图鉴",
+  "version": "1.0.0",
+  "author": "叙事工坊",
+  "license": "CC0-1.0；原创卡面、页面与文案，可使用、改写和分享。",
+  "description": "按类别筛选、翻页浏览卡牌。添加后从顶部「＋ → 卡牌图鉴」打开，点「在剧本使用」插入图鉴。在数据表「卡牌资料」中替换卡面、费用和效果。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "gamePreset",
+      "id": "catalog_preset",
+      "name": "卡牌图鉴"
+    },
+    {
+      "kind": "dataTable",
+      "id": "catalog_cards",
+      "name": "卡牌资料"
+    },
+    {
+      "kind": "editorPage",
+      "id": "catalog_editor",
+      "name": "卡牌图鉴"
+    }
+  ],
+  "project": "bb8ea4a7ba6c68d7dc047ecfd2f5c7c9d53d21ab0193a8153b7481284af4a749",
+  "files": [
+    {
+      "path": "assets/dawn.png",
+      "sha256": "5f0afae581a4d35ea2478185761b7b9c55b2058ff640baec13fdc21f885e994a"
+    },
+    {
+      "path": "assets/dusk.png",
+      "sha256": "92b176e8578d72e0beddd31bd8f2782afbaacf03f2fc55b37fd6e375dd7e9a49"
+    },
+    {
+      "path": "assets/night.png",
+      "sha256": "e7acf68152523fc6c9b7ba57c704f9fb12da93a0b13aeaac4fcdfaf21dcf593e"
+    },
+    {
+      "path": "preview/cover.png",
+      "sha256": "f6d39546f409d2ba032e37584bc822ad418f2be3860a469d7a50ff74df0d6cbd"
+    }
+  ]
+}
