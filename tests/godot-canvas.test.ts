@@ -194,7 +194,7 @@ test('会话、页面或修订号不匹配时不显示回帧，旧会话不能�
   const old = canvas.start(), sessionId = canvas.start();
   const request = { sessionId, revision: 2, project, pageId, changes: [], states: {} };
   await canvas.stop(old);
-  await assert.rejects(canvas.render({ ...request, sessionId: old }), /过期/);
+  await assert.rejects(canvas.render({ ...request, sessionId: old }), /关闭/);
   await assert.rejects(canvas.render(request), /工程已切换/);
   await assert.rejects(canvas.render({ ...request, revision: 1 }), /过期/);
   await canvas.stop(sessionId);

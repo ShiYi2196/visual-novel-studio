@@ -1,36 +1,60 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { uiComponentLimit, uiRelativeRectSchema, type Project } from '../core/model';
 import type { GodotCanvasFrame } from '../core/godot-canvas';
+import { uiComponentLimit, uiRelativeRectSchema, type Project } from '../core/model';
 import { CanvasPageMedia } from './godot-canvas-media';
 import { startCanvasProcess } from './godot-canvas-process';
+import { CanvasStoryMedia } from './godot-canvas-story';
 import { parseProject } from './project-store';
 
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
-const canvasRequest = z.object({
-  sessionId: z.uuid(), pageId: id, revision: z.number().int().positive(), project: z.unknown().optional(),
+const routeDecision = z.string().regex(/^[a-z][a-z0-9_]{0,63}:[0-9]+$/);
+const routeChoice = z.string().regex(/^(?:hotspot:)?[a-z][a-z0-9_]{0,63}$/);
+const actorKey = z.string().regex(/^(?:(?:instance:)?[a-z][a-z0-9_]{0,63}|actor-number:[a-z][a-z0-9_]{0,63}:[1-9][0-9]{0,15})$/);
+const shared = {
+  sessionId: z.uuid(), revision: z.number().int().positive(), project: z.unknown().optional(),
+};
+const pageRequest = z.object({
+  ...shared, kind: z.literal('page').optional(), pageId: id,
   changes: z.array(z.object({ id, rect: uiRelativeRectSchema })).max(uiComponentLimit),
   states: z.record(id, z.enum(['idle', 'hover', 'pressed', 'selected', 'disabled'])),
 });
+const storyRequest = z.object({
+  ...shared, kind: z.literal('story'), targetId: id, lineId: id.optional(),
+  time: z.number().finite().nonnegative(), actionCount: z.number().int().nonnegative().optional(),
+  routeChoices: z.record(routeDecision, routeChoice),
+  completed: z.boolean().optional(),
+  transitionAt: z.number().finite().nonnegative().optional(),
+  visibility: z.object({
+    background: z.boolean().optional(), actors: z.boolean().optional(), visualObjects: z.boolean().optional(),
+    hud: z.boolean().optional(), interface: z.boolean().optional(),
+    hiddenActors: z.array(actorKey).optional(), hiddenVisualObjects: z.array(id).optional(),
+  }).optional(),
+});
+const canvasRequest = z.union([pageRequest, storyRequest]);
 
 type Workspace = { directory: string; assertCurrent(): void; assertAvailable(): Promise<void> };
 type Capture = (project: Project) => Workspace;
+type ParsedRequest = z.output<typeof canvasRequest>;
 
 class CanvasSession {
-  readonly id = randomUUID();
-  private abort = new AbortController();
-  private process?: ReturnType<typeof startCanvasProcess>;
+  private readonly abort = new AbortController();
+  private process?: Awaited<ReturnType<typeof startCanvasProcess>>;
   private pending?: Promise<GodotCanvasFrame>;
   private revision = 0;
   private project?: Project;
   private workspace?: Workspace;
-  private media = new CanvasPageMedia();
+  private previousKind?: 'page' | 'story';
+  private page = new CanvasPageMedia();
+  private readonly story: CanvasStoryMedia;
 
-  constructor(private resources: string, private development: boolean, private capture: Capture) {}
+  constructor(private readonly resources: string, private readonly development: boolean,
+    private readonly capture: Capture) {
+    this.story = new CanvasStoryMedia(resources);
+  }
 
-  async render(input: unknown) {
-    const request = canvasRequest.parse(input);
-    if (request.sessionId !== this.id || request.revision <= this.revision) throw new Error('画布请求已过期。');
+  async render(request: ParsedRequest) {
+    if (request.revision <= this.revision) throw new Error('画布请求已过期。');
     if (this.pending) throw new Error('画布正在绘制上一帧。');
     this.revision = request.revision;
     this.pending = this.draw(request);
@@ -38,12 +62,14 @@ class CanvasSession {
     finally { this.pending = undefined; }
   }
 
-  private async draw(request: z.output<typeof canvasRequest>) {
+  private async draw({ project: draft, ...request }: ParsedRequest) {
     const { signal } = this.abort;
-    if (request.project !== undefined) {
-      this.project = parseProject(request.project).project;
-      this.workspace = this.capture(this.project);
-      await this.workspace.assertAvailable();
+    if (draft !== undefined) {
+      const project = parseProject(draft).project;
+      const workspace = this.capture(project);
+      await workspace.assertAvailable();
+      this.project = project;
+      this.workspace = workspace;
     }
     const { workspace, project } = this;
     if (!workspace || !project) throw new Error('首次绘制需要当前工程。');
@@ -51,43 +77,68 @@ class CanvasSession {
     signal.throwIfAborted();
     const { width, height } = project;
     if (width > 16384 || height > 16384 || width * height > 16_777_216) throw new Error('画布分辨率过高，请使用设计画布。');
-    this.process ??= startCanvasProcess(this.resources, this.development, signal);
-    return this.media.draw(await this.process, workspace, project, request, signal);
+    const process = this.process ??= await startCanvasProcess(this.resources, this.development, signal);
+    try {
+      let frame: GodotCanvasFrame;
+      if (request.kind === 'story') {
+        // 即使取帧失败，Godot 也可能已经卸载页面并切入了剧情。
+        this.previousKind = 'story';
+        frame = await this.story.draw(process, workspace, project, request, signal);
+      } else {
+        frame = await this.page.draw(process, workspace, project, request, signal, this.previousKind === 'story');
+        this.previousKind = 'page';
+      }
+      signal.throwIfAborted();
+      workspace.assertCurrent();
+      return frame;
+    } catch (error) {
+      if (process.disconnected) {
+        this.process = undefined;
+        this.page = new CanvasPageMedia();
+        this.previousKind = undefined;
+        await process.close().catch(cleanupError => console.warn('Godot 画布清理失败', cleanupError));
+      }
+      throw error;
+    }
   }
 
   async close() {
     this.abort.abort();
     await this.pending?.catch(() => undefined);
-    const process = await this.process?.catch(() => undefined);
-    await process?.close();
+    try { await this.process?.close(); }
+    finally { await this.story.dispose(); }
   }
 }
 
 export class GodotCanvas {
-  private current?: CanvasSession;
-  private closing = new Set<Promise<void>>();
+  private readonly sessions = new Map<string, CanvasSession>();
+  private readonly closing = new Map<string, Promise<void>>();
 
-  constructor(private resources: string, private development: boolean, private capture: Capture) {}
+  constructor(private readonly resources: string, private readonly development: boolean, private readonly capture: Capture) {}
 
   start() {
-    void this.stop();
-    this.current = new CanvasSession(this.resources, this.development, this.capture);
-    return this.current.id;
+    const id = randomUUID();
+    this.sessions.set(id, new CanvasSession(this.resources, this.development, this.capture));
+    return id;
   }
 
-  async render(request: unknown) {
-    if (!this.current) throw new Error('Godot 画布已关闭。');
-    return this.current.render(request);
+  async render(input: unknown) {
+    const request = canvasRequest.parse(input);
+    const session = this.sessions.get(request.sessionId);
+    if (!session) throw new Error('Godot 画布会话已关闭。');
+    return session.render(request);
   }
 
   async stop(id?: string) {
-    if (id !== undefined && id !== this.current?.id) return;
-    if (this.current) {
-      const task = this.current.close().catch(error => console.warn('Godot 画布清理失败', error));
-      this.current = undefined;
-      this.closing.add(task);
-      void task.finally(() => this.closing.delete(task));
+    for (const sessionId of id === undefined ? [...this.sessions.keys()] : [id]) {
+      const session = this.sessions.get(sessionId);
+      if (!session) continue;
+      this.sessions.delete(sessionId);
+      this.closing.set(sessionId, session.close()
+        .catch(error => console.warn('Godot 画布清理失败', error))
+        .finally(() => this.closing.delete(sessionId)));
     }
-    await Promise.all(this.closing);
+    if (id === undefined) await Promise.all(this.closing.values());
+    else await this.closing.get(id);
   }
 }

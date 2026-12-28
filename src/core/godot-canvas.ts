@@ -8,22 +8,58 @@ export function supportsCanvasPage(components: readonly UiComponent[]) {
     && (item.objectRoot || item.audioSource || uiPlayerLayerSupported(item.kind, 'gamePage')));
 }
 
-export interface GodotCanvasStamp {
+interface CanvasRevision {
   sessionId: string;
-  pageId: string;
   revision: number;
 }
 
-export interface GodotCanvasPageRequest extends GodotCanvasStamp {
+export interface GodotCanvasPageStamp extends CanvasRevision {
+  kind?: 'page';
+  pageId: string;
+}
+
+export interface GodotCanvasStoryStamp extends CanvasRevision {
+  kind: 'story';
+  targetId: string;
+  lineId?: string;
+  /** 从目标句或演出起点计时，单位为秒。 */
+  time: number;
+}
+
+export type GodotCanvasStamp = GodotCanvasPageStamp | GodotCanvasStoryStamp;
+
+export interface GodotCanvasPageRequest extends GodotCanvasPageStamp {
   /** 拖动期间沿用上一次提交的工程，只传临时变换。 */
   project?: Project;
   changes: readonly UiRectChange[];
   states: Record<string, UiButtonState>;
 }
 
-export type GodotCanvasRequest = GodotCanvasPageRequest;
+export interface GodotCanvasStoryRequest extends GodotCanvasStoryStamp {
+  project?: Project;
+  /** 目标作者行中要执行的指令数。 */
+  actionCount?: number;
+  routeChoices: Record<string, string>;
+  /** 静止定位时显示完整对白。 */
+  completed?: boolean;
+  /** 关联转场在目标演出内的开始时间，单位为秒。 */
+  transitionAt?: number;
+  visibility?: {
+    background?: boolean;
+    actors?: boolean;
+    visualObjects?: boolean;
+    hud?: boolean;
+    interface?: boolean;
+    /** 编辑器的 actorKey，包含同一角色的实例编号或旧实例名。 */
+    hiddenActors?: readonly string[];
+    /** 演出对象的 instanceId。 */
+    hiddenVisualObjects?: readonly string[];
+  };
+}
 
-export interface GodotCanvasFrame extends GodotCanvasStamp {
+export type GodotCanvasRequest = GodotCanvasPageRequest | GodotCanvasStoryRequest;
+
+interface CanvasFrameData {
   width: number;
   height: number;
   pixels: Uint8Array;
@@ -32,3 +68,7 @@ export interface GodotCanvasFrame extends GodotCanvasStamp {
   mounted: boolean;
   animated?: boolean;
 }
+
+export type GodotCanvasPageFrame = GodotCanvasPageStamp & CanvasFrameData;
+export type GodotCanvasStoryFrame = GodotCanvasStoryStamp & CanvasFrameData;
+export type GodotCanvasFrame = GodotCanvasPageFrame | GodotCanvasStoryFrame;

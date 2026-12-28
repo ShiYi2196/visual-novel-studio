@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasPageRequest } from '../core/godot-canvas';
+import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasPageFrame, type GodotCanvasPageRequest } from '../core/godot-canvas';
 import type { Project, UiButtonState } from '../core/model';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import type { UiRectChange } from '../core/ui-arrange';
@@ -14,7 +14,7 @@ interface Sample {
 
 /** 在途帧只保留一份；持续拖动时允许显示本页刚完成的帧，随后立即绘制最新位置。 */
 export function canvasQueue(session: Promise<string>, render: (request: GodotCanvasPageRequest) => Promise<GodotCanvasFrame>,
-  paint: (frame: GodotCanvasFrame) => void, fail: (error: unknown) => void) {
+  paint: (frame: GodotCanvasPageFrame) => void, fail: (error: unknown) => void) {
   let closed = false, busy = false, revision = 0, pageVersion = 0;
   let latest: Sample | undefined, pending: Sample | undefined, sent: Project | undefined;
   let animation: ReturnType<typeof setTimeout> | undefined;
@@ -34,7 +34,9 @@ export function canvasQueue(session: Promise<string>, render: (request: GodotCan
           project: sample.project === sent ? undefined : sample.project });
         sent = sample.project;
         if (closed || version !== pageVersion) continue;
-        if (frame.sessionId !== sessionId || frame.pageId !== sample.pageId || frame.revision !== revision) throw new Error('Godot 画布帧与当前页面不匹配。');
+        if (frame.kind === 'story' || frame.sessionId !== sessionId || frame.pageId !== sample.pageId || frame.revision !== revision) {
+          throw new Error('Godot 画布帧与当前页面不匹配。');
+        }
         paint(frame);
         // 实时编辑优先。没有新的编辑样本时，以最多 24 帧每秒拉取下一张媒体画面。
         if (frame.animated && !pending) {
