@@ -10,10 +10,16 @@ import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
 import { compileGodotStory } from '../src/runtime/godot-story';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { closeReviewChild } from './lib/review-child-close';
-import { expectWorkbenchSaved } from './lib/ui-design-controls';
+import { expectWorkbenchSaved, workbenchSaveState } from './lib/ui-design-controls';
 import { addRewardLookup } from './lib/data-table-reference-fixture';
 
 const rowGap = 12;
+
+async function saveTable(field: Locator) {
+  await field.press('Control+s');
+  // 对话框打开时标题栏按钮不可访问，等工程索引与分文件一并发布后再从磁盘读取。
+  await expect(workbenchSaveState(field.page())).toHaveText('已保存', { timeout: 15_000 });
+}
 
 await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 'game-data', modules: {
   shop: {
@@ -36,7 +42,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await editor().getByRole('button', { name: /数据行/ }).click();
         await expect(editor().getByLabel('第 2 行 · 类别').locator('option:checked')).toHaveText('任务道具');
         await context.capture('02-items-dark');
-        await field().press('Control+s');
+        await saveTable(field());
         await expect.poll(async () => (await context.read()).dataTables?.[0]?.rows[1].cells.price).toBe(24);
         const table = (await context.read()).dataTables![0];
         tableId = table.id;
@@ -102,7 +108,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         const card = editor().getByLabel('第 1 行 · 卡名');
         await card.fill('烛光');
         await editor().getByLabel('第 1 行 · 稀有度').selectOption({ label: '稀有' });
-        await card.press('Control+s');
+        await saveTable(card);
         await expect.poll(async () => (await context.read()).dataTables?.[0]?.name).toBe('卡牌');
         const project = await context.read(), table = project.dataTables![0];
         tableId = table.id;
@@ -128,7 +134,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         }
         const name = editor().getByLabel('表名', { exact: true });
         await name.fill('玩家数据');
-        await name.press('Control+s');
+        await saveTable(name);
         await expect.poll(async () => (await context.read()).dataTables?.[1]?.name).toBe('玩家数据');
         await editor().press('Escape');
         await closeReviewChild(child, context.page, () => child.keyboard.press('Control+Space'));
@@ -150,7 +156,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await editor().getByLabel('新列目标表').selectOption(before.dataTables![1].id);
         await editor().getByRole('button', { name: '添加列' }).click();
         await editor().getByLabel('第 3 列名称').fill('持有人');
-        await editor().getByLabel('第 3 列名称').press('Control+s');
+        await saveTable(editor().getByLabel('第 3 列名称'));
         await expect.poll(async () => (await context.read()).schemaVersion).toBe(62);
         await editor().press('Escape');
         await context.reopen();
@@ -210,7 +216,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await expect(item('奖励默认值')).toHaveValue(items.rows[1].id);
         await dialog().getByRole('button', { name: /数据行/ }).click();
         await expect(item('第 3 行 · 奖励')).toHaveValue(items.rows[2].id);
-        await item('第 2 行 · 后继卡牌').press('Control+s');
+        await saveTable(item('第 2 行 · 后继卡牌'));
         await expect.poll(async () => (await context.read()).dataTables?.[0].rows[1].cells.reward).toBe('');
         await dialog().press('Escape');
       });
@@ -224,7 +230,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await context.capture('03-reference-protection');
         await item('第 2 行 · 物品名称').fill('黄铜钥匙');
         await item('表名').fill('冒险物品');
-        await item('表名').press('Control+s');
+        await saveTable(item('表名'));
         await expect.poll(async () => (await context.read()).dataTables?.[1].name).toBe('冒险物品');
         await dialog().press('Escape');
         await context.reopen();
