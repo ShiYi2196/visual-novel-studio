@@ -150,6 +150,39 @@ export function managedListPresentation(spec: ManagedListSpec, part: ManagedPart
   return { ...info, visible: !!variant, enabled: role === 'previousImage' || role === 'nextImage' ? variants.length > 1 : undefined, image: role === 'viewerImage' ? variant ?? null : undefined, zoom: role === 'viewerImage' && !!view.zoom };
 }
 
+export interface ManagedDesignSelection {
+  selectedId?: string;
+  hostId?: string;
+  itemId?: string;
+  sample?: 'unlocked' | 'locked' | 'empty';
+}
+
+/** 两种设计画布共享编辑焦点、锁定样例、详情与名单翻页规则。 */
+export function managedListDesign(project: Project, components: readonly UiComponent[], request?: ManagedDesignSelection) {
+  const selectedId = request?.selectedId;
+  const result = new Map<string, { visible: boolean; text?: string; image?: string | null; zoom?: boolean; scrollY?: number }>();
+  const index = managedListIndex(project, components), selection = selectedId && index.parts.get(selectedId), locked = new Set<string>();
+  for (const id of index.disabledWidgets) result.set(id, { visible: false });
+  for (const spec of index.specs.values()) {
+    const current = request?.hostId === spec.owner ? request : undefined;
+    const source = !!selection && selection.owner === spec.owner && selection.role === 'template';
+    const viewer = !!selection && selection.owner === spec.owner && !selection.row && ['viewerRoot','viewerImage','previousImage','nextImage','close','zoom'].includes(selection.role);
+    const entryId = current?.itemId ?? (selection && selection.owner === spec.owner && selection.item);
+    const position = spec.list.items.findIndex(entry => entry.id === entryId), entry = spec.list.items[Math.max(0, position)];
+    const page = Math.max(0, Math.floor(position / (spec.list.rows * spec.list.columns)));
+    const view = { page, detail: viewer ? entry?.id : undefined, variant: viewer ? entry?.variants?.[0] : undefined };
+    const sample = current?.sample === 'locked' ? { ...spec, list: { ...spec.list, items: spec.list.items.map(item => ({ ...item, unlocked: undefined })) } } : spec;
+    for (const [id, part] of index.parts) {
+      if (part.owner !== spec.owner) continue;
+      const value = managedListPresentation(sample, part, view, current?.sample === 'locked' ? locked : undefined);
+      const visible = source ? part.role === 'template' : current?.sample === 'empty' ? !part.row && part.role === 'viewport' : viewer && !entry ? !part.row && !['viewport','template','pageLabel','previousPage','nextPage','stop'].includes(part.role) : value.visible;
+      const scrollY = part.role === 'viewport' && spec.list.mode === 'scroll' && position >= spec.list.rows * spec.list.columns ? Math.floor(position / spec.list.columns) * project.height * (components.find(node => node.id === spec.owner)?.height ?? 1) * .88 / spec.list.rows : undefined;
+      result.set(id, { ...value, visible, scrollY });
+    }
+  }
+  return result;
+}
+
 export function managedListAction(spec: ManagedListSpec, part: ManagedPart, view: ManagedListView, identity: string | undefined, unlocks?: ReadonlySet<string>): ManagedListView {
   const presented = managedListPresentation(spec, part, view, unlocks);
   if (!presented.visible || presented.enabled === false || part.row && presented.item?.id !== identity) return view;

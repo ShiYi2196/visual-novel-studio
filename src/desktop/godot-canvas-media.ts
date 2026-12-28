@@ -5,15 +5,29 @@ import type { Project } from '../core/model';
 import { canvasPageUpdate, compileCanvasPage, type CanvasPage } from '../runtime/godot-canvas-page';
 import { godotMediaFormats } from '../runtime/godot-visuals';
 import type { startCanvasProcess } from './godot-canvas-process';
+import type { CanvasStoryMedia } from './godot-canvas-story';
 import { copyGodotMedia } from './godot-restart-media';
 import { prepareTitleSpine } from './godot-title-spine';
 import { prepareGodotVideo, type GodotVideoInfo } from './godot-video';
 
-type CanvasProcess = Pick<Awaited<ReturnType<typeof startCanvasProcess>>, 'root' | 'draw'>;
+type CanvasProcess = Pick<Awaited<ReturnType<typeof startCanvasProcess>>, 'root' | 'draw' | 'host'>;
 type Workspace = { directory: string; assertCurrent(): void };
 type AssetEntry = { kind: string; path: string; video?: GodotVideoInfo };
 type SpineEntry = { animationData: Awaited<ReturnType<typeof prepareTitleSpine>> };
 type Copy<T> = { directory: string; entry: T };
+
+/** 透明视口读回的是预乘色，设计器的 ImageData 接收直通 RGBA。 */
+function restoreColor(bytes: Uint8Array) {
+  const pixels = new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let index = 0; index < pixels.length; index += 4) {
+    const alpha = pixels[index + 3];
+    if (alpha === 0 || alpha === 255) continue;
+    const scale = 255 / alpha;
+    pixels[index] *= scale;
+    pixels[index + 1] *= scale;
+    pixels[index + 2] *= scale;
+  }
+}
 
 async function discard(directory: string) {
   // Windows 可能仍在关闭视频文件，残余副本随本次画布进程一起回收。
@@ -27,24 +41,25 @@ export class CanvasPageMedia {
   private previous?: { project: Project; directory: string; changes: string; page: CanvasPage };
 
   async draw(process: CanvasProcess, workspace: Workspace, project: Project,
-    request: Omit<GodotCanvasPageRequest, 'project'>, signal: AbortSignal, forceMount = false) {
+    request: Omit<GodotCanvasPageRequest, 'project'>, signal: AbortSignal, story: CanvasStoryMedia, forceMount = false) {
     const { directory } = workspace;
     const { sessionId, pageId, revision, states } = request;
     const { width, height } = project;
-    const changes = JSON.stringify(request.changes);
+    const changes = JSON.stringify([request.changes, request.preview]);
     const previous = this.previous;
-    const render = async (payload: object) => {
+    const render = async (page: CanvasPage, payload: object) => {
       signal.throwIfAborted();
       workspace.assertCurrent();
       const frame = await process.draw({ sessionId, pageId, revision }, { ...payload, states }, width, height);
       signal.throwIfAborted();
       workspace.assertCurrent();
+      if (page.scene.page.opening.presentation === 'overlay') restoreColor(frame.pixels);
       return frame;
     };
     // 续帧和按钮状态变化只需现有节点，不重复编译、采样或发送工程。
     if (!forceMount && previous?.project === project && previous.directory === directory
       && previous.page.scene.page.pageId === pageId && previous.changes === changes) {
-      return render({ layers: [] });
+      return render(previous.page, { layers: [] });
     }
     const page = compileCanvasPage(project, request);
     const catalog = new Map(project.assets.map(item => [item.id, item]));
@@ -100,9 +115,14 @@ export class CanvasPageMedia {
         layer.spineIndex = indices.get(key);
       }
       const changed = created.length > 0 || assets.size !== this.assets.size || spines.size !== this.spines.size;
-      const update = canvasPageUpdate(page, forceMount || changed ? undefined : previous?.page);
-      const frame = await render(update.scene ? { ...update, assets: Object.fromEntries(entries),
-        pageSpines: Array.from(spines.values(), copy => copy.entry) } : update);
+      const stage = page.scene.page.stage;
+      const refreshStory = stage && (previous?.project !== project || previous.directory !== directory);
+      const update = canvasPageUpdate(page, forceMount || changed || refreshStory ? undefined : previous?.page);
+      const payload = update.scene ? { ...update, assets: Object.fromEntries(entries),
+        pageSpines: Array.from(spines.values(), copy => copy.entry) } : update;
+      const frame = update.scene && stage ? await story.withSample(process, workspace, project,
+        { ...stage, routeChoices: {}, completed: true, visibility: { interface: false, hud: false } }, signal,
+        sample => render(page, { ...payload, sample: { ...stage, ...sample } })) : await render(page, payload);
       for (const [key, copy] of this.assets) if (!assets.has(key)) await discard(copy.directory);
       for (const [key, copy] of this.spines) if (!spines.has(key)) await discard(copy.directory);
       this.assets = assets;

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createItemTableResource } from '../src/core/content-browser';
 import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasPageRequest } from '../src/core/godot-canvas';
-import { createAuthoringProject } from '../src/core/model';
-import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
+import { createAuthoringProject, createProject } from '../src/core/model';
+import { addUiObjectComponent, addUiObjectStageDisplay, insertUiObject } from '../src/core/ui-objects';
+import { addUiRepeatContent } from '../src/core/ui-repeat-authoring';
 import { canvasPageUpdate, compileCanvasPage } from '../src/runtime/godot-canvas-page';
 import { canvasQueue } from '../src/renderer/useGodotCanvas';
 import { GodotCanvas } from '../src/desktop/godot-canvas';
@@ -44,7 +45,10 @@ test('画布单页投影复用玩家布局，临时拖动不改作品，改字�
   insertUiObject(project, pageId, 'text', { text: '新增' });
   assert.ok(canvasPageUpdate(compile(), edited).scene);
   page.opening = { presentation: 'overlay' };
-  assert.throws(compile, /叠加/);
+  page.backgroundId = 'ignored';
+  const overlay = compile();
+  assert.equal(overlay.scene.page.opening.presentation, 'overlay');
+  assert.equal(overlay.media.has('ignored'), false);
   assert.equal(isGodotPlayerFile('tools/canvas.gd'), false);
   assert.equal(isGodotPlayerFile('tools/canvas_story.gd'), false);
 });
@@ -109,15 +113,72 @@ test('画布只投影本页使用的数据表，展开启用行并保留模板�
   assert.deepEqual(canvasPageUpdate(compile(), initial).scene?.dataTables?.[tableId].order, table.rows.map(item => item.id));
 });
 
-test('系统重复列表、舞台显示和常驻画布仍回退到设计画布', () => {
+test('常驻画布保留透明底层，关闭的常驻对象及其后代不绘制', () => {
   const { project, root, page } = fixture();
   const compile = () => compileCanvasPage(project, { pageId, changes: [] });
-  for (const extra of [{ repeat: { source: 'history' as const } }, { stageDisplay: { version: 1 as const, source: 'story' as const, fit: 'contain' as const } }]) {
-    const components = page.components.map(item => item === root ? { ...item, ...extra } : item);
-    assert.equal(supportsCanvasPage(components), false);
-  }
   project.gameRuntime = { id: 'game_runtime', version: 1, name: '常驻', pageId, objects: [] };
-  assert.throws(compile, /设计画布/);
+  assert.equal(compile().scene.page.opening.presentation, 'overlay');
+  assert.equal(compile().layers.length, 1);
+  project.gameRuntime.objects.push({ id: 'inactive', name: '停用', uiObjectId: root.id, components: [], enabled: false });
+  assert.equal(compile().layers.length, 0);
+  assert.equal(page.components[0].active, undefined);
+});
+
+test('四种系统重复行均沿用真实记录布局，切换存读档样例和拖动只更新预览', () => {
+  const project = createProject();
+  const passage = project.nodes.find(node => node.kind === 'passage')!;
+  passage.lines[0].text = '雾散了。';
+  project.assets.push({ id: 'memory', name: '山谷', kind: 'image', path: 'assets/memory.png' });
+  for (const [id, source] of [['ui:choice', 'choices'], ['ui:history', 'history'], ['ui:save', 'saveSlots'], ['ui:gallery', 'galleryEntries']] as const) {
+    const area = insertUiObject(project, id, undefined, { x: .1, y: .1, width: .7, height: .7 });
+    const row = insertUiObject(project, id, undefined, { parentId: area.id, x: 0, y: 0, width: 1, height: .2 });
+    row.repeat = { source, gap: 16 };
+    addUiRepeatContent(project, row.id);
+    const before = structuredClone(project);
+    const initial = compileCanvasPage(project, { pageId: id, changes: [] });
+    const group = initial.scene.page.repeats[0];
+    assert.equal(group.list.repeat.gap, 16);
+    assert.ok(group.list.repeat.layers.some(layer => layer.bindings?.text));
+    assert.equal(initial.layers.length, 0);
+    const moved = compileCanvasPage(project, { pageId: id, preview: { saveMode: 'load', filled: true },
+      changes: [{ id: area.id, rect: { x: .2, y: .1, width: .7, height: .7 } }] });
+    assert.equal(moved.scene.page.repeats[0].list.frame.matrix[4], project.width * .2);
+    if (source === 'saveSlots') {
+      assert.equal(group.records[0].values.saveSlotEmpty, true);
+      assert.equal(moved.scene.page.repeats[0].records[0].values.saveSlotEmpty, false);
+      assert.equal(moved.scene.page.repeats[0].records[1].enabled, false);
+    } else if (source === 'history') assert.equal(group.records[0].values.historyDialogue, '雾散了。');
+    else if (source === 'galleryEntries') assert.equal(initial.media.get('memory'), 'image');
+    else assert.equal(group.records[0].values.choiceText, '选择这一项');
+    assert.deepEqual(project, before);
+  }
+});
+
+test('对话页与自定义演出显示按控制器连接、选中句和填充方式投影，仅在目标位置显示舞台', () => {
+  const { project, page } = fixture();
+  const target = insertUiObject(project, pageId, undefined, { x: .2, y: .1, width: .4, height: .5 });
+  const display = addUiObjectStageDisplay(project, pageId, target.id);
+  const node = project.nodes.find(node => node.kind === 'passage')!;
+  node.lines[0].text = '第一句';
+  node.lines.push({ id: 'second', text: '第二句', actions: [{ kind: 'pause', seconds: .4 }] });
+  assert.equal(compileCanvasPage(project, { pageId: 'ui:say', changes: [] }).scene.page.stage?.lineId, node.lines[0].id);
+  const compile = () => compileCanvasPage(project, { pageId, changes: [], preview: { stage: { nodeId: node.id, lineId: 'second' } } });
+  assert.deepEqual(compile().scene.page.stage, { id: display.id, targetId: node.id, lineId: 'second', fit: 'contain', time: .4 });
+  assert.equal(compile().layers.filter(layer => layer.id === display.id).length, 1);
+  delete display.stageDisplay!.source;
+  assert.equal(compile().scene.page.stage, undefined);
+  assert.ok(supportsCanvasPage(page.components));
+  target.controller = { version: 1, routes: [{ kind: 'stageDisplay', targetId: display.id }] };
+  display.stageDisplay!.fit = 'cover';
+  assert.equal(compile().scene.page.stage?.fit, 'cover');
+});
+
+test('叠加确认框使用设计时样例并在样例变化后更新页面输入', () => {
+  const { project } = fixture();
+  const compile = (message: string) => compileCanvasPage(project, { pageId: 'ui:messageBox', changes: [], preview: { message } });
+  const initial = compile('继续吗？');
+  assert.equal(initial.scene.page.inputs.message, '继续吗？');
+  assert.equal(canvasPageUpdate(compile('跳转到下一区域吗？'), initial).scene?.page.inputs.message, '跳转到下一区域吗？');
 });
 
 test('单请求在途，快速切页再返回丢弃旧帧，停止后忽略迟到响应', async () => {

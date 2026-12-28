@@ -28,7 +28,12 @@ export function uiSystemRepeatPreviewRecords(project: Project, row: UiComponent,
 } = {}): UiRepeatPreviewRecord[] {
   const size = uiRepeatPageSize(row);
   if (!size) return [];
-  if (row.repeat?.source === 'saveSlots') return Array.from({ length: size }, (_, index) => {
+  return uiCollectionSampleRecords(project, row, row.repeat?.source === 'saveSlots' ? 'saveSlots' : 'galleryEntries', size, page, options);
+}
+
+export function uiCollectionSampleRecords(project: Project, row: UiComponent, source: 'saveSlots' | 'galleryEntries',
+  size: number, page: UiRepeatPage, options: { saveMode?: 'save' | 'load'; filled?: boolean; unlocks?: readonly string[]; values?: Record<string, VariableValue> }): UiRepeatPreviewRecord[] {
+  if (source === 'saveSlots') return Array.from({ length: size }, (_, index) => {
     const slot = index + 1, label = String(slot).padStart(2, '0'), filled = options.filled !== false && index % 3 === 0;
     const enabled = filled || options.saveMode === 'save' && page !== 'auto';
     return { key: `${options.saveMode ?? 'load'}:${page}:${slot}`, rowId: row.id, saveSample: filled, enabled,

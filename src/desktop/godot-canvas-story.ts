@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { GodotCanvasStoryRequest } from '../core/godot-canvas';
+import type { GodotCanvasFrame, GodotCanvasStoryRequest } from '../core/godot-canvas';
 import type { Project } from '../core/model';
 import { createPreviewActionExpander } from '../core/preview-actions';
 import { previewRoute } from '../core/preview-route';
@@ -12,6 +12,7 @@ import { GodotVideoCache } from './godot-video-cache';
 type CanvasProcess = Pick<Awaited<ReturnType<typeof startCanvasProcess>>, 'host' | 'draw'>;
 type Workspace = { directory: string; assertCurrent(): void };
 type StoryRequest = Omit<GodotCanvasStoryRequest, 'project'>;
+type Sample = Omit<StoryRequest, 'sessionId' | 'revision' | 'kind'>;
 
 function storyRoute(project: Project, targetId: string, choices: Record<string, string>) {
   const path = previewRoute(project, targetId, choices, createPreviewActionExpander(project, true));
@@ -22,7 +23,7 @@ function storyRoute(project: Project, targetId: string, choices: Record<string, 
   };
 }
 
-function storyPrefix(project: Project, { targetId, lineId, actionCount }: StoryRequest) {
+function storyPrefix(project: Project, { targetId, lineId, actionCount }: Sample) {
   const node = project.nodes.find(item => item.id === targetId);
   if (!node) throw new Error('画布的剧情节点已不存在。');
   if (lineId === undefined) return;
@@ -57,7 +58,15 @@ export class CanvasStoryMedia {
   constructor(private readonly resources: string) {}
 
   async draw(process: CanvasProcess, workspace: Workspace, project: Project, request: StoryRequest, signal: AbortSignal) {
-    const { sessionId, revision, kind, targetId, lineId, time, actionCount, completed, transitionAt, routeChoices, visibility } = request;
+    const { sessionId, revision, kind, targetId, lineId, time } = request;
+    return this.withSample(process, workspace, project, request, signal, payload =>
+      process.draw({ sessionId, revision, kind, targetId, lineId, time }, payload, project.width, project.height));
+  }
+
+  /** 剧情画布和页面内的演出显示共用选路、剧本寿命和媒体准备。 */
+  async withSample(process: CanvasProcess, workspace: Workspace, project: Project, request: Sample,
+    signal: AbortSignal, render: (payload: object) => Promise<GodotCanvasFrame>) {
+    const { targetId, lineId, actionCount, completed, transitionAt, routeChoices, visibility } = request;
     const prefix = storyPrefix(project, request);
     const routeKey = JSON.stringify([targetId, Object.entries(routeChoices).sort(([a], [b]) => a.localeCompare(b))]);
     if (this.previousRoute?.project !== project || this.previousRoute.key !== routeKey) {
@@ -72,9 +81,7 @@ export class CanvasStoryMedia {
     try {
       signal.throwIfAborted();
       workspace.assertCurrent();
-      const frame = await process.draw({ sessionId, revision, kind, targetId, lineId, time }, {
-        route, book: session.book.replaceAll('\\', '/'), actionCount, completed, transitionAt, visibility,
-      }, project.width, project.height);
+      const frame = await render({ route, book: session.book.replaceAll('\\', '/'), actionCount, completed, transitionAt, visibility });
       signal.throwIfAborted();
       workspace.assertCurrent();
       if (!reusable) {

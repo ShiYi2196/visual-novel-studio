@@ -122,7 +122,9 @@ export async function readCanvasFrame(socket: Socket, sessionId: string, stamp: 
     if (typeof header.time !== 'number' || !Number.isFinite(header.time) || Math.abs(header.time - stamp.time) > 0.001) {
       throw new Error('Godot 剧情画布返回了不匹配的时间。');
     }
-    if (typeof header.error === 'string' && header.error.length) throw new GodotCanvasStoryError(header.error);
+  }
+  if (typeof header.error === 'string' && header.error.length) throw new GodotCanvasStoryError(header.error);
+  if (stamp.kind === 'story') {
     if (header.reachedNode !== stamp.targetId || stamp.lineId !== undefined && header.reachedLine !== stamp.lineId) {
       throw new Error('Godot 剧情画布未到达请求的节点或台词。');
     }

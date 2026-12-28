@@ -7,15 +7,20 @@ import { buttonMayUseAction } from './godot-ui-click-plan';
 import { projectGodotPage, type GodotUiAction } from './godot-ui-page';
 import type { GodotMediaRequest } from './godot-visuals';
 
+export function godotHudProjection(project: Project, source: ReturnType<typeof uiPageControllerProjection>) {
+  const disabled = disabledGameRuntimeVisualRoots(project);
+  const components = source.components.map(component => disabled.has(component.id)
+    ? { ...component, active: false, visible: false, visibleWhen: undefined, propertyControls: undefined } : component);
+  return { ...source, components };
+}
+
 export function prepareGodotHud(project: Project, requireMedia: GodotMediaRequest, warnings: Diagnostic[],
   values: Record<string, VariableValue>, events: GodotUiHandlers, hasFlowchart: () => boolean) {
   const page = gameRuntimeVisualPage(project);
   if (!page?.components.length) return;
-  const source = uiPageControllerProjection(project, page.id);
-  const disabled = disabledGameRuntimeVisualRoots(project);
-  const components = source.components.map(component => disabled.has(component.id)
-    ? { ...component, active: false, visible: false, visibleWhen: undefined, propertyControls: undefined } : component);
-  const projection = projectGodotPage(project, page.id, 'hud', requireMedia, warnings, values, events, { ...source, components });
+  const source = godotHudProjection(project, uiPageControllerProjection(project, page.id));
+  const { components } = source;
+  const projection = projectGodotPage(project, page.id, 'hud', requireMedia, warnings, values, events, source);
   for (const problem of projection.problems) projection.warn(undefined, problem.message);
   const actions = new Set<GodotUiAction>(['blueprint', 'save', 'load', 'pause', 'history', 'rollback', 'voiceSettings', 'staff', 'chapterSelect']);
   if (!uiPage(project, presentedUiPageId(project, 'ui:preferences'))?.disabled) actions.add('preferences');
