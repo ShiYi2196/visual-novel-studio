@@ -485,7 +485,8 @@ const acceptance: DesktopAcceptanceModule = {
       await button(browser, '预览资源 港口底图').click();
       await button(browser, '使用所选资源').click();
       await expect(browser).toHaveCount(0);
-      await expect.poll(() => button(dialog, '移动入口').locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(8);
+      await expect.poll(async () => pixel((await canvasFrame(dialog)).image, 920, 525)).toMatch(/^4[345]6[123]aa$/);
+      await expect(button(dialog, '移动入口').locator('img')).toHaveCount(0);
       await expect(field(dialog, '对象颜色值')).toHaveCount(0);
       await field(dialog, '碰撞方式').selectOption('trigger');
       const switches = field(dialog, '触发开关');
@@ -513,7 +514,8 @@ const acceptance: DesktopAcceptanceModule = {
       await checkPose(canvas, circle, initial, { ...pose, width: 100, worldRotation: 0 });
       await expect(circle).toHaveCSS('border-radius', '50%');
       await expect(image).toHaveCSS('border-radius', '0px');
-      await expect(image.locator('img')).toHaveCSS('clip-path', 'none');
+      // 沿旋转后的图片横轴向左取 96 px，位于碰撞圆外但仍在图片内，检查渐变图没有被裁圆。
+      await expect.poll(async () => pixel((await canvasFrame(dialog)).image, 837, 573)).toMatch(/^2[9ab]6[123]aa$/);
       await switches.scrollIntoViewIfNeeded();
       await context.assertNoHorizontalOverflow('深色场景布置', dialog.locator('.scene-world-dialog'));
       await context.capture('03-深色图片与触发器');

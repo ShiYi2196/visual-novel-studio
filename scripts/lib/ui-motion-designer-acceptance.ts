@@ -160,12 +160,15 @@ async function artwork(scope: Locator, subject: Subject) {
     const width = Math.round(skin.width * sx), height = Math.round(skin.height * sy);
     const pixels = element.getContext('2d')!.getImageData(0, 0, element.width, element.height).data;
     function matches(x: number, y: number, color: Color, tolerance = 10) {
+      if (x < 0 || x >= element.width || y < 0 || y >= element.height) return false;
       const offset = (y * element.width + x) * 4;
       return pixels[offset + 3] >= 245 && color.every((channel, index) => Math.abs(pixels[offset + index] - channel) <= tolerance);
     }
     const stripX = left + Math.round(width * .075), faceY = top + Math.round(height * .12);
+    // 共享预设会把船的右边缘放大到画布外。检查最后一个可见像素，避免越界读到下一行。
+    const right = Math.min(left + width, element.width);
     if (!matches(left + 2, faceY, colors[1]) || matches(left - 3, faceY, colors[1])
-      || !matches(left + width - 3, faceY, colors[0]) || matches(left + width + 2, faceY, colors[0])
+      || !matches(right - 3, faceY, colors[0]) || matches(right + 2, faceY, colors[0])
       || !matches(stripX, top + 2, colors[1]) || matches(stripX, top - 3, colors[1])
       || !matches(stripX, top + height - 3, colors[2]) || matches(stripX, top + height + 2, colors[2])) return;
     const x0 = Math.floor((text.x - rect.x) * sx), y0 = Math.floor((text.y - rect.y) * sy);

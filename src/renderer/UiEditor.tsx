@@ -353,6 +353,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     selectedFlow?.id, design.hasStageDisplay, storyPosition?.nodeId, storyPosition?.lineId]);
   const godot = useGodotCanvas(project, !advanced && !motionEditing && !redirectPersistent ? activePageId : undefined,
     designRows, transform.preview, canvasPreview);
+  const pagePainted = motionEditing ? mounts.godotReady : godot.ready;
   const tableTemplates = useMemo(() => godot.ready && page === 'custom' && activeCustomPage
     ? uiTablePage(project, activeCustomPage, projection.components).templates : undefined, [godot.ready, page, activeCustomPage, project, projection.components]);
   const canvasRows = useMemo(() => uiCanvasTableRows(designRows, tableTemplates, project), [designRows, tableTemplates, project]);
@@ -623,7 +624,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
     }}>
       {overlayCanvas && <UiOverlayReference project={project} page={preview.reference} assetUrl={assetUrl} scale={canvasScale} />}
       {page === 'chapterTitle' && <ChapterBackdrop presentation={chapter.presentation} assetUrl={assetUrl} />}
-      {(!godot.ready || page !== 'custom') && !overlayCanvas && page !== 'chapterTitle' && previewBackground && <img className="stage-background" src={assetUrl(previewBackground)} alt="界面背景" draggable={false} style={{ opacity: pageSettings?.backgroundOpacity ?? 1 }} />}
+      {(!pagePainted || page !== 'custom') && !overlayCanvas && page !== 'chapterTitle' && previewBackground && <img className="stage-background" src={assetUrl(previewBackground)} alt="界面背景" draggable={false} style={{ opacity: pageSettings?.backgroundOpacity ?? 1 }} />}
       {godot.surface}
       {page === 'main' && !customLayout && <>
         <div className="ui-menu-shade" />
@@ -654,7 +655,7 @@ export function UiEditor({ persistentCanvas, textPending = false, authoringSessi
         {standardPreferenceChoices.filter(group => preferenceInfo(project, group.preference).visible).map(group => <div key={group.preference}><h4>{group.title}</h4><div className={`ui-preference-options${group.preference === 'windowSize' ? ' ui-preference-size-options' : ''}`}>{group.options.map(option => <span key={String(option.value)}>{projection.components.some(component => replacesPreferenceOption(component, group.preference, option.value)) ? <div className="ui-native-region ui-replaced-placeholder">{option.label}</div> : native(option.label, 'button', option.label, { action: 'setPlayerPreference', preference: group.preference, preferenceValue: option.value, text: option.label })}</span>)}</div></div>)}
         {!hasPreferenceAction('resetPreferences') && <div className="ui-preference-options">{native('恢复初始设置', 'button', '恢复初始设置', { action: 'resetPreferences', text: '恢复初始设置' })}</div>}
       </div>}
-      {specialPageKinds[page] && !customLayout && !has(specialPageKinds[page]!) && !(page === 'gallery' && uiHasSystemRepeat(projection.components, 'galleryEntries')) && !(godot.ready && page === 'history' && projection.components.some(item => item.repeat?.source === 'history')) && native(uiPageNames[page], specialPageKinds[page]!, <SpecialPagePreview project={project} page={page} />, {}, 'ui-special-page-native')}
+      {specialPageKinds[page] && !customLayout && !has(specialPageKinds[page]!) && !(page === 'gallery' && uiHasSystemRepeat(projection.components, 'galleryEntries')) && !(pagePainted && page === 'history' && projection.components.some(item => item.repeat?.source === 'history')) && native(uiPageNames[page], specialPageKinds[page]!, <SpecialPagePreview project={project} page={page} />, {}, 'ui-special-page-native')}
       {motionEditing && <div className="ui-designer-motion-surface" data-designer-motion-slot="surface" ref={mounts.setSurface}/>}
       {(!motionEditing || !mounts.surface || mounts.painted !== mounts.surface) && renderUiComponentRows(canvasRows.filter(row => row.visible), { project: pageProject, assetUrl, scale: canvasScale, nativeBackgroundOwner, interactionOnly: godot.ready }, ({ component: base, state, geometry, tableOffsets, emptyTableTemplate }, deferBadge) => <UiDesignColorPreview key={base.id} project={project} component={base} enabled={!godot.ready || selectedFlow?.id === base.id}>{component => {
         const values = design.snapshots.get(component.id)?.values;
