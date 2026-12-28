@@ -58,6 +58,7 @@ var _page: CanvasPage
 var _story: CanvasStory
 var _book_path := ""
 var _book := {}
+var _story_assets: StageAssets
 var _revision := 0
 var _session := ""
 
@@ -84,11 +85,16 @@ func _serve() -> void:
 		return
 	_peer.set_no_delay(true)
 	_peer.put_data(_session.to_utf8_buffer())
+	var last_packet := Time.get_ticks_msec()
 	while _peer.get_status() == StreamPeerTCP.STATUS_CONNECTED:
 		await process_frame
 		_peer.poll()
 		if _peer.get_available_bytes() < 4:
+			if Engine.max_fps != 60 and Time.get_ticks_msec() - last_packet > 500:
+				Engine.max_fps = 60
 			continue
+		last_packet = Time.get_ticks_msec()
+		Engine.max_fps = 240
 		var packet: Dictionary = JSON.parse_string(_peer.get_utf8_string())
 		if packet.sessionId != _session or packet.revision <= _revision:
 			quit(1)
@@ -153,8 +159,10 @@ func _sample(packet: Dictionary) -> Dictionary:
 			return header
 		_book_path = packet.book
 		_book = data
+		# 回拖仍然重建剧情与时间轴，同一本书复用字形、立绘和媒体解码缓存。
+		_story_assets = StageAssets.new(data.get("assets", {}), data.get("stageText", {}), data.get("pageSpines", []))
 	_story = CanvasStory.new()
-	header.merge(_story.sample(_surface, _book, packet), true)
+	header.merge(_story.sample(_surface, _book, packet, _story_assets), true)
 	return header
 
 
@@ -162,6 +170,7 @@ func _mount(packet: Dictionary) -> void:
 	_unmount()
 	_book_path = ""
 	_book = {}
+	_story_assets = null
 	var scene: Dictionary = packet.scene
 	_surface.size = Vector2i(scene.width, scene.height)
 	var assets := StageAssets.new(packet.assets, {}, packet.get("pageSpines", []))

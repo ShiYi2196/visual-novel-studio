@@ -61,11 +61,32 @@ test('同向拖动合并请求且持续显示画布，反向后丢弃迟到的�
   assert.deepEqual(painted, [1, 2]);
   seek(.2); seek(.1);
   assert.ok(visible());
-  finish(); await tick();
-  assert.deepEqual(painted, [1, 2]);
-  assert.deepEqual(requests.map(request => request.time), [0, .1, .3, .1]);
-  finish(); await tick();
   assert.deepEqual(painted, [1, 2, 4]);
+  finish(); await tick();
+  assert.deepEqual(requests.map(request => request.time), [0, .1, .3]);
+  assert.deepEqual(painted, [1, 2, 4]);
+  seek(.4); await tick();
+  assert.equal(requests.at(-1)?.revision, 5);
+  finish(); await tick();
+  assert.deepEqual(painted, [1, 2, 4, 5]);
+  queue.close();
+});
+
+test('反复定位只复用当前目标最近八帧，跨编辑和分支重新采样', async () => {
+  const { queue, sample, requests, painted, finish } = fixture();
+  for (let time = 0; time < 9; time++) {
+    queue.push({ ...sample, time }); await tick(); finish(); await tick();
+  }
+  queue.push({ ...sample, time: 1 });
+  assert.equal(requests.length, 9);
+  assert.equal(painted.at(-1), 10);
+  for (const next of [{ ...sample, time: 0 }, { ...sample, project: { ...sample.project } },
+    { ...sample, routeChoices: { 'choice:0': 'right' } }]) {
+    const before = requests.length;
+    queue.push(next); await tick();
+    assert.equal(requests.length, before + 1);
+    finish(); await tick();
+  }
   queue.close();
 });
 

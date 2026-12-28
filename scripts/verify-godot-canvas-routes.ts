@@ -130,6 +130,11 @@ function expectColor(actual: number[], expected: number[]) {
 
 async function simultaneousSessions(project: Project) {
   const canvas = new GodotCanvas(resources, true, () => ({ directory: fixture, assertCurrent() {}, async assertAvailable() {} }));
+  // 模拟预热时切换工程和同一工程的重复初始化。
+  canvas.warmUp();
+  await canvas.stop();
+  canvas.warmUp();
+  canvas.warmUp();
   const left = canvas.start(), right = canvas.start();
   const request = (sessionId: string, bank: 'west' | 'east', revision = 1) => ({
     kind: 'story', targetId: 'join', lineId: 'merged', sessionId, revision, time: 0,
@@ -137,6 +142,7 @@ async function simultaneousSessions(project: Project) {
   });
   try {
     const [west, east] = await Promise.all([canvas.render(request(left, 'west')), canvas.render(request(right, 'east'))]);
+    assert.notEqual(west.processId, east.processId);
     expectColor([...west.pixels.slice(0, 3)], colors.red);
     expectColor([...east.pixels.slice(0, 3)], colors.blue);
     await canvas.stop(left);
@@ -158,7 +164,9 @@ async function run(project: Project) {
   const id = randomUUID();
   const story = compileGodotStory(project, { entryId: project.entryId, blueprintDebug: false }, id);
   assert.deepEqual(story.diagnostics, []);
+  const started = performance.now();
   const canvas = await startCanvasProcess(resources, true, signal);
+  const processStartupMs = Math.round(performance.now() - started);
   try {
     assert.equal(path.dirname(await fs.realpath(canvas.root)), scratch);
     const session = await createGodotSession(undefined, undefined, { host: canvas.host, id });
@@ -269,7 +277,7 @@ async function run(project: Project) {
       const rejected = { revision, route: impossible, failure };
       const recovered = await sample('recovered', 'join', 'merged', 0, 'west');
       assert.equal(recovered.sha256, west.sha256, '错误恢复后的汇合点画面与第一次不同');
-      await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ width, height, pid, sessions, frames, rejected }, null, 2), { flag: 'wx' });
+      await fs.writeFile(path.join(output, 'report.json'), JSON.stringify({ width, height, pid, processStartupMs, sessions, frames, rejected }, null, 2), { flag: 'wx' });
       console.log('Godot 剧情画布路线验收通过，成功取帧 ' + frames.length + ' 次，拒绝不可达路线后同一进程恢复。');
     } finally {
       await session.dispose();

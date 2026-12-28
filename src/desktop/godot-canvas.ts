@@ -39,7 +39,7 @@ type ParsedRequest = z.output<typeof canvasRequest>;
 
 class CanvasSession {
   private readonly abort = new AbortController();
-  private process?: Awaited<ReturnType<typeof startCanvasProcess>>;
+  private starting?: ReturnType<typeof startCanvasProcess>;
   private pending?: Promise<GodotCanvasFrame>;
   private revision = 0;
   private project?: Project;
@@ -51,6 +51,15 @@ class CanvasSession {
   constructor(private readonly resources: string, private readonly development: boolean,
     private readonly capture: Capture) {
     this.story = new CanvasStoryMedia(resources);
+  }
+
+  prepare() {
+    // 预热和首帧可以同时到达。只启动一个进程，失败后允许下一次绘制重试。
+    this.starting ??= startCanvasProcess(this.resources, this.development, this.abort.signal).catch(error => {
+      this.starting = undefined;
+      throw error;
+    });
+    return this.starting;
   }
 
   async render(request: ParsedRequest) {
@@ -77,7 +86,7 @@ class CanvasSession {
     signal.throwIfAborted();
     const { width, height } = project;
     if (width > 16384 || height > 16384 || width * height > 16_777_216) throw new Error('画布分辨率过高，请使用设计画布。');
-    const process = this.process ??= await startCanvasProcess(this.resources, this.development, signal);
+    const process = await this.prepare();
     try {
       let frame: GodotCanvasFrame;
       if (request.kind === 'story') {
@@ -93,7 +102,7 @@ class CanvasSession {
       return frame;
     } catch (error) {
       if (process.disconnected) {
-        this.process = undefined;
+        this.starting = undefined;
         this.page = new CanvasPageMedia();
         this.previousKind = undefined;
         await process.close().catch(cleanupError => console.warn('Godot 画布清理失败', cleanupError));
@@ -105,7 +114,8 @@ class CanvasSession {
   async close() {
     this.abort.abort();
     await this.pending?.catch(() => undefined);
-    try { await this.process?.close(); }
+    const process = await this.starting?.catch(() => undefined);
+    try { await process?.close(); }
     finally { await this.story.dispose(); }
   }
 }
@@ -113,10 +123,28 @@ class CanvasSession {
 export class GodotCanvas {
   private readonly sessions = new Map<string, CanvasSession>();
   private readonly closing = new Map<string, Promise<void>>();
+  private reserved?: { id: string; timer: ReturnType<typeof setTimeout> };
 
   constructor(private readonly resources: string, private readonly development: boolean, private readonly capture: Capture) {}
 
+  /** 打开工程期间并行加载引擎和脚本。只有真正绘制时才接收工程、读取素材。 */
+  warmUp() {
+    if (this.sessions.size) return;
+    const id = this.start();
+    const discard = () => { if (this.reserved?.id === id) void this.stop(id); };
+    const timer = setTimeout(discard, 20_000);
+    timer.unref();
+    this.reserved = { id, timer };
+    void this.sessions.get(id)!.prepare().catch(discard);
+  }
+
   start() {
+    if (this.reserved) {
+      const { id, timer } = this.reserved;
+      clearTimeout(timer);
+      this.reserved = undefined;
+      return id;
+    }
     const id = randomUUID();
     this.sessions.set(id, new CanvasSession(this.resources, this.development, this.capture));
     return id;
@@ -130,6 +158,10 @@ export class GodotCanvas {
   }
 
   async stop(id?: string) {
+    if (this.reserved && (id === undefined || id === this.reserved.id)) {
+      clearTimeout(this.reserved.timer);
+      this.reserved = undefined;
+    }
     for (const sessionId of id === undefined ? [...this.sessions.keys()] : [id]) {
       const session = this.sessions.get(sessionId);
       if (!session) continue;

@@ -93,7 +93,7 @@ func _ready() -> void:
 	_layout()
 
 
-func setup(book: Dictionary, embedded: bool = false) -> void:
+func setup(book: Dictionary, embedded: bool = false, shared_assets: Assets = null) -> void:
 	_stop_images()
 	_unbind_scene_world()
 	hide_game_page()
@@ -110,7 +110,7 @@ func setup(book: Dictionary, embedded: bool = false) -> void:
 		remove_child(_frame)
 		_frame.queue_free()
 	_canvas = Vector2(maxf(float(book.width), 1.0), maxf(float(book.height), 1.0))
-	_assets = Assets.new(book.get("assets", {}), book.get("stageText", {}), book.get("pageSpines", []))
+	_assets = shared_assets if shared_assets != null else Assets.new(book.get("assets", {}), book.get("stageText", {}), book.get("pageSpines", []))
 	if book.has("sceneObjects"):
 		_assets.set_meta(World.SCENE_OBJECTS, book.sceneObjects)
 	_pages = book.get("ui", {})

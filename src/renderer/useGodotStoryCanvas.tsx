@@ -52,6 +52,9 @@ export function storyCanvasQueue(session: Promise<string>, render: (request: God
   let latest: StorySample | undefined, pending: StorySample | undefined, sent: Project | undefined;
   let key = '';
   let seekDirection = 0;
+  // 只保留当前目标停靠过的原始帧。1280×720 最多八帧，4K 最多一帧。
+  const stops = new Map<number, GodotCanvasStoryFrame>();
+  const byteLimit = 32 * 1024 * 1024;
 
   async function flush() {
     busy = true;
@@ -72,7 +75,15 @@ export function storyCanvasQueue(session: Promise<string>, render: (request: God
             throw new Error('Godot 画布帧与当前剧情或画面尺寸不匹配。');
           }
           sent = project;
-          if (version === generation) paint(frame);
+          if (version === generation) {
+            paint(frame);
+            if (!playing && !sample.completed && frame.pixels.byteLength <= byteLimit) {
+              stops.set(frame.time, frame);
+              if (stops.size > 8 || stops.size * frame.pixels.byteLength > byteLimit) {
+                stops.delete(stops.keys().next().value!);
+              }
+            }
+          }
         } catch (error) {
           sent = undefined;
           if (version === generation) throw error;
@@ -93,6 +104,7 @@ export function storyCanvasQueue(session: Promise<string>, render: (request: God
       const previous = latest;
       const sameTarget = previous !== undefined && key === nextKey && previous.project === sample.project;
       if (sameTarget && previous.time === sample.time && previous.playing === sample.playing) return;
+      if (!sameTarget || sample.playing !== previous.playing) stops.clear();
       const direction = sameTarget ? Math.sign(sample.time - previous.time) : 0;
       if (!sameTarget || previous.playing !== sample.playing || sample.playing && direction < 0) {
         generation++;
@@ -104,9 +116,20 @@ export function storyCanvasQueue(session: Promise<string>, render: (request: God
       seekDirection = direction;
       latest = pending = sample;
       key = nextKey;
+      const cached = stops.get(sample.time);
+      if (cached) {
+        // 换向时可立即显示已经核对过的同一时刻，正在传输的旧帧也不能覆盖它。
+        generation++;
+        pending = undefined;
+        stops.delete(sample.time);
+        stops.set(sample.time, cached);
+        try { paint({ ...cached, revision: ++revision }); }
+        catch (error) { fail(error); }
+        return;
+      }
       if (!busy) void flush();
     },
-    close() { closed = true; latest = pending = sent = undefined; },
+    close() { closed = true; stops.clear(); latest = pending = sent = undefined; },
   };
 }
 

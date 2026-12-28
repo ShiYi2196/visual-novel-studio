@@ -12,7 +12,7 @@ var _problem := ""
 var _outgoing := false
 
 
-func sample(surface: SubViewport, book: Dictionary, packet: Dictionary) -> Dictionary:
+func sample(surface: SubViewport, book: Dictionary, packet: Dictionary, assets: Stage.Assets) -> Dictionary:
 	_packet = packet
 	_path = packet.route.nodes
 	if _path.is_empty() or _path.front() != book.entryId or _path.back() != packet.targetId:
@@ -21,7 +21,7 @@ func sample(surface: SubViewport, book: Dictionary, packet: Dictionary) -> Dicti
 	var stage := Stage.new()
 	stage.process_mode = Node.PROCESS_MODE_DISABLED
 	surface.add_child(stage)
-	stage.setup(book, true)
+	stage.setup(book, true, assets)
 	var audio := Audio.new()
 	surface.add_child(audio)
 	audio.setup(book.assets, book.get("preferences", {}))

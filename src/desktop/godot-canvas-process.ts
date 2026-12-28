@@ -52,8 +52,10 @@ export async function startCanvasProcess(resources: string, development: boolean
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('无法连接 Godot 画布。');
     const sessionId = randomUUID();
+    // 主窗口只负责驱动事件，作品始终在原分辨率的 SubViewport 中绘制。
     const args = ['--path', host.player, '--script', 'res://canvas.gd', '--audio-driver', 'Dummy', '--position', '-32000,-32000',
-      '--disable-render-loop', '--max-fps', '120', '--', String(address.port), sessionId];
+      '--resolution', '64x64', '--disable-vsync',
+      '--disable-render-loop', '--max-fps', '240', '--', String(address.port), sessionId];
     server.maxConnections = 1;
     child = new GodotPreviewProcess(executable, args, host.root);
     let detail = '';

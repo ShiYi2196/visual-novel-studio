@@ -105,6 +105,7 @@ function openWorkspaceSession(next: ProjectSession): ProjectSession {
   openedSession++;
   session = next;
   initialSession = Promise.resolve(next);
+  canvas.warmUp();
   return next;
 }
 let closeApproved = false;
@@ -705,7 +706,10 @@ function registerHandlers() {
   ipcMain.handle('studio:project-hub', async () => {
     const explicitProject = !app.isPackaged && process.env.VNS_PROJECT_PATH;
     const bypass = !app.isPackaged && process.env.VNS_SKIP_PROJECT_HUB === '1';
-    if (explicitProject || bypass) await (initialSession ??= loadInitial());
+    if (explicitProject || bypass) {
+      canvas.warmUp();
+      await (initialSession ??= loadInitial());
+    }
     const latest = await latestDraftWorkspace(app.getPath('userData')).catch(() => undefined);
     const recovery = latest && { name: latest.name, savedAt: latest.recovery.savedAt };
     return { recent: (await recentProjects.list()).filter(item => !templates.identify(item.path)), templates: await templates.list(), recovery, defaultDirectory: path.join(app.getPath('documents'), 'Visual Novel Studio'), ...((explicitProject || bypass) ? { direct: session } : {}) };
