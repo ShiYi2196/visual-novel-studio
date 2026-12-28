@@ -265,7 +265,9 @@ func _sync_scene_joystick() -> void:
 		return
 	var mode := _scene_world.pointer_mode()
 	var enabled := mode == "always" or (mode == "auto" and DisplayServer.is_touchscreen_available())
-	if (not enabled or not _scene_world.can_control() or _paused or _scene_input_blocked()
+	# 离屏剧情画布由隐藏窗口渲染，窗口焦点不应改变预览中的摇杆显隐。
+	var movable := _scene_world.movement_enabled() if get_viewport() is SubViewport else _scene_world.can_control()
+	if (not enabled or not movable or _paused or _scene_input_blocked()
 			or _clean or not is_visible_in_tree() or (not _exploring and (not _dialogue._has_line or not _dialogue.visible))):
 		_scene_joystick.hide()
 		return

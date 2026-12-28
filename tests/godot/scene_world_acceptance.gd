@@ -1,6 +1,7 @@
 extends SceneTree
 
 const PlayerScene = preload("res://main.tscn")
+const Stage = preload("res://stage.gd")
 const MotionTest = preload("res://scene_world_motion_test.gd")
 const Snapshot = preload("res://story_snapshot.gd")
 const GAMEPAD := 7
@@ -207,6 +208,7 @@ func _focus_change() -> void:
 	other.popup_centered(Vector2i(320, 120))
 	await _focus(other)
 	_check(not root.has_focus(), "没有将焦点切换到隔离窗口")
+	_check(not _player.stage._scene_joystick.visible, "游戏窗口失焦后仍显示场景摇杆")
 	_player.story.tick(0.5)
 	_boat(180, 240)
 	other.hide()
@@ -361,7 +363,29 @@ func _interrupt_controls(center: Vector2, right: Vector2) -> void:
 	_boat(180, 240)
 
 
+func _canvas_joystick() -> void:
+	var surface := SubViewport.new()
+	surface.size = root.size
+	root.add_child(surface)
+	var stage := Stage.new()
+	surface.add_child(stage)
+	stage.setup(_player.story._book, true)
+	var world := Stage.SceneWorld.new()
+	world.setup(_player.story._book)
+	world.enter(_player.story._scene_id)
+	world.set_enabled(true)
+	stage.bind_scene_world(world)
+	stage.say(_player.story._line, true)
+	stage.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(not world.can_control() and stage._scene_joystick.is_visible_in_tree(), "离屏画布失焦时应绘制摇杆并禁用实际输入")
+	world.set_enabled(false)
+	stage.set_reading("", "line", false, false)
+	_check(not stage._scene_joystick.visible, "禁止移动时离屏画布仍显示摇杆")
+	surface.free()
+
+
 func _controls() -> void:
+	_canvas_joystick()
 	var story = _player.story
 	var joystick: Control = _player.stage._scene_joystick
 	var area := joystick.get_global_rect()
