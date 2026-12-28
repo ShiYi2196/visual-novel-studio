@@ -10,6 +10,7 @@ import { createProject, projectSchema, type Project } from '../src/core/model';
 import { createPreviewActionExpander } from '../src/core/preview-actions';
 import { previewRoute } from '../src/core/preview-route';
 import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
+import { addUiObjectStageDisplay, insertUiObject } from '../src/core/ui-objects';
 import { createVisualObject } from '../src/core/visual-object';
 import { GodotCanvas } from '../src/desktop/godot-canvas';
 import { GodotCanvasStoryError, startCanvasProcess } from '../src/desktop/godot-canvas-process';
@@ -112,7 +113,8 @@ async function createFixture() {
       { id: 'morning', text: '天亮了。', actions: [background('blue')] },
       { id: 'sign', text: '岸上的标记。', actions: [group] },
       { id: 'sparkles', text: '灯火。', actions: [background('red'), { kind: 'hideVisual', instanceId: 'panel', wait: false }, sparks] },
-      { id: 'letters', text: '灯火。', actions: [{ kind: 'hideVisual', instanceId: 'sparks', wait: false }, letters] },
+      { id: 'letters', text: '灯火。', actions: [{ kind: 'hideVisual', instanceId: 'sparks', wait: false },
+        { ...letters, persistent: true }, { kind: 'pause', seconds: .8 }] },
       { id: 'image', text: '灯火。', actions: [{ kind: 'hideVisual', instanceId: 'letters', wait: false }, image] },
     ] },
     { ...base, id: 'island_ref', name: '孤岛参考', kind: 'passage', sceneId: 'island', next: 'end', lines: [
@@ -120,6 +122,9 @@ async function createFixture() {
     ] },
     { ...base, id: 'end', name: '结束', kind: 'end' },
   ];
+  project.ui.customPages.push({ id: 'display', name: '演出窗口', components: [], modal: true });
+  const screen = insertUiObject(project, 'display', undefined, { x: 0, y: 0, width: 1, height: 1 });
+  addUiObjectStageDisplay(project, 'display', screen.id);
   requireProjectFormat(project, pageAndBindingFormat(project));
   const file = path.join(fixture, 'project.vns.json');
   await fs.writeFile(file, JSON.stringify(project), { flag: 'wx' });
@@ -201,10 +206,19 @@ async function simultaneousSessions(project: Project) {
     assert.deepEqual(reused.pixels, east.pixels);
     await canvas.release(next);
     canvas.openProject();
-    const fresh = await canvas.render(request(canvas.start(), 'west'));
+    const newProject = canvas.start();
+    const fresh = await canvas.render(request(newProject, 'west'));
     assert.notEqual(fresh.processId, reused.processId);
     assert.deepEqual(fresh.pixels, west.pixels);
-    return { left: west.processId, right: east.processId, afterClose: changed.processId, references,
+    const embedded = await canvas.render({ sessionId: newProject, revision: 2, pageId: 'display', changes: [], states: {},
+      preview: { stage: { nodeId: 'shore', lineId: 'letters' } } });
+    const image = new PNG({ width: project.width, height: project.height });
+    image.data.set(embedded.pixels);
+    await fs.writeFile(path.join(output, 'embedded.png'), PNG.sync.write(image), { flag: 'wx' });
+    expectColor([...embedded.pixels.slice(0, 3)], colors.red);
+    const embeddedCenter = await particleCenter('embedded.png');
+    assert.ok(Math.abs(embeddedCenter - .5) < .08, '演出窗口首帧未在预期位置显示文字粒子');
+    return { left: west.processId, right: east.processId, afterClose: changed.processId, references, embeddedCenter,
       nextView: reused.processId, nextProject: fresh.processId };
   } finally {
     await canvas.stop();

@@ -19,6 +19,7 @@ class CanvasPage extends "res://stage_game_page.gd":
 	var by_id := {}
 	var lists: Array[SampleList] = []
 	var display: CanvasStory
+	var display_viewport: SubViewport
 
 	func populate(data: Dictionary) -> void:
 		for item: Dictionary in _items:
@@ -87,12 +88,12 @@ class CanvasPage extends "res://stage_game_page.gd":
 		var book: Variant = JSON.parse_string(FileAccess.get_file_as_string(sample.book))
 		if not book is Dictionary or book.get("version") != 1 or book.get("release", false) or book.has("quickSave"):
 			return "无法读取演出显示的剧情。"
-		var viewport := SubViewport.new()
-		viewport.disable_3d = true
-		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		add_child(viewport)
+		display_viewport = SubViewport.new()
+		display_viewport.disable_3d = true
+		display_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		add_child(display_viewport)
 		display = CanvasStory.new()
-		var result := display.sample(viewport, book, sample)
+		var result := display.sample(display_viewport, book, sample)
 		if result.has("error"):
 			return result.error
 		# 演出显示只承载场景本身，外层页面负责对白、按钮和常驻控件。
@@ -102,7 +103,7 @@ class CanvasPage extends "res://stage_game_page.gd":
 				layer.hide()
 		var item: Dictionary = by_id[sample.id]
 		var picture := TextureRect.new()
-		picture.texture = viewport.get_texture()
+		picture.texture = display_viewport.get_texture()
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if sample.fit == "cover" else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -229,10 +230,13 @@ func _serve() -> void:
 		if _page != null:
 			header.animated = _page.animated()
 		# 文字粒子的字形在首次绘制之后才能取样，再绘制一次得到实际粒子。
-		if _story != null and _story.rasterizing_text:
+		var refresh_display := _page != null and packet.has("sample") and _page.display.rasterizing_text
+		if refresh_display or (_story != null and _story.rasterizing_text):
 			_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 			RenderingServer.force_draw(false)
 			await process_frame
+			if refresh_display:
+				_page.display_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 		RenderingServer.force_draw(false)
 		var image := _surface.get_texture().get_image()

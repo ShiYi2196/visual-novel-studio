@@ -69,6 +69,7 @@ class CanvasEngine {
     });
   }
 
+  get starting() { return this.process === undefined; }
   get disconnected() { return this.process?.disconnected; }
 
   async close() {
@@ -95,8 +96,8 @@ class CanvasSession {
 
   detachEngine() {
     // 允许在引擎启动中、或剧情帧已完整收回后切换视图。页面媒体和在途绘制随原会话关闭。
-    if (this.previousKind === 'page' || this.pending && this.previousKind) return;
     const engine = this.engine;
+    if (!engine || this.previousKind === 'page' || (this.pending && !engine.starting)) return;
     this.engine = undefined;
     return engine;
   }
