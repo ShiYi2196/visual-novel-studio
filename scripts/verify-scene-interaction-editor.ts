@@ -21,7 +21,11 @@ async function openStage(page: Page) {
   await button(page.locator('.script-scroll'), '在舞台编辑 ' + sailRegion.name).click();
   const stage = stagePanel(page);
   await expect(stage).toBeVisible();
-  await expect(stage.locator('.stage-master img')).toHaveJSProperty('naturalWidth', 8);
+  const canvas = stage.locator('canvas.story-godot-canvas');
+  await expect(canvas).toBeVisible({ timeout: 25000 });
+  const sail = await canvas.evaluate((surface: HTMLCanvasElement) =>
+    [...surface.getContext('2d')!.getImageData(574, 194, 1, 1).data.slice(0, 3)]);
+  assert.ok(sail.every((value, i) => Math.abs(value - [45, 98, 170][i]) <= 12), '互动舞台的斜帆图像尚未加载');
   return stage;
 }
 

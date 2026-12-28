@@ -47,8 +47,11 @@ async function createFixture() {
   putLineCue(sheet, track.id, .1, background('green'));
   putLineCue(sheet, track.id, .3, { kind: 'storyCue', command: { operation: 'route', targetId: 'quay' } });
   const base = { sceneId: project.scenes[0].id, x: 0, y: 0 };
+  project.scenes[0].entryActions = [background('green')];
+  project.scenes.push({ id: 'island', chapterId: project.scenes[0].chapterId, name: '远岛', entryActions: [background('purple')] });
   const marker = { ...createVisualObject('solid'), instanceId: 'marker', color: '#18d048' };
   const group = { ...createVisualObject('group'), instanceId: 'panel', children: [marker] };
+  const sparks = { ...createVisualObject('particles'), instanceId: 'sparks', width: 1, height: 1 };
   project.entryId = 'start';
   project.nodes = [
     { ...base, id: 'start', name: '开始', kind: 'start', next: 'menu' },
@@ -104,6 +107,10 @@ async function createFixture() {
         } } },
       { id: 'morning', text: '天亮了。', actions: [background('blue')] },
       { id: 'sign', text: '岸上的标记。', actions: [group] },
+      { id: 'sparkles', text: '灯火。', actions: [background('red'), { kind: 'hideVisual', instanceId: 'panel', wait: false }, sparks] },
+    ] },
+    { ...base, id: 'island_ref', name: '孤岛参考', kind: 'passage', sceneId: 'island', next: 'end', lines: [
+      { id: 'island_line', text: '灯塔的旧照片。', actions: [] },
     ] },
     { ...base, id: 'end', name: '结束', kind: 'end' },
   ];
@@ -144,7 +151,22 @@ async function simultaneousSessions(project: Project) {
     const changed = await canvas.render(request(right, 'west', 2));
     assert.equal(changed.processId, east.processId);
     assert.deepEqual(changed.pixels, west.pixels);
-    return { left: west.processId, right: east.processId, afterClose: changed.processId };
+    const references: Record<string, number[]> = {};
+    let revision = 2;
+    for (const referenceId of ['west_bank', 'east_bank', '', 'island_ref', 'late', undefined]) {
+      const frame = await canvas.render({ kind: 'story', sessionId: right, revision: ++revision, time: 0,
+        completed: true, targetId: 'inspect', referenceId, routeChoices: {} });
+      assert.equal(frame.processId, east.processId);
+      references[referenceId ?? 'auto'] = [...frame.pixels.slice(0, 3)];
+    }
+    expectColor(references.west_bank, colors.red);
+    expectColor(references.east_bank, colors.blue);
+    expectColor(references.late, colors.blue);
+    expectColor(references.island_ref, colors.purple);
+    assert.notDeepEqual(references[''], colors.green);
+    assert.notDeepEqual(references[''], references.east_bank);
+    expectColor(references.auto, colors.red);
+    return { left: west.processId, right: east.processId, afterClose: changed.processId, references };
   } finally {
     await canvas.stop();
   }
@@ -169,7 +191,7 @@ async function run(project: Project) {
       let revision = 0;
       let pid: number | undefined;
       const frames: Record<string, unknown>[] = [];
-      type Options = Pick<GodotCanvasStoryRequest, 'visibility' | 'transitionAt' | 'completed'>;
+      type Options = Pick<GodotCanvasStoryRequest, 'visibility' | 'transitionAt' | 'completed' | 'draft'>;
       const draw = (targetId: string, lineId: string | undefined, time: number, route: ReturnType<typeof routeTo>, options?: Options) =>
         canvas.draw({ sessionId, revision: ++revision, kind: 'story', targetId, lineId, time }, { book, route, ...options }, width, height);
 
@@ -252,10 +274,22 @@ async function run(project: Project) {
       expectColor(isolated.rgb, colors.green);
       const sign = await sample('group', 'shore', 'sign', .5);
       expectColor(sign.rgb, colors.green);
+      const gesture = await sample('child-drag', 'shore', 'sign', .5, 'east', { draft: {
+        kind: 'visual', rootId: 'panel', instanceId: 'marker', x: .78, y: .5, scaleX: .25, scaleY: .5, rotation: 42,
+      } });
+      expectColor(gesture.rgb, colors.blue);
+      assert.equal((await sample('child-cancel', 'shore', 'sign', .5)).sha256, sign.sha256);
       for (const id of ['panel', 'marker']) {
         const hidden = await sample('hidden-' + id, 'shore', 'sign', .5, 'east', { visibility: { hiddenVisualObjects: [id] } });
         expectColor(hidden.rgb, colors.blue);
       }
+
+      const normal = await sample('sparkles', 'shore', 'sparkles', .45);
+      const narrowed = await sample('emission', 'shore', 'sparkles', .45, 'east', { draft: {
+        kind: 'emission', rootId: 'sparks', instanceId: 'sparks', x: .2, y: .3, width: .25, height: .25,
+      } });
+      assert.notEqual(narrowed.sha256, normal.sha256);
+      assert.equal((await sample('emission-cancel', 'shore', 'sparkles', .45)).sha256, normal.sha256);
 
       // 目标和台词确实存在，但选择东岸时无法进入西岸。请求直接送到 Godot，避免在预览寻路阶段提前结束。
       const impossible = routeTo(project, 'west_bank', 'west');

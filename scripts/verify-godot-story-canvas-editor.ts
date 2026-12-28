@@ -38,7 +38,7 @@ function signal(moving: boolean) {
 async function fixture({ projectFile, name }: DesktopAcceptanceFixture) {
   const project = createProject(name);
   await fs.mkdir(path.join(path.dirname(projectFile), 'assets'));
-  for (const [id, rgb] of Object.entries(backgrounds)) {
+  for (const [id, rgb] of Object.entries({ ...backgrounds, keeper: [255, 188, 24] })) {
     const png = new PNG({ width: 160, height: 90 });
     for (let i = 0; i < png.data.length; i += 4) png.data.set([...rgb, 255], i);
     const file = 'assets/' + id + '.png';
@@ -46,6 +46,8 @@ async function fixture({ projectFile, name }: DesktopAcceptanceFixture) {
     project.assets.push({ id, name: id, kind: 'image', path: file, width: png.width, height: png.height });
   }
   const background = (assetId: keyof typeof backgrounds) => ({ kind: 'background', assetId, transition: 'none' });
+  project.characters.push({ id: 'pilot', name: '领航员', color: '#ffbc18',
+    expressions: [{ id: 'idle', name: '平静', assetId: 'keeper' }] });
   const sheet = createLinePerformance('signal_sheet');
   putLineCue(sheet, addLineTrack(sheet, 'image').id, 0, signal(true));
   project.entryId = 'route';
@@ -64,8 +66,15 @@ async function fixture({ projectFile, name }: DesktopAcceptanceFixture) {
       { id: 'blue', text: '海岸。', actions: [background('coast')] },
       { id: 'green', text: '树林。', actions: [background('forest')] },
     ] },
-    { id: 'harbor', name: '港口', kind: 'passage', next: 'finish', lines: [
+    { id: 'harbor', name: '港口', kind: 'passage', next: 'inspect', lines: [
       { id: 'beacon', text: '信号灯停在港口上方。', actions: [background('coast'), signal(false)] },
+    ] },
+    { id: 'inspect', name: '灯塔', kind: 'interaction', prompt: '寻找领航员。', showHints: true, timeoutSeconds: 0,
+      hotspots: [{ id: 'pier', name: '查看码头', x: .1, y: .35, width: .21, height: .19, target: 'reply' }], cancel: 'finish' },
+    { id: 'reply', name: '领航员', kind: 'passage', next: 'finish', lines: [
+      { id: 'pilot_line', text: '从树林旁出发。', textPresentation: { placement: 'screen', x: .5, y: .2, width: .5 },
+        actions: [background('forest'), { kind: 'show', characterId: 'pilot', expressionId: 'idle', instanceId: '2',
+          x: .25, y: .61, scale: 1, layer: 5, transition: 'none', lifetime: 'line' }] },
     ] },
     { id: 'finish', name: '结束', kind: 'end' },
   ].map((node, index) => nodeSchema.parse({ ...node, sceneId: project.scenes[0].id, x: 260 * index, y: 120 }));
@@ -153,6 +162,12 @@ async function box(locator: Locator) {
   const rect = await locator.boundingBox();
   assert.ok(rect, '控件不可见 ' + locator);
   return rect;
+}
+
+async function checkKeeper(canvas: Locator, x: number, present: boolean) {
+  const rgb = await canvas.evaluate((surface: HTMLCanvasElement, x) =>
+    [...surface.getContext('2d')!.getImageData(x * surface.width, .55 * surface.height, 1, 1).data.slice(0, 3)], x);
+  assert.deepEqual(rgb, present ? [255, 188, 24] : backgrounds.forest);
 }
 
 interface ScrubAxis {
@@ -318,15 +333,78 @@ async function run(context: DesktopAcceptanceContext) {
     assert.ok(Math.abs(x - area.x - area.width * .65) < 2 && Math.abs(y - area.y - area.height * .34) < 2);
     await page.mouse.move(x, y);
     await page.mouse.down();
-    try { await page.mouse.move(x - area.width * .2, y, { steps: 6 }); }
-    finally { await page.mouse.up(); }
-    const changed = await readFrame(beacon, before.time, before.revision);
+    let drag;
+    try {
+      await page.mouse.move(x - area.width * .2, y);
+      drag = await readFrame(beacon, before.time, before.revision);
+      assert.equal(drag.pid, before.pid);
+      checkSignal(drag.image, .45);
+      await expect(page.locator('.dirty-dot')).toHaveCount(0);
+      await capture('03a-object-preview-dark');
+    } finally { await page.mouse.up(); }
+    const changed = await readFrame(beacon, before.time, drag.revision);
     checkSignal(changed.image, .45);
     await capture('03a-object-drag-dark');
     await button(page, '撤销').click();
     const undo = await readFrame(beacon, before.time, changed.revision);
     assert.equal(undo.image.rgba, before.image.rgba);
-    evidence.stageDrag = { before: before.image, changed: changed.image, undo: undo.image };
+    evidence.stageDrag = { before: before.image, drag: drag.image, changed: changed.image, undo: undo.image };
+    if (await edit.getAttribute('aria-pressed') === 'true') await edit.click();
+  });
+  await check('互动参考可选回复段和无参考，回到自动时恢复原画面，仅本句角色不带入互动', async () => {
+    await button(page.locator('.script-scroll'), '在舞台编辑 查看码头').click();
+    const reference = field(stage, '参考演出');
+    const canvas = canvasFor(stage, 'inspect', '');
+    const auto = await readFrame(canvas);
+    checkBackground(auto.image, 'coast');
+    await reference.selectOption('reply');
+    const manual = await readFrame(canvas, undefined, auto.revision);
+    checkBackground(manual.image, 'forest');
+    await checkKeeper(canvas, .25, false);
+    await capture('03b-interaction-reference');
+    await reference.selectOption('');
+    const blank = await readFrame(canvas, undefined, manual.revision);
+    assert.notDeepEqual(blank.image.background, manual.image.background);
+    assert.notDeepEqual(blank.image.background, auto.image.background);
+    await reference.selectOption(':automatic');
+    const restored = await readFrame(canvas, undefined, blank.revision);
+    assert.equal(restored.image.rgba, auto.image.rgba);
+    assert.ok([manual, blank, restored].every(frame => frame.pid === auto.pid));
+    await expect(page.locator('.dirty-dot')).toHaveCount(0);
+    evidence.references = { auto: auto.image, manual: manual.image, blank: blank.image, restored: restored.image };
+    await button(stage, '编辑舞台').click();
+  });
+  await check('松手前检查编号角色和画面文字的 Godot 画面，按 Esc 取消逐像素恢复', async () => {
+    await focus('pilot_line');
+    const canvas = canvasFor(stage, 'reply', 'pilot_line');
+    const before = await readFrame(canvas);
+    await checkKeeper(canvas, .25, true);
+    const edit = button(stage, '编辑舞台');
+    if (await edit.getAttribute('aria-pressed') !== 'true') await edit.click();
+    for (const [name, handle] of [['actor', stage.locator('[data-character-id="pilot"][data-instance-id="2"]')],
+      ['text', stage.locator('[data-text-placement="screen"]')]] as const) {
+      const area = await box(canvas), rect = await box(handle);
+      const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      const initial = await readFrame(canvas);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(x + area.width * .2, y);
+        const moved = await readFrame(canvas, undefined, initial.revision);
+        assert.equal(moved.pid, before.pid);
+        assert.notEqual(moved.image.rgba, before.image.rgba);
+        if (name === 'actor') {
+          await checkKeeper(canvas, .25, false);
+          await checkKeeper(canvas, .45, true);
+        }
+        await capture('03c-' + name + '-preview');
+        await page.keyboard.press('Escape');
+        const restored = await readFrame(canvas, undefined, moved.revision);
+        assert.equal(restored.image.rgba, initial.image.rgba);
+        evidence[name + 'Cancel'] = { initial: initial.image, draft: moved.image, restored: restored.image };
+      } finally { await page.mouse.up(); }
+    }
+    await expect(page.locator('.dirty-dot')).toHaveCount(0);
     if (await edit.getAttribute('aria-pressed') === 'true') await edit.click();
   });
   await check('本句演出标尺往返拖动，在原句时域计入前置停顿', async () => {
