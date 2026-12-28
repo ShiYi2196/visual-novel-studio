@@ -229,7 +229,14 @@ export class ExtensionWindowController {
       if (!editor || editor.isDestroyed() || editor.webContents.isDestroyed()) throw new Error('主编辑器已关闭。');
       const cancelKey = action.kind === 'editor-plugin-run' ? editorPluginCancelKeySchema.parse(rawCancelKey) : undefined;
       return new Promise<ExtensionWindowResult>(resolve => {
-        const id = this.actions.start(action.kind, resolve, cancelKey);
+        const id = this.actions.start(action.kind, result => {
+          resolve(result);
+          if (action.kind === 'open-workspace' && result.status === 'completed' && !editor.isDestroyed()) {
+            if (editor.isMinimized()) editor.restore();
+            editor.show();
+            editor.focus();
+          }
+        }, cancelKey);
         try { editor.webContents.send('studio:extensions-window-action', { id, action }); }
         catch { this.actions.finish(id, { status: 'failed', message: '无法向主编辑器发送操作，请重新打开扩展窗口。' }); }
       });

@@ -10,7 +10,7 @@ import { editorPluginManifestFile, editorPluginManifestSchema, type EditorPlugin
 import type { ExtensionWindowAction, ExtensionWindowContext, ExtensionWindowResult } from '../src/core/extension-window';
 import type { Project } from '../src/core/model';
 import { sameProjectValue } from '../src/core/project-history';
-import { parseProject, saveProject } from '../src/desktop/project-store';
+import { loadProject, saveProject } from '../src/desktop/project-store';
 import { editorPluginFixtureChapterName, editorPluginFixtureId, editorPluginFixtureImage, editorPluginFixtureImportedText, editorPluginFixtureName, editorPluginFixtureProjectName, editorPluginFixtureText, editorPluginsCode, editorPluginsManifest, editorPluginsProject } from '../tests/fixtures/editor-plugins';
 import { installedExecutable, launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
@@ -104,14 +104,16 @@ async function previewBridge(commandId: string, values: EditorPluginValues = {})
 }
 
 async function cleanContext() {
-  await expect.poll(async () => (await current()).blockedReason, { timeout: 30_000 }).toBe('');
-  assert.equal((await current()).canSave, false);
+  await expect.poll(async () => {
+    const { blockedReason, canSave } = await current();
+    return { blockedReason, canSave };
+  }, { timeout: 30_000 }).toEqual({ blockedReason: '', canSave: false });
 }
 
 async function save() {
-  if ((await current()).canSave) await button(extension!, '保存作品并刷新').click();
+  if ((await current()).canSave) await button(extension!, '保存作品').click();
   await cleanContext();
-  saved = parseProject(JSON.parse(await fs.readFile(projectFile, 'utf8'))).project;
+  saved = (await loadProject(projectFile, undefined, null)).project;
   assert.ok(sameProjectValue(saved, (await current()).project), '保存后的作品必须等同于主编辑器当前内容。');
 }
 
@@ -168,7 +170,7 @@ async function openEditor() {
   extension.on('dialog', dialog => { rendererErrors.push('意外脚本提示：' + dialog.message()); void dialog.dismiss(); });
   await extension.evaluate('globalThis.__name = value => value');
   await expect(manager()).toBeVisible();
-  await openExtensionDisclosure(manager(), '更多操作'); await button(extension, '编辑器工具').click(); await expect(browser()).toBeVisible();
+  await button(extension, '编辑器工具').click(); await expect(browser()).toBeVisible();
   await cleanContext();
 }
 
@@ -235,7 +237,7 @@ try {
   process.env.VNS_CONTENT_ROOT = content; delete process.env.VNS_TEST_ROOT; process.env.TEMP = temporary; process.env.TMP = temporary;
   await fs.writeFile(path.join(scratch, 'project/assets/background.png'), editorPluginFixtureImage);
   await saveProject(projectFile, editorPluginsProject());
-  original = parseProject(JSON.parse(await fs.readFile(projectFile, 'utf8'))).project; saved = original;
+  original = (await loadProject(projectFile, undefined, null)).project; saved = original;
   first = await source('1.0.0'); second = await source('1.0.1'); sourceBytes = await fs.readFile(first.file);
   const html = await fs.readFile(path.join(root, 'dist/index.html'), 'utf8');
   const built = ['dist/index.html', 'dist-desktop/main.cjs', 'dist-desktop/preload.cjs', 'dist-desktop/editor-plugin-worker.cjs', ...[...html.matchAll(/(?:src|href)="(\.\/assets\/[^"?#]+\.(?:js|css))"/g)].map(match => 'dist/' + match[1].slice(2))];
@@ -255,12 +257,13 @@ try {
 
   await check('启用确认展示作者与内容指纹，取消保持停用', 'desktop', async () => {
     await response(1); await button(browser(), '启用工具…').click();
+    await expect(browser()).toContainText('已取消，启用状态保持不变');
     await expect.poll(async () => (await info()).enabled).toBe(false);
     await response(0); await button(browser(), '启用工具…').click();
     await expect.poll(async () => (await info()).enabled).toBe(true);
     await expect(button(browser(), '运行并预览')).toBeEnabled();
     const probe = await app!.evaluate(() => (globalThis as typeof globalThis & { __editorPluginProbe: NativeProbe }).__editorPluginProbe);
-    assert.equal(probe.messages.length, 2);
+    assert.deepEqual(probe.messages.map(item => item.response), [1, 0]);
     for (const message of probe.messages) {
       assert.ok(message.owner.endsWith('#extensions')); assert.match(message.detail, /本机隔离验收作者/);
       assert.ok(message.detail.includes((await info()).fingerprint)); assert.match(message.detail, /账户|权限/);
@@ -283,7 +286,7 @@ try {
     await selectCommand('import_text'); await runUi();
     await expect(review()).toContainText(editorPluginFixtureChapterName);
     assert.ok(sameProjectValue((await current()).project, original));
-    assert.deepEqual(parseProject(JSON.parse(await fs.readFile(projectFile, 'utf8'))).project, original);
+    assert.deepEqual((await loadProject(projectFile, undefined, null)).project, original);
     await applyButton().click();
     await expect.poll(async () => (await current()).project.chapters.length).toBe(original.chapters.length + 1);
     const updated = (await current()).project, chapter = updated.chapters.find(item => item.name === editorPluginFixtureChapterName);
@@ -464,7 +467,7 @@ try {
     await expect(settings.locator('[data-library-preview-versions]')).toHaveText('1 个');
     await button(settings, '复制并切换').click();
     await expect(settings.locator('[data-library-current]')).toHaveText(destination);
-    await button(settings, '完成').click(); await openExtensionDisclosure(manager(), '更多操作'); await button(extension!, '编辑器工具').click();
+    await button(settings, '完成').click(); await button(extension!, '编辑器工具').click();
     const after = await info(); assert.ok(after.directory.toLowerCase().startsWith((destination + path.sep).toLowerCase()));
     assert.equal(after.fingerprint, before.fingerprint); assert.equal(after.enabled, true);
     assert.deepEqual(await fs.readFile(path.join(after.directory, 'main.cjs')), await fs.readFile(path.join(before.directory, 'main.cjs')));

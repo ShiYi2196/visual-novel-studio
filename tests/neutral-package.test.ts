@@ -174,6 +174,8 @@ test('默认发行保留玩法扩展，排除原作模板、本机扩展及退�
     'godot/project.godot', 'godot/main.tscn', 'godot/player.gd', 'godot/story.gd',
     'godot/tools/canvas.gd', 'godot/tools/canvas_story.gd', 'godot/tools/pack.gd',
     'extensions/studio.base-1.1.0/extension.vns.json',
+    'extensions/studio.card-catalog-1.0.0/extension.vns.json',
+    'extensions/studio.card-catalog-1.0.0/assets/dawn.png',
     'extensions/studio.tide-archive-1.2.0/extension.vns.json',
   ]) {
     assert.equal(included(resourcePath), true, resourcePath);

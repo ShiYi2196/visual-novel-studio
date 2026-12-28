@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { projectDraftSchema } from './project-draft-schema';
 import { extensionCommandSchema, extensionManifestSchema } from './extensions';
+import { localExtensionId, packageIdSchema } from './extension-state';
 import { extensionMetadataSchema, extensionSelectionSchema } from './extension-authoring';
 import { extensionMountRequestSchema } from './extension-mount';
 import { editorPluginInfoSchema, editorPluginManifestSchema, editorPluginPreviewSchema, editorPluginValuesSchema } from './editor-plugin-schema';
@@ -16,6 +17,7 @@ const identity = { sessionKey: z.string().min(1), revision: z.number().int().non
 export const editorPluginCancelKeySchema = z.string().uuid();
 export const extensionWindowActionSchema = z.discriminatedUnion('kind', [
   z.object({ ...identity, kind: z.literal('save') }),
+  z.object({ ...identity, kind: z.literal('open-workspace'), packageId: packageIdSchema, resourceId: localExtensionId }),
   z.object({ ...identity, kind: z.literal('apply'), command: extensionCommandSchema, manifest: extensionManifestSchema.optional(), mount: extensionMountRequestSchema.optional() }),
   z.object({ ...identity, kind: z.literal('export'), selection: extensionSelectionSchema, metadata: extensionMetadataSchema }),
   z.object({ ...identity, kind: z.literal('development-settings'), selection: extensionSelectionSchema, metadata: extensionMetadataSchema }),

@@ -42,6 +42,10 @@ export function setExtensionMenuVisible(projectId: string, packageId: string, vi
 
 export function useExtensionCapabilities(project: Project) {
   const preference = useSyncExternalStore(subscribe, () => readPreference(project.id), () => null);
+  return readExtensionCapabilities(project, preference);
+}
+
+export function readExtensionCapabilities(project: Project, preference = readPreference(project.id)) {
   const cached = snapshots.get(project);
   if (cached && cached.preference === preference) return cached.registry;
   const registry = installedExtensionCapabilities(project, hiddenPackages(preference));

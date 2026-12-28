@@ -45,6 +45,7 @@ import type { ExportSettingsEdits } from './ExportSettingsPanel';
 import { NumericEditContext } from './NumericEditContext';
 import { EditorPageMenu } from './EditorPageMenu';
 import { EditorPageNavigationContext, fallbackEditorPageId } from './editor-page-navigation';
+import { readExtensionCapabilities } from './useExtensionCapabilities';
 import { GamePresetLibrary } from './lazy-preset-editors';
 import { useWorkspaceNavigation } from './useWorkspaceNavigation';
 import { availableEditorPageIds } from './workspace-navigation-state';
@@ -771,6 +772,11 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     if (action.sessionKey !== context.sessionKey || action.revision !== context.revision || history.getProject() !== context.project) throw new Error('作品已变化，请重新核对影响预览。');
     if (extensionLock.current || operation.current || closingRef.current) throw new Error('主编辑器正在处理其他操作，请稍后再试。');
     if (action.kind === 'save' ? !context.canSave : !!context.blockedReason) throw new Error(context.blockedReason || '当前作品无需保存。');
+    if (action.kind === 'open-workspace') {
+      if (document.querySelector('dialog:modal, [aria-modal="true"]')) throw new Error('请先完成主编辑器中的对话框操作。');
+      openExtensionWorkspace(action.packageId, action.resourceId);
+      return { status: 'completed' };
+    }
     extensionLock.current = true;
     flushSync(() => setExtensionProcessing(true));
     try {
@@ -1202,6 +1208,21 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
     workspaceNavigation.openEditorPage(id, presetId);
     setLibrary('editorPages'); setView('script'); setSettings(false); setResource(undefined);
     return true;
+  };
+  const openExtensionWorkspace = (packageId: string, resourceId: string) => {
+    const current = history.getProject();
+    const owner = current.extensions?.installed.find(item => item.id === packageId);
+    const resource = owner?.resources.find(item => item.id === resourceId);
+    if (resource?.kind === 'dataTable' && owner?.idMap[resourceId] === resource.projectId && current.dataTables?.some(table => table.id === resource.projectId)) {
+      openTable(resource.projectId);
+      return;
+    }
+    const entries = readExtensionCapabilities(current).byPackage.get(packageId);
+    const entry = entries?.find(item => item.resourceId === resourceId && item.visible);
+    if (!entry || (entry.kind !== 'editorPage' && entry.kind !== 'gamePreset')) throw new Error('此扩展入口已隐藏或不可用，请重新检查已添加的内容。');
+    const pageId = entry.kind === 'editorPage' ? entry.projectId : fallbackEditorPageId;
+    if (!openEditorPage(pageId, entry.kind === 'gamePreset' ? entry.projectId : undefined)) throw new Error('此编辑页已更改，请重新打开扩展。');
+    setContentOpen(false);
   };
   const openGameRuntime = (target?: GameRuntimeTarget) => {
     workspaceNavigation.openRuntime();
@@ -2576,7 +2597,8 @@ export default function App({ initialSession }: { initialSession?: ProjectSessio
         </div>
       </section>
     </WorkbenchDialog>}
-    {extensionDialog && <ExtensionManager project={extensionProject} studio={studio} onApply={applyExtension} onClose={closeExtensions} initialPackageId={initialExtensionId} />}
+    {extensionDialog && <ExtensionManager project={extensionProject} studio={studio} onApply={applyExtension} onClose={closeExtensions} initialPackageId={initialExtensionId}
+      onOpenWorkspace={async (packageId, resourceId) => { openExtensionWorkspace(packageId, resourceId); closeExtensions(); }} />}
     </EditorPageNavigationContext.Provider></StoryPlaybackLocateContext.Provider></AssetImportContext.Provider></StoryAssetSessionContext.Provider>
     </GameRuntimeNavigation.Provider></RuntimeParameterObservation.Provider></ParameterNavigation.Provider>
     </OfficialBaseContext.Provider>

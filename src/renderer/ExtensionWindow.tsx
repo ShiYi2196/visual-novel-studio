@@ -80,6 +80,10 @@ export function ExtensionWindow() {
   return <ExtensionManager key={context.sessionKey} project={context.project} studio={bridge} standalone
     blockedReason={error || context.blockedReason} canSave={!error && context.canSave} navigation={navigation}
     onSave={async () => (await request({ kind: 'save' })).message ?? ''}
+    onOpenWorkspace={async (packageId, resourceId) => {
+      const result = await request({ kind: 'open-workspace', packageId, resourceId });
+      if (result.status !== 'completed') throw new Error(result.message || '打开编辑页已取消。');
+    }}
     onApply={async (command, manifest, mount) => {
       const result = await request({ kind: 'apply', command, manifest, mount });
       if (result.status !== 'completed') throw new Error(result.message || '扩展操作已取消。');
