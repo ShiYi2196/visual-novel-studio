@@ -138,21 +138,57 @@ async function box(locator: Locator): Promise<Box> {
   return bounds;
 }
 
+const motionCanvas = (scope: Locator) => scope.locator(`.ui-motion-viewport canvas.ui-godot-canvas:visible[data-page-id="${pageId}"]`);
+
 async function artwork(scope: Locator, subject: Subject) {
-  const image = rendered(scope, subject.image), caption = rendered(scope, subject.caption);
-  await expect(image.locator(`[data-ui-image-source="${subject.asset}"]`)).toBeVisible();
-  await expect(caption.locator('.ui-text-content')).toHaveText(subject.text);
-  const [root, skin, child, text, glyphs] = await Promise.all([
-    box(rendered(scope, subject.id)), box(image), box(rendered(scope, subject.child)), box(caption),
-    caption.locator('.ui-text-content').evaluate(element => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      const { x: left, y: top, width, height } = range.getBoundingClientRect();
-      return { x: left, y: top, width, height };
-    }),
-  ]);
-  assert.ok(glyphs.width > 0 && glyphs.height > 0, '子对象文字没有绘制范围。');
-  return { root, skin, child, text, glyphs };
+  const surface = motionCanvas(scope);
+  await expect(surface).toBeVisible({ timeout: 25000 });
+  // 命中层随指针立即更新，等 Godot 的色带边界和文字像素追上同一帧。
+  const measure = () => surface.evaluate((element: HTMLCanvasElement, { subject, ink }) => {
+    const layer = element.closest('.ui-motion-viewport')!;
+    function bounds(id: string) {
+      const hit = layer.querySelector('[data-animation-preview="' + CSS.escape(id) + '"]');
+      if (!hit) return;
+      const { x, y, width, height } = hit.getBoundingClientRect();
+      if (width && height) return { x, y, width, height };
+    }
+    const { colors } = subject;
+    const root = bounds(subject.id), skin = bounds(subject.image), child = bounds(subject.child), text = bounds(subject.caption);
+    if (!root || !skin || !child || !text) return;
+    const rect = element.getBoundingClientRect(), sx = element.width / rect.width, sy = element.height / rect.height;
+    const left = Math.round((skin.x - rect.x) * sx), top = Math.round((skin.y - rect.y) * sy);
+    const width = Math.round(skin.width * sx), height = Math.round(skin.height * sy);
+    const pixels = element.getContext('2d')!.getImageData(0, 0, element.width, element.height).data;
+    function matches(x: number, y: number, color: Color, tolerance = 10) {
+      if (x < 0 || x >= element.width || y < 0 || y >= element.height) return false;
+      const offset = (y * element.width + x) * 4;
+      return pixels[offset + 3] >= 245 && color.every((channel, index) => Math.abs(pixels[offset + index] - channel) <= tolerance);
+    }
+    const stripX = left + Math.round(width * .075), faceY = top + Math.round(height * .12);
+    // 共享预设会把船的右边缘放大到画布外。检查最后一个可见像素，避免越界读到下一行。
+    const right = Math.min(left + width, element.width);
+    if (!matches(left + 2, faceY, colors[1]) || matches(left - 3, faceY, colors[1])
+      || !matches(right - 3, faceY, colors[0]) || matches(right + 2, faceY, colors[0])
+      || !matches(stripX, top + 2, colors[1]) || matches(stripX, top - 3, colors[1])
+      || !matches(stripX, top + height - 3, colors[2]) || matches(stripX, top + height + 2, colors[2])) return;
+    const x0 = Math.floor((text.x - rect.x) * sx), y0 = Math.floor((text.y - rect.y) * sy);
+    let minX = element.width, minY = element.height, maxX = 0, maxY = 0, count = 0;
+    for (let y = y0; y < y0 + text.height * sy; y++) for (let x = x0; x < x0 + text.width * sx; x++) {
+      if (!matches(x, y, ink, 35)) continue;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      count++;
+    }
+    if (count < 32) return;
+    const glyphs = { x: rect.x + minX / sx, y: rect.y + minY / sy, width: (maxX - minX + 1) / sx, height: (maxY - minY + 1) / sy };
+    return { root, skin, child, text, glyphs };
+  }, { subject, ink });
+  let painted: Awaited<ReturnType<typeof measure>>;
+  await expect.poll(async () => painted = await measure(), {
+    timeout: 10000, intervals: [16, 32, 64], message: subject.name + '的 Godot 底图与子文字应对齐命中层',
+  }).toBeDefined();
+  assert.ok(painted);
+  return painted;
 }
 type Artwork = Awaited<ReturnType<typeof artwork>>;
 
@@ -237,8 +273,10 @@ async function verifyDockGeometry(context: DesktopAcceptanceContext, baseline: P
     await picker.selectOption(clip.id);
     await expect(picker).toHaveValue(clip.id);
     await expect(button(timeline, '新建页面动画')).toBeEnabled();
-    await expect(surface.locator(`[data-animation-preview="${beacon.caption}"] .ui-text-content`)).toHaveText(beacon.text);
-    await expect(surface.locator('.ui-text-content:visible').filter({ hasText: beacon.text })).toHaveCount(1);
+    await artwork(surface, beacon);
+    await expect(surface.locator('canvas.ui-godot-canvas')).toHaveCount(1);
+    await expect(motionCanvas(surface)).toHaveAttribute('data-process-id', /^[1-9][0-9]*$/);
+    await expect(surface.locator('.ui-motion-content, .ui-text-content, [data-ui-image-source], [data-component-id]')).toHaveCount(0);
     await sameDesign();
     await expect(divider).toHaveAttribute('aria-orientation', 'horizontal');
     const height = async () => (await box(timeline)).height;
@@ -320,6 +358,49 @@ async function dragPlayhead(page: Page, sheet: Locator, lane: Locator, from: num
     await page.keyboard.up('Shift');
   }
   return Number(await slider.getAttribute('aria-valuenow'));
+}
+
+async function verifyGodotScrub(page: Page, sheet: Locator, lane: Locator, earlier: number, later: number) {
+  const slider = sheet.getByRole('slider', { name: /^(动画播放头|预设预演播放头)$/ });
+  const start = Number(await slider.getAttribute('aria-valuenow'));
+  const zoom = (await box(lane)).width / Number(await slider.getAttribute('aria-valuemax'));
+  const offset = (time: number) => ({ x: (time - start) * zoom, y: 0 });
+  const surface = motionCanvas(canvas(page));
+  let revision = 0;
+  const read = async (expected: number) => {
+    await expect.poll(async () => Math.abs(Number(await slider.getAttribute('aria-valuenow')) - expected)).toBeLessThan(.012);
+    const time = await slider.getAttribute('aria-valuenow');
+    assert.ok(time);
+    await expect(surface).toHaveAttribute('data-time', time, { timeout: 10000 });
+    const frame = await surface.evaluate((element: HTMLCanvasElement) => ({
+      pid: Number(element.dataset.processId), revision: Number(element.dataset.revision), time: Number(element.dataset.time),
+      png: element.toDataURL(),
+    }));
+    assert.ok(frame.pid > 0 && frame.revision > revision && frame.time === Number(time));
+    revision = frame.revision;
+    return { time: frame.time, pid: frame.pid, revision, sha256: sha256(frame.png) };
+  };
+  const initial = await read(start);
+  await page.keyboard.down('Shift');
+  try {
+    return await dragHeld(page, slider.locator('.timeline-scrub-grip'), offset(earlier), async move => {
+      const backward = await read(earlier);
+      await move(offset(later));
+      const forward = await read(later);
+      await move(offset(earlier));
+      const repeated = await read(earlier);
+      await move(offset(start));
+      const restored = await read(start);
+      const frames = [initial, backward, forward, repeated, restored];
+      assert.ok(frames.every(frame => frame.pid === initial.pid), '拖动播放头期间应复用同一 Godot 进程。');
+      assert.equal(new Set(frames.map(frame => frame.sha256)).size, 3, '三个采样时刻应绘制不同画面。');
+      assert.equal(repeated.sha256, backward.sha256, '反向拖回同一时刻应逐像素复现画面。');
+      assert.equal(restored.sha256, initial.sha256, '播放头归位应恢复初始画面。');
+      return frames;
+    });
+  } finally {
+    await page.keyboard.up('Shift');
+  }
 }
 
 async function assertPosition(scope: Locator, subject: Subject, position: Shift) {
@@ -459,6 +540,10 @@ async function verifyPresets(context: DesktopAcceptanceContext, design: UiCompon
     await scaleKey(page).press('Delete');
     await expect(switchScope.locator('[data-animation-track="scaleX"] [data-animation-key]')).toHaveCount(3);
     await captureArtwork(context, '05-preset-dark-official-real-beacon', beacon, await sampledScale(page, beacon, 1.035));
+    await expect(canvas(page).locator('canvas.ui-godot-canvas')).toHaveCount(1);
+    await expect(canvas(page).locator('.ui-motion-content, .ui-text-content, [data-ui-image-source], [data-component-id]')).toHaveCount(0);
+    context.evidence.presetGodotFrames = await verifyGodotScrub(page, switchScope.locator('[data-ui-motion-timeline="preset"]'),
+      switchScope.locator('[data-animation-track="scaleX"] .ui-motion-lane'), .08, .23);
     await selectSubject(page, vessel);
     await scaleKey(page).click();
     await expect(field(designerWorkspace(page), '预设预览对象')).toHaveValue(vessel.id);
@@ -701,6 +786,7 @@ export const acceptance: DesktopAcceptanceModule = {
       const position = await dragPlayhead(page, sheet(), xRow().locator('.ui-motion-lane'), 0, at);
       const partial = (terminalX - beacon.x) * position / duration;
       await verifyShift(workspace(), beacon, before, { x: partial * stage.width, y: 0 });
+      context.evidence.pageGodotFrames = await verifyGodotScrub(page, sheet(), xRow().locator('.ui-motion-lane'), .36, 1.4);
       await expect(button(workspace(), '播放预览')).toBeVisible();
       await expect(saveState()).toHaveAttribute('data-unsaved', 'false');
       await expect(undo()).toBeDisabled();

@@ -3,7 +3,8 @@ import { uiSelectionRoots } from '../core/ui-arrange';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { editableUiComponent, localUiComponents, uiComponentLimit, type Project, type UiComponent } from '../core/model';
-import { reparentUiComponent, resolveUiHierarchy, uiSubtreeIds } from '../core/ui-hierarchy';
+import { reparentUiComponent, uiSubtreeIds } from '../core/ui-hierarchy';
+import type { UiCanvasRow } from '../core/ui-canvas-table';
 import { removeUiObjects } from '../core/ui-hierarchy-edit';
 import { detachUiPrefabInstance } from '../core/ui-prefab';
 import { systemInstancesToUnpack } from '../core/ui-system-prefab-placement';
@@ -13,10 +14,10 @@ import { captureUiSelection, pasteUiSelection, type UiSelectionClipboard } from 
 import type { Commit } from './editor';
 import type { useUiViewport } from './useUiViewport';
 
-export function useUiEditorCommands({ project, components, designComponents = components, page, customPageId, selectedId, selectedIds, select, selectMany, nudge, commit, canEdit, viewport, enabled, visible, partOwners, partEditing, makePrefab }: {
+export function useUiEditorCommands({ project, components, designComponents = components, page, customPageId, selectedId, selectedIds, select, selectMany, nudge, commit, canEdit, viewport, enabled, rows, partOwners, partEditing, makePrefab }: {
   project: Project; components: UiComponent[]; page: UiComponent['page']; customPageId?: string; selectedId?: string;
   designComponents?: UiComponent[];
-  selectedIds: string[]; selectMany: (ids: readonly string[]) => void; nudge: (delta: { x: number; y: number }) => void; visible: (component: UiComponent) => boolean;
+  selectedIds: string[]; selectMany: (ids: readonly string[]) => void; nudge: (delta: { x: number; y: number }) => void; rows: readonly UiCanvasRow[];
   select: (id?: string) => void; commit: Commit; canEdit: (id: string) => boolean; enabled: boolean;
   viewport: ReturnType<typeof useUiViewport>;
   partOwners: ReadonlyMap<string, string>;
@@ -30,7 +31,6 @@ export function useUiEditorCommands({ project, components, designComponents = co
   const [error, setError] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
   const menuReturnFocus = useRef<HTMLElement | null>(null);
-  const rows = resolveUiHierarchy(designComponents, { design: true, viewport: project, visible });
   const actionIds = (id: string) => uiSelectionRoots(components, selectedIds.includes(id) ? selectedIds : [id]);
   const copiedCount = (id: string) => uiSubtreeIds(components, actionIds(id)).size;
   const local = page === 'custom' ? project.ui.customPages.find(p => p.id === customPageId)?.components ?? [] : localUiComponents(project.ui);

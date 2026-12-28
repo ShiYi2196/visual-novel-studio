@@ -3,6 +3,8 @@ import { canvasCollections, supportsCanvasPage, type GodotCanvasPageRequest } fr
 import { dataTableProblems, referencedDataTables } from '../core/data-table';
 import { linePlaybackPlan, linePreviewSnapshot } from '../core/line-preview';
 import { applyUiRectChanges } from '../core/ui-arrange';
+import { uiAnimationProperties } from '../core/ui-animation';
+import { applyUiPropertySnapshot, uiProperties } from '../core/ui-properties';
 import { confirmationMessageInputId } from '../core/ui-confirmation';
 import { resolveUiDesignControllerPage } from '../core/ui-design-page-preview';
 import { uiSubtreeIds } from '../core/ui-hierarchy';
@@ -16,6 +18,7 @@ import { uiTablePage } from '../core/ui-table-repeat';
 import { uiPageInputValues, uiPageInterface, uiPageParameterDefault } from '../core/ui-page-interface';
 import { resolveUiPageOpening } from '../core/ui-page-opening';
 import { canvasCollection, sampleRecords } from './godot-canvas-lists';
+import { canvasSystemWidgets } from './godot-canvas-system';
 import { projectDataTables } from './godot-data-tables';
 import { godotHudProjection } from './godot-hud';
 import { projectGodotPage, type GodotUiAction } from './godot-ui-page';
@@ -24,6 +27,33 @@ import type { GodotMediaRequest } from './godot-visuals';
 
 const actions = new Set<GodotUiAction>(['return', 'close']);
 type Preview = NonNullable<GodotCanvasPageRequest['preview']>;
+
+/** 姿势与试色是设计器的短期覆盖值。先改局部属性，再由游戏的布局解析父级变换、裁切与透明度。 */
+function previewComponents(components: UiComponent[], { motion, colors, tooltipId }: Preview) {
+  if (!motion?.poses.length && !colors?.length && !tooltipId) return components;
+  const poses = new Map(motion?.poses.map(pose => [pose.componentId, pose.values]));
+  const swatches = new Map(colors?.map(color => [color.id, color]));
+  return components.map(item => {
+    const pose = poses.get(item.id), color = swatches.get(item.id);
+    const tooltip = tooltipId === item.id && item.binding === 'tooltip';
+    if (!pose && !color && !tooltip) return item;
+    const copy = { ...item, style: item.style && { ...item.style }, layout: item.layout && { ...item.layout } };
+    if (item.propertyControls) copy.propertyControls = { ...item.propertyControls };
+    if (pose) for (const property of uiAnimationProperties) {
+      const value = pose[property];
+      if (value === undefined) continue;
+      delete copy.propertyControls?.[property];
+      applyUiPropertySnapshot(copy, property, value);
+    }
+    if (color && uiProperties[color.property].color) {
+      if (item.slider) copy.slider = { ...item.slider };
+      if (item.imageEffects) copy.imageEffects = { ...item.imageEffects };
+      applyUiPropertySnapshot(copy, color.property, color.value);
+    }
+    if (tooltip) applyUiPropertySnapshot(copy, 'text', '按钮悬停提示');
+    return copy;
+  });
+}
 
 function withChanges(source: Project, page: UiPageDescriptor, changes: GodotCanvasPageRequest['changes']) {
   if (!changes.length) return source;
@@ -72,7 +102,7 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
   const requireMedia: GodotMediaRequest = (id, kind) => {
     if (kind !== 'audio') media.set(id, kind);
   };
-  const authored = uiPageComponents(project, pageId);
+  const authored = previewComponents(uiPageComponents(project, pageId), preview);
   const controller = resolveUiDesignControllerPage(project, authored, pageId);
   if (!supportsCanvasPage(controller.components, pageId)) throw new Error('此页面需要使用设计画布。');
   const managed = managedListDesign(project, authored, preview.managed);
@@ -88,7 +118,7 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
   const omitted = mode && uiSubtreeIds(controller.components, controller.components.filter(item => item.saveMode && item.saveMode !== mode).map(item => item.id));
   const story = uiPreviewStorySample(project);
   const display = controller.components.find(isUiStageDisplayActive);
-  const components = controller.components.filter(item => !omitted || !omitted.has(item.id)).map(item => {
+  const samples = controller.components.filter(item => !omitted || !omitted.has(item.id)).map(item => {
     if (item === display) return { ...item, stageDisplay: undefined };
     const sample = managed.get(item.id);
     if (sample) {
@@ -102,6 +132,8 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
       : item.binding === 'dialogue' ? story.dialogue : undefined;
     return text === undefined ? item : { ...item, binding: undefined, text };
   });
+  const widgets = canvasSystemWidgets(project, samples, inputs, preview.editingFlowId);
+  const { components } = widgets;
   let projection = { ...controller, components };
   if (hud) projection = godotHudProjection(project, projection);
   const rows = components.filter(item => item.repeat).map(row => {
@@ -110,10 +142,11 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
     return { row, parts: split.parts };
   });
   const view = projectGodotPage(project, pageId, hud ? 'hud' : 'gamePage', requireMedia, [], variables, undefined, projection,
-    { inputs, messageId, pageDefaults, forceLayout: true });
+    { inputs, messageId, pageDefaults, forceLayout: true, designControls: true });
   const indices = new Map(view.rows.map((item, index) => [item.component.id, index]));
   const templates = new Set(rows.map(({ row }) => row.id));
   const layers = view.layers(view.rows.filter(({ component }) => !templates.has(component.id) && !canvasCollections.has(component.kind)), actions);
+  const { controls, flows } = widgets.compile(layers, requireMedia);
   if (preview.message !== undefined) {
     const messages = new Set(controller.components.filter(item =>
       confirmationMessageReceiver(item, pageId, project.ui.pageInterfaces?.[pageId])).map(item => item.id));
@@ -147,7 +180,7 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
     scene: {
       name: project.name, width: project.width, height: project.height, variables, preferences: project.playerDefaults, dataTables,
       ui: { background, textColor, accent, fontSize, dialogueHeight, dialogueOpacity, fontAssetId },
-      page: { pageId, inputs, pageDefaults, opening, background: backgroundId, backgroundColor: page?.background, repeats, collections, stage },
+      page: { pageId, inputs, pageDefaults, opening, background: backgroundId, backgroundColor: page?.background, repeats, collections, stage, controls, flows },
     },
   };
 }
@@ -160,6 +193,8 @@ export function canvasPageUpdate(next: CanvasPage, previous?: CanvasPage) {
     // 重复行的运行实例使用带行号的 ID，模板变更时需重新展开。
     if (item.tableRepeat) return item;
     const { frame, text, value, style, button, ...layer } = item;
+    // 滑条标题、百分比和下拉箭头按挂载尺寸生成，平移仍走增量布局。
+    if (scene.page.controls[item.id]) return [layer, frame.layoutId, frame.width, frame.height, style];
     return [layer, frame.layoutId, style.fontAssetId, button?.hideText, layer.kind === 'video' && style.imageFit];
   })]);
   if (!previous || shape(previous) !== shape(next)) {

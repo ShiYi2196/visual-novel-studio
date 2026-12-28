@@ -1,5 +1,7 @@
 import type { Project, UiButtonState, UiComponent } from './model';
 import type { UiRectChange } from './ui-arrange';
+import type { UiMotionPoseOverride } from './ui-animation-page-sampler';
+import type { UiProperty } from './ui-properties';
 import type { ManagedDesignSelection } from './ui-managed-list';
 import { uiPlayerLayerSupported } from './ui-player-capabilities';
 
@@ -9,10 +11,11 @@ export const canvasCollections = new Set<UiComponent['kind']>([
 
 /** 设计器与主进程按页面实际使用的组件、系统内容决定是否提供取帧。 */
 export function supportsCanvasPage(components: readonly UiComponent[], pageId?: string) {
-  const hasSample = components.some(item => item.repeat || item.stageDisplay || canvasCollections.has(item.kind)
-    || item.scriptBehaviors?.some(behavior => behavior.builtin?.list));
-  if (pageId?.startsWith('ui:') && !hasSample && !(pageId === 'ui:messageBox' && components.length)) return false;
-  return components.every(item => item.objectRoot || item.audioSource || canvasCollections.has(item.kind) || uiPlayerLayerSupported(item.kind, 'gamePage'));
+  // 空的系统页只显示设计器提供的原生参考层。普通图文和按钮本身也能组成完整的系统页。
+  if (pageId?.startsWith('ui:') && !components.some(item => !item.objectRoot && !item.audioSource && !item.dialogueIndicator)) return false;
+  return components.every(item => item.objectRoot || item.audioSource || canvasCollections.has(item.kind)
+    || item.kind === 'pauseMenu' || item.kind === 'staffRoll' || item.kind === 'flowchart'
+    || uiPlayerLayerSupported(item.kind, 'preferences'));
 }
 
 interface CanvasRevision {
@@ -45,6 +48,11 @@ export interface GodotCanvasPageRequest extends GodotCanvasPageStamp {
     filled?: boolean;
     message?: string;
     managed?: ManagedDesignSelection;
+    /** 仅用于当前帧，撤回草稿时直接还原工程中的样式。 */
+    colors?: readonly { id: string; property: UiProperty; value: string }[];
+    tooltipId?: string;
+    editingFlowId?: string;
+    motion?: { time: number; poses: readonly UiMotionPoseOverride[] };
     stage?: { nodeId: string; lineId: string };
   };
 }

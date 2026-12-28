@@ -329,10 +329,12 @@ async function run(context: DesktopAcceptanceContext) {
     const beacon = canvasFor(stage, 'harbor', 'beacon');
     const before = await readFrame(beacon);
     checkSignal(before.image, .65);
+    await expect(stage.locator('.text-stage [data-visual-instance], .ui-dialogue-preview .styled-char-loop')).toHaveCount(0);
     const edit = button(stage, '编辑舞台');
     await edit.click();
     const handle = button(stage, '选择对象 信号灯');
     await expect(handle).toBeVisible();
+    await expect(stage.locator('.text-stage image, .text-stage img')).toHaveCount(0);
     const area = await box(beacon), rect = await box(handle);
     const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
     assert.ok(Math.abs(x - area.x - area.width * .65) < 2 && Math.abs(y - area.y - area.height * .34) < 2);
@@ -399,6 +401,7 @@ async function run(context: DesktopAcceptanceContext) {
     await checkKeeper(canvas, .25, true);
     const edit = button(stage, '编辑舞台');
     if (await edit.getAttribute('aria-pressed') !== 'true') await edit.click();
+    await expect(stage.locator('.text-stage-actor img, .text-stage-actor .character-actor-filter')).toHaveCount(0);
     for (const [name, handle] of [['actor', stage.locator('[data-character-id="pilot"][data-instance-id="2"]')],
       ['text', stage.locator('[data-text-placement="screen"]')]] as const) {
       const area = await box(canvas), rect = await box(handle);

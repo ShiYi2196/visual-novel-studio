@@ -262,8 +262,27 @@ async function run(context: DesktopAcceptanceContext) {
     await line.locator('.line-effect-chip[data-action-kind="playActorMotion"]').click();
     const timeline = line.locator('.actor-motion-studio');
     evidence.inline = await scrub(next, timeline, true);
-    evidence.inlinePause = await play(next, timeline);
+    const paused = await play(next, timeline);
+    evidence.inlinePause = paused;
     await timeline.locator('.actor-motion-preview').scrollIntoViewIfNeeded();
+    const portrait = timeline.locator('.actor-motion-portrait');
+    await expect(portrait).toBeVisible();
+    await expect(timeline.locator('.actor-motion-preview img')).toHaveCount(0);
+    const rect = await portrait.boundingBox();
+    assert.ok(rect);
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    await next.mouse.move(x, y);
+    await next.mouse.down();
+    try {
+      await next.mouse.move(x + 24, y);
+      const moved = await frame(timeline, paused.time, paused.revision);
+      assert.ok(moved.x > paused.x + 10);
+      await next.keyboard.press('Escape');
+      const reset = await frame(timeline, paused.time, moved.revision);
+      assert.equal(reset.rgba, paused.rgba);
+      evidence.inlineCancel = { moved, reset };
+    } finally { await next.mouse.up(); }
+    await expect(next.locator('.dirty-dot')).toHaveCount(0);
     await capture('06-inline');
   });
 }

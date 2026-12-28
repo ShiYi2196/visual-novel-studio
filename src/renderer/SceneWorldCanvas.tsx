@@ -129,7 +129,6 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
   return <section className="scene-world-stage" aria-label="场景画布">
     <div className="scene-world-viewport">
       <div className="scene-world-canvas" ref={canvas} style={{ '--scene-aspect': project.width / project.height } as CSSProperties}
-        data-godot-active={godot.ready || undefined}
         onPointerMove={dragObject} onPointerUp={event => dragObject(event, true)}
         onDoubleClick={event => {
           if (disabled || event.target !== event.currentTarget) return;
@@ -154,7 +153,7 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
           const object = rows.find(row => row.object.id === objectId)?.object;
           if (object) moveCenter(object, point.horizontal, point.vertical, true);
         }}>
-        {backgroundId && <img className="scene-world-background" alt="" src={assetUrl(backgroundId)} draggable={false} />}
+        {!godot.ready && backgroundId && <img className="scene-world-background" alt="" src={assetUrl(backgroundId)} draggable={false} />}
         {godot.surface}
         {ordered.map(row => {
           const { object } = row;
@@ -172,7 +171,7 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
               const step = event.shiftKey ? 10 : 1;
               moveCenter(object, object.worldX + dx * step, object.worldY + dy * step, false);
             }}>
-            {object.assetId && <img alt="" draggable={false} src={assetUrl(object.assetId)} />}
+            {!godot.ready && object.assetId && <img alt="" draggable={false} src={assetUrl(object.assetId)} />}
           </button>;
         })}
         {colliders.map(row => <span key={row.object.id} className="scene-world-collider" aria-hidden="true"

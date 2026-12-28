@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import type { GodotCanvasPageRequest } from '../core/godot-canvas';
 import type { UiMotionContentBindings } from './UiMotionComponentContent';
 
 interface DesignerMotionSlots {
@@ -7,11 +8,12 @@ interface DesignerMotionSlots {
   inspector: HTMLDivElement | null;
   timeline: HTMLDivElement | null;
   surface: HTMLDivElement | null;
-  markPainted(element: HTMLDivElement | null): void;
+  markPainted(element: HTMLDivElement | null, godotReady?: boolean): void;
   nativeBackgroundOwner?: string;
   monitor: RefObject<HTMLDivElement | null>;
   scale: number;
   bindings: UiMotionContentBindings;
+  preview?: GodotCanvasPageRequest['preview'];
 }
 
 const Slots = createContext<DesignerMotionSlots | undefined>(undefined);
@@ -23,8 +25,13 @@ export function useUiDesignerMotionMounts() {
   const [inspector, setInspector] = useState<HTMLDivElement | null>(null);
   const [timeline, setTimeline] = useState<HTMLDivElement | null>(null);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
-  const [painted, markPainted] = useState<HTMLDivElement | null>(null);
-  return { canvas, inspector, timeline, surface, setCanvas, setInspector, setTimeline, setSurface, painted, markPainted };
+  const [painted, setPainted] = useState<HTMLDivElement | null>(null);
+  const [godotReady, setGodotReady] = useState(false);
+  const markPainted = useCallback((element: HTMLDivElement | null, ready = false) => {
+    setPainted(element);
+    setGodotReady(ready);
+  }, []);
+  return { canvas, inspector, timeline, surface, setCanvas, setInspector, setTimeline, setSurface, painted, markPainted, godotReady };
 }
 
 export function UiDesignerMotionParts({ canvas, timeline, inspector, tools }: { canvas: ReactNode; timeline: ReactNode; inspector: ReactNode; tools?: ReactNode }) {

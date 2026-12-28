@@ -1,4 +1,5 @@
 import type { UiHierarchyRow } from './ui-hierarchy';
+import type { UiCanvasRow } from './ui-canvas-table';
 import { uiClipPolygon, uiGeometryContains, uiPointInPolygon, uiRectPolygon, uiTransformPoint, type UiPoint } from './ui-layout';
 import { uiComponentBounds } from './ui';
 import type { UiComponent } from './model';
@@ -21,12 +22,13 @@ export function uiCanvasPartScope(components: readonly UiComponent[], selectedId
 
 /** The hierarchy is already in paint order and includes inherited visibility,
  * locks and clips. The page itself also clips authoring hit tests. */
-export function uiCanvasHitIds(rows: readonly UiHierarchyRow[], point: UiPoint, viewport: Viewport, includeLocked = false): string[] {
+export function uiCanvasHitIds(rows: readonly UiCanvasRow[], point: UiPoint, viewport: Viewport, includeLocked = false): string[] {
   if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || point.x < 0 || point.y < 0 || point.x >= viewport.width || point.y >= viewport.height) return [];
   return [...rows].reverse().filter(row => {
     if (!row.visible || !includeLocked && row.component.editor?.locked || !row.geometry) return false;
     const { width, height } = uiComponentBounds(row.component, viewport.width, viewport.height);
-    return uiGeometryContains({ ...row.geometry, width, height }, point);
+    const frame = { ...row.geometry, width, height };
+    return uiGeometryContains(frame, point) || row.tableOffsets?.some(offset => uiGeometryContains(frame, { x: point.x, y: point.y - offset }));
   }).map(row => row.component.id);
 }
 

@@ -55,6 +55,27 @@ test('画布单页投影复用玩家布局，临时拖动不改作品，改字�
 
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
+test('动画姿势、半透明试色和提示占位只覆盖请求帧，回拖还原布局和原文', () => {
+  const { project, root, page } = fixture();
+  const member = page.components.find(item => item.objectId === root.id)!;
+  member.style = { textColor: '#446688' };
+  member.binding = 'tooltip';
+  const original = structuredClone(page);
+  const initial = compileCanvasPage(project, { pageId, changes: [] });
+  const sample = compileCanvasPage(project, { pageId, changes: [], preview: {
+    motion: { time: .5, poses: [{ componentId: root.id, values: { x: .4, layoutRotation: -15, opacity: .5 } }] },
+    colors: [{ id: member.id, property: 'textColor', value: '#f0902080' }], tooltipId: member.id,
+  } });
+  const transform = sample.layout!.nodes.find(node => node.id === pageId + '/' + root.id)!;
+  assert.equal(transform.values.x, .4);
+  assert.equal(transform.values.rotation, -15);
+  assert.equal(sample.layers[0].style.textColor, '#f0902080');
+  assert.equal(sample.layers[0].text, '按钮悬停提示');
+  assert.equal(sample.layers[0].binding, undefined);
+  assert.deepEqual(page, original);
+  assert.deepEqual(compileCanvasPage(project, { pageId, changes: [] }), initial);
+});
+
 test('画布读取本页变量初值并投影视频和骨骼控件', () => {
   const { project, page } = fixture();
   const member = page.components.find(item => item.kind === 'text')!;
@@ -215,6 +236,10 @@ test('叠加确认框使用设计时样例并在样例变化后更新页面输�
   assert.equal(canvasPageUpdate(compile('跳转到下一区域吗？'), initial).scene?.page.inputs.message, '跳转到下一区域吗？');
 });
 
+function pageFrame(request: GodotCanvasPageRequest, { width, height }: { width: number; height: number }) {
+  return { ...request, width, height, processId: 1, pixels: new Uint8Array(width * height * 4), mounted: false, updated: 0 };
+}
+
 test('单请求在途，快速切页再返回丢弃旧帧，停止后忽略迟到响应', async () => {
   const { project } = fixture();
   const requests: GodotCanvasPageRequest[] = [], painted: number[] = [];
@@ -222,7 +247,7 @@ test('单请求在途，快速切页再返回丢弃旧帧，停止后忽略迟�
   let finish!: () => void;
   const queue = canvasQueue(Promise.resolve('current'), request => new Promise(resolve => {
     requests.push(request);
-    finish = () => resolve({ ...request, width: 1, height: 1, processId: 1, pixels: new Uint8Array(4), mounted: false, updated: 0 });
+    finish = () => resolve(pageFrame(request, project));
   }), frame => painted.push(frame.revision), error => errors.push(error));
   const sample = { pageId, project, changes: [], states: {} };
   queue.push(sample);
@@ -243,6 +268,53 @@ test('单请求在途，快速切页再返回丢弃旧帧，停止后忽略迟�
   assert.deepEqual(errors, []);
 });
 
+test('旧页绘制失败时新页会重传工程，同页撤销后也丢弃迟到的修改帧', async () => {
+  const { project } = fixture();
+  const requests: GodotCanvasPageRequest[] = [], painted: number[] = [], errors: unknown[] = [];
+  let finish!: (error?: Error) => void;
+  const queue = canvasQueue(Promise.resolve('current'), request => new Promise((resolve, reject) => {
+    requests.push(request);
+    finish = error => error ? reject(error) : resolve(pageFrame(request, project));
+  }), frame => painted.push(frame.revision), error => errors.push(error));
+  const sample = { pageId, project, changes: [], states: {} };
+  queue.push({ ...sample, pageId: 'other' });
+  await tick();
+  queue.push(sample);
+  finish(new Error('旧页素材缺失'));
+  await tick();
+  assert.equal(requests[1].project, project);
+  finish(); await tick();
+  queue.push({ ...sample, project: { ...project, name: '改名' } });
+  await tick();
+  queue.push(sample);
+  finish(); await tick();
+  assert.equal(requests[3].project, project);
+  finish(); await tick();
+  queue.close();
+  queue.push({ ...sample, pageId: 'closed' });
+  await tick();
+  assert.equal(requests.length, 4);
+  assert.deepEqual(painted, [2, 4]);
+  assert.deepEqual(errors, []);
+});
+
+test('时间轴换向时忽略原方向上仍在取样的帧，按最后一个拖动位置绘制', async () => {
+  const { project } = fixture();
+  const painted: (number | undefined)[] = [];
+  let finish!: () => void;
+  const queue = canvasQueue(Promise.resolve('current'), request => new Promise(resolve => {
+    finish = () => resolve(pageFrame(request, project));
+  }), (_, time) => painted.push(time), error => assert.fail(String(error)));
+  const seek = (time: number) => queue.push({ pageId, project, changes: [], states: {}, preview: { motion: { time, poses: [] } } });
+  seek(0); await tick(); finish(); await tick();
+  seek(.8); await tick();
+  seek(.5); seek(.25); finish(); await tick();
+  assert.deepEqual(painted, [0]);
+  finish(); await tick();
+  assert.deepEqual(painted, [0, .25]);
+  queue.close();
+});
+
 test('活动媒体按需请求续帧，优先处理编辑，媒体结束时停止', async context => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const { project } = fixture();
@@ -250,7 +322,7 @@ test('活动媒体按需请求续帧，优先处理编辑，媒体结束时停�
   let finish!: (animated: boolean) => void;
   const queue = canvasQueue(Promise.resolve('current'), request => new Promise(resolve => {
     requests.push(request);
-    finish = animated => resolve({ ...request, width: 1, height: 1, processId: 1, pixels: new Uint8Array(4), mounted: false, updated: 0, animated });
+    finish = animated => resolve({ ...pageFrame(request, project), animated });
   }), frame => painted.push(frame.revision), error => assert.fail(String(error)));
   const sample = { pageId, project, changes: [], states: {} };
   queue.push(sample);
@@ -277,10 +349,10 @@ test('活动媒体按需请求续帧，优先处理编辑，媒体结束时停�
 
 test('会话、页面或修订号不匹配时不显示回帧，旧会话不能停止新画布', async () => {
   const { project } = fixture();
-  for (const invalid of [{ sessionId: 'old' }, { pageId: 'other' }, { revision: 0 }]) {
+  for (const invalid of [{ sessionId: 'old' }, { pageId: 'other' }, { revision: 0 }, { width: 1 }, { pixels: new Uint8Array(4) }]) {
     const errors: unknown[] = [], frames: GodotCanvasFrame[] = [];
-    const queue = canvasQueue(Promise.resolve('current'), async request => ({ ...request, ...invalid, width: 1, height: 1,
-      processId: 1, pixels: new Uint8Array(4), mounted: false, updated: 0 }), frame => frames.push(frame), error => errors.push(error));
+    const queue = canvasQueue(Promise.resolve('current'), async request => ({ ...pageFrame(request, project), ...invalid }),
+      frame => frames.push(frame), error => errors.push(error));
     queue.push({ pageId, project, changes: [], states: {} }); await tick();
     assert.equal(frames.length, 0);
     assert.equal(errors.length, 1);
@@ -290,6 +362,12 @@ test('会话、页面或修订号不匹配时不显示回帧，旧会话不能�
   const old = canvas.start(), sessionId = canvas.start();
   const request = { sessionId, revision: 2, project, pageId, changes: [], states: {} };
   await canvas.stop(old);
+  for (const preview of [
+    { colors: [{ id: 'text', property: 'width', value: '#000000' }] },
+    { colors: [{ id: 'text', property: 'textColor', value: 'red' }] },
+    { motion: { time: 0, poses: [{ componentId: 'panel', values: { enabled: 1 } }] } },
+    { motion: { time: -1, poses: [] } },
+  ]) await assert.rejects(canvas.render({ ...request, preview }), { name: 'ZodError' });
   await assert.rejects(canvas.render({ ...request, sessionId: old }), /关闭/);
   await assert.rejects(canvas.render(request), /工程已切换/);
   await assert.rejects(canvas.render({ ...request, revision: 1 }), /过期/);

@@ -145,7 +145,7 @@ try {
     await expect(panel.getByLabel('默认入场动画', { exact: true })).toHaveCount(0);
     await expect(panel.getByLabel('默认离场动画', { exact: true })).toHaveCount(0);
     await expect(panel.getByText('旧工程自动播放配置', { exact: true })).toHaveCount(0);
-    const image = panel.locator('.actor-motion-preview img');
+    const image = panel.locator('.actor-motion-portrait');
     const xFrames = panel.getByLabel('横向位置关键帧时间轴');
     await editNumber(panel, '播放头（秒）', '0.5'); await editNumber(panel, '横向位置（%）', '65');
     await expect(panel.locator('.actor-motion-lane')).toHaveCount(0);

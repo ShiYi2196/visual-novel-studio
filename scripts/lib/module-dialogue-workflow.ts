@@ -290,7 +290,7 @@ export async function verifyDialogueWorkflow(app: ElectronApplication, page: Pag
   await action('左').click();
   await action('持续显示').click();
   await expect(action('左')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.text-stage-actor img').first()).toHaveAttribute('alt', /惊讶/);
+  await expect(page.locator('.text-stage-actor').first()).toHaveAttribute('aria-description', /惊讶/);
   await shot('expressions');
   await action('取消本句上场').click();
   await expect(page.locator('.text-stage-actor')).toHaveCount(0);

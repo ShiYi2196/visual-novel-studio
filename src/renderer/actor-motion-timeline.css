@@ -10,8 +10,9 @@
 .actor-motion-view-tools select { width: 90px; min-width: 0; max-width: 100%; padding: 3px 5px; font-size: 11px; }
 .actor-motion-stage-surround { flex: 1; display: grid; place-items: center; min-height: 0; background: var(--editor-background); }
 .actor-motion-studio .actor-motion-preview { position: relative; width: 100%; overflow: hidden; border-radius: 0; background-color: var(--editor-background); background-image: linear-gradient(color-mix(in srgb, var(--editor-border) 28%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--editor-border) 28%, transparent) 1px, transparent 1px); background-size: 32px 32px; }
-.actor-motion-studio .actor-motion-preview img { position: absolute; max-width: none; transform-origin: 50% 100%; pointer-events: auto; touch-action: none; cursor: grab; }
-.actor-motion-studio .actor-motion-preview img:active { cursor: grabbing; }
+.actor-motion-portrait { position: absolute; transform-origin: 50% 100%; touch-action: none; cursor: grab; }
+.actor-motion-portrait:active { cursor: grabbing; }
+.actor-motion-portrait img { display: block; width: 100%; height: 100%; max-width: none; pointer-events: none; }
 .actor-motion-guide { position: absolute; inset-inline: 0; border-top: 1px dashed color-mix(in srgb, var(--editor-muted) 50%, transparent); pointer-events: none; }
 .actor-motion-empty-portrait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--editor-muted); padding: 12px; font-size: 12px; }
 .actor-motion-view-caption, .actor-motion-timeline-help { display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; color: var(--editor-muted); font-size: 10px; padding: 6px 10px; border-top: 1px solid var(--editor-border); }

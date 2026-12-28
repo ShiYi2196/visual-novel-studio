@@ -16,6 +16,7 @@ import { observeEmbeddedStory } from './lib/godot-embedded-acceptance';
 import type { DesktopAcceptanceFixture } from './lib/modular-desktop-context';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
+import { uiGodotCanvas } from './lib/ui-godot-canvas';
 
 const first = 'canvas_first', second = 'canvas_second';
 const width = 1280, height = 720;
@@ -150,9 +151,8 @@ async function playingMedia(read: () => Promise<Buffer>) {
 }
 
 await runDesktopAcceptance({ artifactFolder: 'godot-canvas', label: '引擎画布', modules: {
-  page: { fixture, prepare, async run({ page, check, design, selectObject, save, capture, evidence, app, root, output }) {
-    const surface = page.locator('canvas.ui-godot-canvas');
-    const toggle = page.getByRole('button', { name: 'Godot 画布', exact: true });
+  page: { fixture, prepare, async run({ page, check, design, selectObject, save, capture, evidence, app, root, output, fixtureDirectory }) {
+    const { surface, retry, toggle, expectPage } = uiGodotCanvas(page);
     const choice = page.getByLabel('设计页面', { exact: true });
     const field = page.locator('.ui-inspector input[aria-label="文字"]');
     const transform = page.locator('[data-transform-id="' + heading + '"]');
@@ -182,13 +182,16 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas', label: '引擎画�
       try { process.kill(pid, 0); return true; }
       catch { return false; }
     };
-    await check('从设计入口挂载普通自定义页，首帧含背景和标题', async () => {
-      await design(first);
+    async function leaveDesign() {
+      await page.locator('[data-workspace-tab="assets"]').click();
+      await expect(surface).toHaveCount(0);
+      await expect.poll(alive, { timeout: 10_000 }).toBe(false);
+    }
+    await check('从设计入口默认显示 Godot 自定义页，首帧含背景和标题', async () => {
       const started = performance.now();
-      await toggle.click();
-      await expect(surface).toBeVisible({ timeout: 25000 });
+      await design(first);
+      await expectPage(first);
       evidence.startupMs = Math.round(performance.now() - started);
-      await expect(surface).toHaveAttribute('data-page-id', first);
       pid = Number(await surface.getAttribute('data-process-id'));
       assert.ok(pid > 0 && alive());
       evidence.processId = pid;
@@ -314,8 +317,7 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas', label: '引擎画�
       await choice.selectOption(second);
       await choice.selectOption(first);
       await choice.selectOption(second);
-      await expect(surface).toBeVisible();
-      await expect(surface).toHaveAttribute('data-page-id', second);
+      await expectPage(second);
       assert.deepEqual((await pixels()).background, [41, 53, 45]);
       await expect(surface).toHaveAttribute('data-process-id', String(pid));
       await expect(surface).toHaveAttribute('data-animated', 'true');
@@ -333,7 +335,7 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas', label: '引擎画�
       evidence.once = { posterPixels: posterPixels(ended), spine: spinePixels(ended).fingerprint, endedRevision };
       await capture('05b-page-ended');
       await choice.selectOption(first);
-      await expect(surface).toHaveAttribute('data-page-id', first);
+      await expectPage(first);
       await expect(surface).toHaveAttribute('data-animated', 'true');
       const saved = await save();
       const components = saved.ui.customPages.find(item => item.id === first)!.components;
@@ -366,18 +368,72 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas', label: '引擎画�
       }
       assert.ok(alive());
     });
-    await check('独立停止 F5 和画布，恢复设计视图并回收进程', async () => {
+    await check('停止 F5 后保留原画布，离开界面设计时回收画布进程', async () => {
       const play = page.locator('.play-workspace');
       await page.keyboard.press('Shift+F5');
       await expect(play.locator('.play-stop')).toHaveCount(0, { timeout: 12000 });
       await waitForGameClose();
       if (await play.isVisible()) await play.getByRole('button', { name: '返回编辑' }).click();
-      await expect(surface).toBeVisible();
+      await expectPage(first);
       await expect(surface).toHaveAttribute('data-process-id', String(pid));
-      await toggle.click();
-      await expect(surface).toHaveCount(0);
-      await expect.poll(alive, { timeout: 10000 }).toBe(false);
-      await expect(page.locator('.ui-canvas .ui-text-content').first()).toBeVisible();
+      await leaveDesign();
+    });
+
+    const fallback = page.locator('.ui-canvas .ui-text-content').filter({ hasText: '黄昏航线 · 南岸' });
+    async function expectFallback(reason: RegExp, name: string) {
+      await expect(retry).toBeVisible({ timeout: 25_000 });
+      await expect(toggle).toHaveCount(0);
+      await expect(retry).toHaveAttribute('title', reason);
+      await expect(surface).toBeHidden();
+      await expect(fallback).toBeVisible();
+      await selectObject(heading);
+      await openDisclosureAncestors(field);
+      await expect(field).toBeEditable();
+      await expect(field).toHaveValue('黄昏航线 · 南岸');
+      await capture(name);
+    }
+    async function recover(name: string) {
+      await retry.click();
+      await expectPage(first);
+      pid = Number(await surface.getAttribute('data-process-id'));
+      assert.ok(pid > 0 && alive());
+      await expect(fallback).toHaveCount(0);
+      const image = await pixels();
+      assert.deepEqual(image.background, [20, 40, 60]);
+      assert.ok(image.count > 500);
+      await expect(surface).toHaveAttribute('data-animated', 'true');
+      const firstFrame = await revision();
+      await expect.poll(revision, { timeout: 10_000 }).toBeGreaterThan(firstFrame);
+      evidence[name] = { pid, image };
+      await capture(name);
+    }
+    await check('引擎启动失败显示可编辑的页面，恢复路径后原位重试', async () => {
+      const previous = await app.evaluate(() => process.env.VNS_GODOT_EXE);
+      await app.evaluate((_, file) => { process.env.VNS_GODOT_EXE = file; }, path.join(fixtureDirectory, 'missing.exe'));
+      try {
+        await design(first);
+        await expectFallback(/未找到 Godot/, '08-start-fallback');
+      } finally {
+        await app.evaluate((_, value) => {
+          if (value === undefined) delete process.env.VNS_GODOT_EXE;
+          else process.env.VNS_GODOT_EXE = value;
+        }, previous);
+      }
+      await recover('09-start-recovered');
+    });
+    await check('媒体续帧绘制失败时释放旧进程，重试后恢复当前页', async () => {
+      // 只让本次画布下一帧的写入失败，重试仍使用真实引擎和原生绘制接口。
+      await surface.evaluate((canvas: HTMLCanvasElement) => {
+        const context = canvas.getContext('2d')!;
+        Object.defineProperty(context, 'putImageData', { configurable: true, value() {
+          Reflect.deleteProperty(context, 'putImageData');
+          throw new Error('模拟画布写入失败');
+        } });
+      });
+      await expectFallback(/模拟画布写入失败/, '10-frame-fallback');
+      await expect.poll(alive, { timeout: 10_000 }).toBe(false);
+      await recover('11-frame-recovered');
+      await leaveDesign();
     });
   } },
 } });

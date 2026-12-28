@@ -6,13 +6,14 @@ import { designerControlsScene as scene } from './lib/ui-motion-designer-accepta
 import { expectWorkbenchSaved, openUiObjectPalette, workbenchSaveState } from './lib/ui-design-controls';
 import { openUiPreviewWindow } from './lib/ui-preview-window';
 import { resourceShortcut } from './lib/ui-resource-shortcut-acceptance';
+import { uiGodotCanvas } from './lib/ui-godot-canvas';
 
 const tip = 'qa_control_tip';
 const controls: DesktopAcceptanceModule = {
   fixture(fixture) {
     const project = scene.makeFixture(fixture), source = project.ui.customPages.find(item => item.id === scene.pageId)!;
     source.components.push({ id: tip, objectRoot: true, kind: 'panel', name: '提示对象', page: 'custom', x: .18, y: .68, width: .30, height: .11, text: '' },
-      { id: tip + '_label', objectId: tip, kind: 'text', binding: 'tooltip', name: '提示文字', page: 'custom', x: 0, y: 0, width: 1, height: 1, text: '' });
+      { id: tip + '_label', objectId: tip, kind: 'text', binding: 'tooltip', name: '提示文字', page: 'custom', x: 0, y: 0, width: 1, height: 1, text: '', style: { textColor: '#fff2b3', fontSize: 32 } });
     return project;
   },
   prepare: scene.prepareFixture,
@@ -60,10 +61,25 @@ const controls: DesktopAcceptanceModule = {
       await button('撤销').click(); await expect(selected).toContainText('未添加属性轨道'); await expectWorkbenchSaved(page);
     });
     await context.check('选中的悬停提示对象：动画画布和普通设计保留相同的文字示例', async () => {
+      const { surface, expectPage } = uiGodotCanvas(page);
+      const tooltipPixels = async () => surface.evaluate((canvas: HTMLCanvasElement) => {
+        const { width, height } = canvas;
+        const data = canvas.getContext('2d')!.getImageData(.18 * width, .68 * height, .3 * width, .11 * height).data;
+        const ink: number[] = [];
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] > 215 && data[i + 1] > 200 && data[i + 2] > 140 && data[i + 3] > 240) ink.push(i);
+        }
+        return ink;
+      });
+      await expectPage(scene.pageId);
+      await expect.poll(tooltipPixels).toEqual([]);
       await context.selectObject(tip);
-      await expect(page.locator(`[data-animation-preview="${tip}_label"] .ui-text-content`)).toHaveText('按钮悬停提示');
+      await expect.poll(async () => (await tooltipPixels()).length).toBeGreaterThan(120);
+      const ink = await tooltipPixels();
       await goBack(tip);
-      await expect(page.locator(`[data-component-id="${tip}_label"] .ui-text-content`)).toHaveText('按钮悬停提示');
+      await expectPage(scene.pageId);
+      await expect.poll(tooltipPixels).toEqual(ink);
+      context.evidence.tooltipInk = ink.length;
     });
     await context.check('淡入预设以可见画面打开；手动回零不伪造图像，切对象保留播放头，返回保留选择', async () => {
       await context.setTheme('codexLight'); await context.selectObject(scene.vessel.id); await button('动画').click();

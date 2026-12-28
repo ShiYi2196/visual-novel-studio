@@ -9,7 +9,6 @@ import { resolveUiHierarchy } from '../core/ui-hierarchy';
 import { uiDesignPreviewState } from '../core/ui-inspector-preview';
 import type { UiPropertyControlSnapshot } from '../core/ui-property-control-snapshot';
 import { isUiStageDisplayActive } from '../core/ui-stage-display';
-import { uiStagePlan, uiStageStorySample } from '../core/ui-stage-preview';
 import type { UiDesignerPreview } from './UiDesignerPreview';
 import { useManagedListDesign } from './useManagedListDesign';
 
@@ -20,11 +19,9 @@ interface ProjectionOptions {
   preview: UiDesignerPreview;
   selectedId?: string;
   selectPrimary: (id?: string) => void;
-  advanced: boolean;
-  storyPosition?: { nodeId?: string; lineId?: string };
 }
 
-export function useUiDesignerProjection({ project, pageId, components, preview, selectedId, selectPrimary, advanced, storyPosition }: ProjectionOptions) {
+export function useUiDesignerProjection({ project, pageId, components, preview, selectedId, selectPrimary }: ProjectionOptions) {
   const { page, state, saveMode, saveFilled, bindings } = preview;
   const [hoveredButton, setHoveredButton] = useState<string>();
   const objectClickTargets = useMemo(() => new Map(components.flatMap(component =>
@@ -39,11 +36,6 @@ export function useUiDesignerProjection({ project, pageId, components, preview, 
 
   const controller = useMemo(() => resolveUiDesignControllerPage(project, components, pageId), [project, components, pageId]);
   const hasStageDisplay = controller.components.some(isUiStageDisplayActive);
-  const stage = useMemo(() => {
-    if (!hasStageDisplay || advanced) return;
-    const selection = storyPosition?.nodeId && storyPosition.lineId ? { nodeId: storyPosition.nodeId, lineId: storyPosition.lineId } : undefined;
-    return uiStagePlan([], 0, uiStageStorySample(project, selection)).sample;
-  }, [hasStageDisplay, advanced, project, storyPosition?.nodeId, storyPosition?.lineId]);
 
   const { samples: managed, selection: managedSelection } = useManagedListDesign(project, pageId, components, selectedId, selectPrimary);
   const { confirmation } = bindings;
@@ -86,11 +78,11 @@ export function useUiDesignerProjection({ project, pageId, components, preview, 
   const hoveredComponent = hoveredButton ? snapshots.get(hoveredButton)?.component : undefined;
   const tooltip = hoveredComponent ? uiTooltip(hoveredComponent) : undefined;
   const sampleBindings = (showPlaceholder: boolean) => ({ ...bindings, effectiveStates, tooltip: tooltip ?? (showPlaceholder ? '按钮悬停提示' : '') });
-  const motionBindings = useMemo(() => ({ ...bindings, tooltip, stage, saveMode, saveFilled, previewState: state }),
-    [bindings, tooltip, stage, saveMode, saveFilled, state]);
+  const motionBindings = useMemo(() => ({ ...bindings, tooltip, saveMode, saveFilled, previewState: state }),
+    [bindings, tooltip, saveMode, saveFilled, state]);
   return {
     controller, snapshots, designComponents, visibleInHierarchy, visibleOnCanvas, stateFor, hoverHandlers,
-    hasStageDisplay, stage, sampleBindings, motionBindings, managedSelection,
+    hasStageDisplay, sampleBindings, motionBindings, managedSelection,
   };
 }
 

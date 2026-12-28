@@ -8,6 +8,12 @@ import { compiledButtonUses } from './godot-ui-click-plan';
 import { godotPanelBackground, projectGodotPage, type GodotUiLayer } from './godot-ui-page';
 import type { GodotMediaRequest } from './godot-visuals';
 
+export function staffText(component: UiComponent): UiComponent {
+  return component.kind === 'staffRoll'
+    ? { ...component, kind: 'text', style: { ...component.style, align: component.style?.align ?? 'center' } }
+    : component;
+}
+
 function hasStaffText(layer: GodotUiLayer) {
   if (layer.kind !== 'text' || layer.actionOwner || layer.binding === 'tooltip') return false;
   const text = layer.bindings?.text?.initial ?? layer.text;
@@ -42,9 +48,7 @@ export function prepareGodotStaffPage(project: Project, values: Record<string, V
     const native = page.template && theme.pages?.staff?.layout !== 'custom' && !projection.components.length;
     const authored = native ? systemUiPrefabSource(project, 'staff', pageId, { accent: theme.accent, background: '#00000000' }).components : projection.components;
     const rolls = authored.filter(component => component.kind === 'staffRoll');
-    const components = authored.map((component): UiComponent => component.kind === 'staffRoll'
-      ? { ...component, kind: 'text', style: { ...component.style, align: component.style?.align ?? 'center' } }
-      : component);
+    const components = authored.map(staffText);
     const events = native ? undefined : uiEvents;
     return prepareGodotPanel(requireMedia, events, collect => {
       const view = projectGodotPage(project, pageId, 'staff', collect, warnings, values, events, { ...projection, components });

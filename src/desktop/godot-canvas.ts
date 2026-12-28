@@ -4,6 +4,8 @@ import type { GodotCanvasFrame } from '../core/godot-canvas';
 import { builtinUiPageId } from '../core/ui-page-catalog';
 import { uiComponentLimit, uiRelativeRectSchema, type Project } from '../core/model';
 import { sceneWorldLimits } from '../core/scene-world';
+import { uiAnimationProperties } from '../core/ui-animation';
+import { uiProperties, type UiProperty } from '../core/ui-properties';
 import { CanvasPageMedia } from './godot-canvas-media';
 import { startCanvasProcess } from './godot-canvas-process';
 import { CanvasStoryMedia } from './godot-canvas-story';
@@ -16,12 +18,24 @@ const actorKey = z.string().regex(/^(?:(?:instance:)?[a-z][a-z0-9_]{0,63}|actor-
 const shared = {
   sessionId: z.uuid(), revision: z.number().int().positive(), project: z.unknown().optional(),
 };
+const previewColor = z.object({
+  id, property: z.enum(Object.keys(uiProperties) as UiProperty[]).refine(key => uiProperties[key].color === true),
+  value: z.string().regex(/^#[0-9a-f]{6}([0-9a-f]{2})?$/i),
+});
+const previewMotion = z.object({
+  time: z.number().finite().nonnegative(),
+  poses: z.array(z.object({
+    componentId: id, values: z.partialRecord(z.enum(uiAnimationProperties), z.number().finite()),
+  })).max(uiComponentLimit),
+});
 const pageRequest = z.object({
   ...shared, kind: z.literal('page').optional(),
   pageId: z.union([id, z.string().refine(value => value.startsWith('ui:') && builtinUiPageId(value) === value)]),
   changes: z.array(z.object({ id, rect: uiRelativeRectSchema })).max(uiComponentLimit),
   states: z.record(id, z.enum(['idle', 'hover', 'pressed', 'selected', 'disabled'])),
   preview: z.object({ saveMode: z.enum(['save', 'load']).optional(), filled: z.boolean().optional(),
+    colors: z.array(previewColor).max(uiComponentLimit).optional(), tooltipId: id.optional(),
+    editingFlowId: id.optional(), motion: previewMotion.optional(),
     managed: z.object({ selectedId: id.optional(), hostId: id.optional(), itemId: id.optional(),
       sample: z.enum(['unlocked', 'locked', 'empty']).optional() }).optional(),
     message: z.string().max(8192).optional(), stage: z.object({ nodeId: id, lineId: id }).optional() }).optional(),

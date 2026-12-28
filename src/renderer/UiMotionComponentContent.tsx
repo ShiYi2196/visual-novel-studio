@@ -16,7 +16,6 @@ import { uiBuiltinPagePreviewProject, uiPageTheme } from '../core/ui-page-settin
 import { uiPreviewStorySample } from '../core/ui-preview-game-data';
 import type { UiPropertyControlSnapshot } from '../core/ui-property-control-snapshot';
 import { isUiStageDisplayActive } from '../core/ui-stage-display';
-import { uiStagePlan, uiStageStorySample } from '../core/ui-stage-preview';
 import { AuthoredPreferencePreview } from './PlayerPreferences';
 import type { AssetUrl } from './StageEditor';
 import { useUiDesignerMotionSlots } from './UiDesignerMotionSlots';
@@ -27,7 +26,7 @@ import { UiComponentContent, type UiPreviewBindings } from './UiComponentVisual'
 import { UiFlowEditContext } from './UiFlowEditing';
 import { uiConfirmationSamples } from './UiOverlayReference';
 import { UiStageDisplaySurface } from './UiStageDisplaySurface';
-import { PlaybackStage } from './UiStagePreview';
+import { UiDesignStageSample } from './UiStagePreview';
 import './ui-stage-display.css';
 
 const passiveCollection: CollectionEditing = { request: 0, select: () => {}, clear: () => {}, previewState: 'idle', savePreviewMode: 'save' };
@@ -35,7 +34,7 @@ const passiveCollection: CollectionEditing = { request: 0, select: () => {}, cle
 export interface UiMotionContentBindings extends UiPreviewBindings {
   previewState?: UiButtonState;
   snapshots?: ReadonlyMap<string, UiPropertyControlSnapshot>;
-  stage?: ReturnType<typeof uiStagePlan>['sample'];
+  stagePosition?: { nodeId: string; lineId: string };
   saveMode?: 'save' | 'load';
   saveFilled?: boolean;
 }
@@ -72,13 +71,12 @@ export function prepareUiMotionPageContent(project: Project, pageId: string, uiI
   const bindings: UiMotionContentBindings = {
     ...story, chapterTitle: chapter?.title, chapterSubtitle: chapter?.subtitle, chapterTitleImageId: chapter?.titleImageId,
     ...overrides, confirmation, saveMode, snapshots, effectiveStates: resolveUiComponentStates(components, { design: true }),
-    stage: overrides?.stage ?? (components.some(isUiStageDisplayActive) ? uiStagePlan([], 0, uiStageStorySample(scoped)).sample : undefined),
   };
   const options = { design: true, viewport: scoped, playerOpacity: Number(scoped.playerDefaults?.dialogueOpacity ?? 1),
     visible: (component: UiComponent) => (component.page !== 'save' || !component.saveMode || component.saveMode === saveMode) && snapshots.get(component.id)?.values.visible !== false,
     state: (component: UiComponent) => uiDesignPreviewState(overrides?.previewState ?? 'idle', component, snapshots.get(component.id)?.values, !component.action || uiActionAvailable(scoped.ui, component.action)),
   };
-  return { pageProject, theme: pageProject.ui, components, options, bindings, snapshots };
+  return { scoped, pageProject, theme: pageProject.ui, components, options, bindings, snapshots };
 }
 
 export function useUiMotionPageContent(project: Project, pageId: string, uiInstanceId?: string, components?: readonly UiComponent[], bindings?: UiMotionContentBindings) {
@@ -116,7 +114,7 @@ export const UiMotionComponentContent = memo(function UiMotionComponentContent({
   }
   if (component.recordImage && !component.assetId && uiImagePaintsPicture(component)) return <span>本行缩略图</span>;
   return <>{component.stageDisplay && <>
-    {bindings?.stage && !geometry?.clippedOut && <UiStageDisplaySurface project={project} component={component} width={geometry?.width ?? component.width * project.width} height={geometry?.height ?? component.height * project.height}><PlaybackStage project={project} sample={bindings.stage} assetUrl={assetUrl} mapStage={false}/></UiStageDisplaySurface>}
+    {!geometry?.clippedOut && <UiStageDisplaySurface project={project} component={component} width={geometry?.width ?? component.width * project.width} height={geometry?.height ?? component.height * project.height}><UiDesignStageSample project={project} position={bindings?.stagePosition} assetUrl={assetUrl}/></UiStageDisplaySurface>}
     <div className="ui-stage-display-guide" data-connected={isUiStageDisplayActive(component)}><span>{isUiStageDisplayActive(component) ? '演出显示 · 剧本示例' : '演出显示 · 未连接'}</span></div>
   </>}<UiComponentContent {...shared} bindings={bindings ?? fallback} theme={theme} deferBadge={deferBadge}/></>;
 }, sameSample);

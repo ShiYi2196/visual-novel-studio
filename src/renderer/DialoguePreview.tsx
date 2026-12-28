@@ -9,7 +9,7 @@ import type { TextPresentationStyle } from '../core/model';
 import { screenTextPlacement, textRevealPlan, typeSoundTimes } from '../core/text-presentation';
 import { ScreenTextBox, type TextPlacement } from './ScreenTextBox';
 import type { TextMarks } from '../core/text-spans';
-import { playerTextSpeed, StyledText, useTypeSoundPreview } from './StyledText';
+import { playerTextSpeed, StyledText, styledTextCss, useTypeSoundPreview } from './StyledText';
 import { effectiveUiComponents, type Project, type VariableValue } from '../core/model';
 import { dialogueLayout } from '../core/ui';
 import { uiFontFamily } from './UiAppearance';
@@ -60,8 +60,12 @@ export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, sp
   const plan = useMemo(() => textRevealPlan(look, text, playerTextSpeed(project), marks), [look, text, project.playerDefaults?.textSpeed, marks]);
   const soundTimes = useMemo(() => typeSoundTimes(look, text, plan), [look, text, plan]);
   useTypeSoundPreview(look.typeSoundId ? assetUrl(look.typeSoundId) : undefined, look.typeSoundVolume ?? 1, soundTimes, reveal, revealing && !previewOnlyStage);
-  const words = text ? <StyledText style={look} text={text} reveal={reveal} scale={scale} plan={plan} marks={marks} exit={exit} /> : '';
   if (previewOnlyStage) return <>{renderStage?.(false)}</>;
+  // 只有可拖动的画面文字需要按原字形换行，普通对白保留可读文本即可。
+  const measureText = look.placement === 'screen' && !!onPlaceText;
+  const words = text && (interactionOnly && !measureText
+    ? <span className="styled-text" style={styledTextCss(look, scale)}>{text}</span>
+    : <StyledText style={look} text={text} reveal={reveal} scale={scale} plan={plan} marks={marks} exit={exit} layoutOnly={interactionOnly} />);
   if (look.placement === 'screen' && (text || receiverId)) {
     // The game hides the dialogue window and shows only these words on the screen.
     const place = screenTextPlacement(look);
