@@ -1,5 +1,5 @@
 import { makeId, type Diagnostic, type Project } from './model';
-import { dataTableSchema, type DataColumn, type DataRow, type DataTable } from './data-table-schema';
+import { dataTableRowLimit, dataTableSchema, type DataColumn, type DataRow, type DataTable } from './data-table-schema';
 import { projectGraphs } from './project-resources';
 import { cloneData } from './clone-data';
 export * from './data-table-schema';
@@ -43,7 +43,7 @@ export function dataRowUsage(project: Project, tableId: string, rowId: string, r
 }
 
 export function createTableRow(table: DataTable): DataRow {
-  if (table.rows.length >= 4096) throw new Error('数据表行数已达上限（4096 行）。');
+  if (table.rows.length >= dataTableRowLimit) throw new Error('数据表行数已达上限（' + dataTableRowLimit + ' 行）。');
   return { id: makeId('row'), enabled: true, cells: {} };
 }
 

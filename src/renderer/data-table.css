@@ -7,9 +7,9 @@
 .data-table-editor button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
 .data-table-editor button[aria-pressed=true] { font-weight: 600; box-shadow: inset 0 -2px currentColor; }
 .data-table-editor .table-grid { overflow: auto; border: 1px solid var(--border); border-radius: 6px; overscroll-behavior: contain; }
-.data-table-editor table { width: 100%; border-collapse: collapse; }
+.data-table-editor table { width: 100%; border-spacing: 0; }
 .data-table-editor :is(th,td) { padding: 8px; text-align: left; white-space: nowrap; }
-.data-table-editor th { font-weight: 600; }
+.data-table-editor th { position: sticky; top: 0; z-index: 2; background: var(--editor-toolbar); font-weight: 600; }
 .data-table-editor td { border-top: 1px solid var(--border); }
 .data-table-editor small { font-weight: normal; display: block; color: var(--muted); margin-top: 3px; }
 .data-table-editor td :is(input:not([type=checkbox]), select) { width: 100%; min-width: 105px; }
@@ -21,3 +21,27 @@
 .data-table-editor header label input { width: 140px; }
 .data-table-editor .table-options input { flex: 1 1 120px; }
 .data-table-editor [role=alert] { margin: 0; color: var(--danger); }
+.table-row-tools, .table-row-search, .table-row-actions, .table-rows-empty, .table-pages { display: flex; align-items: center; gap: 6px; }
+.table-row-tools { flex-wrap: wrap; }
+.table-row-tools [role=status] { flex: 1; color: var(--muted); white-space: nowrap; }
+.table-row-search { position: relative; flex: 0 1 250px; min-width: 150px; }
+.table-row-search > svg { position: absolute; left: 9px; color: var(--muted); pointer-events: none; }
+.data-table-editor .table-row-search input { width: 100%; min-width: 0; padding-inline: 30px; }
+.table-row-search .icon-button { position: absolute; right: 3px; }
+.table-rows-empty { justify-content: center; padding: 28px; color: var(--muted); }
+.table-rows { scroll-padding-top: 58px; }
+.table-rows tr { scroll-margin-block: 2px; }
+.table-rows :is(td, th):is(:first-child, :last-child) { position: sticky; width: 1%; }
+.table-rows :is(td, th):first-child { left: 0; box-shadow: 1px 0 var(--border); }
+.table-rows :is(td, th):last-child { right: 0; box-shadow: -1px 0 var(--border); }
+.table-rows th:is(:first-child, :last-child) { z-index: 3; }
+.table-rows td:is(:first-child, :last-child) { background: var(--panel); z-index: 1; }
+.table-rows tr:focus-within td { background: var(--editor-raised); }
+.table-rows tr:focus { outline: 1px solid var(--editor-accent); outline-offset: -1px; }
+.table-row-actions { gap: 2px; }
+.data-table-editor :is(.table-row-actions, .table-row-search, .table-pages) button.icon-button { width: 25px; height: 25px; padding: 3px; }
+.table-paste[open] { display: flex; flex-direction: column; width: min(720px, 88vw); max-height: 84vh; gap: 12px; padding: 18px; }
+.table-paste p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.table-paste textarea { min-height: 95px; height: 16vh; resize: vertical; white-space: pre; tab-size: 8; }
+.table-paste td { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+.table-paste header span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
