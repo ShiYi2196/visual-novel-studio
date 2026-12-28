@@ -3,7 +3,6 @@ import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasPageFrame, t
 import type { Project, UiButtonState } from '../core/model';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import type { UiRectChange } from '../core/ui-arrange';
-import { uiPageComponents } from '../core/ui-logic';
 
 interface Sample {
   pageId: string;
@@ -73,7 +72,7 @@ export function useGodotCanvas(project: Project, pageId: string | undefined, row
   const [error, setError] = useState('');
   const surface = useRef<HTMLCanvasElement>(null);
   const queue = useRef<ReturnType<typeof canvasQueue> | undefined>(undefined);
-  const available = !!(pageId && window.studio?.startGodotCanvas && supportsCanvasPage(uiPageComponents(project, pageId), pageId));
+  const available = !!(pageId && window.studio?.startGodotCanvas && supportsCanvasPage(rows.map(row => row.component), pageId));
   const active = available && enabled;
   const ready = active && painted === pageId;
   useLayoutEffect(() => {

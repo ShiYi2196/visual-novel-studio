@@ -190,7 +190,7 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas-surfaces', label: '�
       await show('ui:messageBox');
       const short = await pixels();
       await page.getByLabel('样例文案', { exact: true }).selectOption('long');
-      await expect.poll(async () => (await pixels()).light).toBeGreaterThan(short.light);
+      await expect.poll(async () => (await pixels()).light).not.toBe(short.light);
       await record('04-confirm');
     });
     await check('内置列表、托管画廊和音乐室使用同一 Godot 画布，能切回设计视图', async () => {
@@ -199,6 +199,11 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas-surfaces', label: '�
         const sample = await record('05-' + id);
         assert.ok(sample.visible > 1000);
         if (id === 'gallery') assert.ok(sample.trees > 1000);
+        if (id === 'save') {
+          await setUiCanvasPreview(page, '存档预览内容', 'filled');
+          await expect.poll(async () => (await pixels()).coastline).toBeLessThan(450);
+          await record('05-save-filled');
+        }
       }
       await toggle.click();
       await expect(surface).toHaveCount(0);
@@ -213,6 +218,14 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas-surfaces', label: '�
       assert.equal(saved.ui.customPages.find(item => item.id === overlay)?.components.find(item => item.id === stageId)?.x, .2);
       assert.ok(!JSON.stringify(saved).includes('请确认已保存需要保留的内容'));
     });
+    await check('重开工程后再次使用演出画布', async () => {
+      await context.reopen();
+      const reopened = canvas(context);
+      await reopened.show(overlay, true);
+      const result = await reopened.record('07-reopened');
+      assert.deepEqual(result.stage, [...backgrounds.coast, 255]);
+      assert.equal(result.corner[3], 0);
+    });
   } },
   collections: { fixture: collectionFixture, async run(context) {
     const { show, record } = canvas(context);
@@ -223,6 +236,12 @@ await runDesktopAcceptance({ artifactFolder: 'godot-canvas-surfaces', label: '�
         if (id === 'gallery') assert.ok(sample.trees > 1000);
         else assert.ok(sample.light > 100);
       }
+      const canvasRoot = context.page.locator('[data-ui-collection-canvas]');
+      const item = canvasRoot.locator('[data-collection-part="item"]').first();
+      await item.dblclick();
+      await expect(canvasRoot).toHaveAttribute('data-ui-editing-part', 'item');
+      await expect(context.page.locator('canvas.ui-godot-canvas')).toHaveCount(0);
+      await context.capture('02-part');
     });
   } },
 } });

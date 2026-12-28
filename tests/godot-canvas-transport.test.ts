@@ -38,6 +38,11 @@ test('剧情错误帧不读取像素，后续帧沿用连接并按请求返回�
   const page = await read({ sessionId: stamp.sessionId, revision: 3, pageId: 'page' });
   assert.equal(page.animated, true);
   assert.deepEqual([...page.pixels], [5, 6, 7, 8]);
+  reply(socket, { sessionId: wireId, revision: 4, pageId: 'ui:say', error: '演出显示取样失败' });
+  reply(socket, { sessionId: wireId, revision: 5, pageId: 'ui:save', width: 1, height: 1 }, [9, 10, 11, 12]);
+  await assert.rejects(read({ sessionId: stamp.sessionId, revision: 4, pageId: 'ui:say' }), new GodotCanvasStoryError('演出显示取样失败'));
+  const next = await read({ sessionId: stamp.sessionId, revision: 5, pageId: 'ui:save' });
+  assert.deepEqual([...next.pixels], [9, 10, 11, 12]);
 });
 
 test('帧头核验实际到达点和时间，过期错误不得冒充当前请求的正常失败', async context => {

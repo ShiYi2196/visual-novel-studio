@@ -46,6 +46,21 @@ export function updatePreviewGameData(project: Project, context: { variables: Re
   Object.assign(context.variables, uiPreviewGameValues(project, story));
 }
 
+export function savePreviewStory(project: Project) {
+  const firstNode = project.nodes.find(node => node.kind === 'passage');
+  const scene = project.scenes.find(scene => scene.id === firstNode?.sceneId);
+  const lines: string[] = [];
+  for (const node of project.nodes) {
+    if (node.kind !== 'passage') continue;
+    for (const line of node.lines) {
+      if (!line.silent) lines.push(line.text);
+      if (lines.length === 5) break;
+    }
+    if (lines.length === 5) break;
+  }
+  return { image: project.assets.find(asset => asset.kind === 'image'), heading: project.chapters.find(chapter => chapter.id === scene?.chapterId)?.name ?? scene?.name ?? '', text: lines.join('\n\n') };
+}
+
 export function uiPreviewStorySample(project: Project): UiPreviewStoryData {
   const sample = uiPreviewStoryLine(project);
   if (sample) return { nodeId: sample.nodeId, speaker: project.characters.find(character => character.id === sample.line.speakerId)?.name, dialogue: sample.line.text };

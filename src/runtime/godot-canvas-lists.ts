@@ -2,7 +2,9 @@ import type { GodotCanvasPageRequest } from '../core/godot-canvas';
 import type { Project, UiComponent, VariableValue } from '../core/model';
 import { galleryEntries } from '../core/gallery';
 import { gameListData } from '../core/game-data';
-import { uiChoicePreviewRecords, uiCollectionSampleRecords, uiHistoryRepeatRecords, uiSystemRepeatPreviewRecords, type UiRepeatPreviewRecord } from '../core/ui-repeat-preview';
+import { historyPreviewView } from '../core/history-preview';
+import { savePreviewStory } from '../core/ui-preview-game-data';
+import { uiChoicePreviewRecords, uiGalleryPreviewRecords, uiHistoryRepeatRecords, uiSystemRepeatPreviewRecords, type UiRepeatPreviewRecord } from '../core/ui-repeat-preview';
 import { prepareAudioList } from './godot-audio-collection';
 import { chapterEntries, chapterList } from './godot-chapter-select';
 import { godotChoiceList } from './godot-choice';
@@ -50,11 +52,26 @@ export function canvasCollection(project: Project, view: ReturnType<typeof proje
   }
   const saveMode = kind === 'saveSlots' ? preview.saveMode ?? 'save' : undefined;
   const { row, pageSize, slotPageCount, fixedAutoSlot } = prepareRecordList(project, component, position.frame, view, requireMedia, saveMode);
-  const records = kind === 'historyList' ? uiHistoryRepeatRecords(project, {})
-    : uiCollectionSampleRecords(project, component, saveMode ? 'saveSlots' : 'galleryEntries', pageSize!, 0,
-      { saveMode, filled: preview.filled ?? false, values: variables });
+  if (pageSize === undefined) {
+    const records = historyPreviewView(project, { favorites: [], serial: 0 }).map(line => ({
+      values: { historySpeaker: line.speaker, historyHasSpeaker: !!line.speaker, historyDialogue: line.text },
+      voiceId: line.available ? line.voiceId : undefined, favoriteId: line.available ? line.voiceKey : undefined,
+    }));
+    return { list, row, records, count: 1 };
+  }
+  if (saveMode) {
+    const story = preview.filled ? savePreviewStory(project) : undefined;
+    if (story?.image) requireMedia(story.image.id, 'image');
+    const records = Array.from({ length: pageSize + Number(fixedAutoSlot) }, (_, index) => {
+      const automatic = !!fixedAutoSlot && index === 0, slot = index + (fixedAutoSlot ? 0 : 1);
+      return { automatic, slot, enabled: !!story || saveMode === 'save' && !automatic, thumbnailAssetId: story?.image?.id,
+        chapter: story?.heading, summary: story?.text, deleteAction: !!story && !automatic || undefined,
+        values: { saveSlotLabel: String(slot).padStart(2, '0'), saveSlotTime: story ? '2026/09/10 12:00:00' : '', saveSlotEmpty: !story } };
+    });
+    return { list, row, records, count: slotPageCount };
+  }
+  const records = uiGalleryPreviewRecords(project, component, pageSize, 0, { values: variables });
   for (const record of records) if (record.thumbnailAssetId) requireMedia(record.thumbnailAssetId, 'image');
-  const samples = fixedAutoSlot ? [{ ...records[0], automatic: true, enabled: !!records[0]?.saveSample }, ...records] : records;
-  const count = kind === 'galleryGrid' ? Math.max(1, Math.ceil(galleryEntries(project, component).length / pageSize!)) : slotPageCount ?? 1;
-  return { list, row, records: samples, count };
+  const count = Math.max(1, Math.ceil(galleryEntries(project, component).length / pageSize));
+  return { list, row, records, count };
 }

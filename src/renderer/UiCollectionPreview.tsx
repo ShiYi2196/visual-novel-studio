@@ -1,4 +1,5 @@
 import { uiComponentTheme } from '../core/ui-page-settings';
+import { savePreviewStory } from '../core/ui-preview-game-data';
 import { uiStateColor } from './UiAppearance';
 import { UiHistoryPreview } from './UiHistoryPreview';
 import { UiMusicCollectionPreview } from './UiMusicCollectionPreview';
@@ -24,21 +25,6 @@ type Rect = { x: number; y: number; width: number; height: number };
 const rectStyle = (r: Rect): CSSProperties => ({ position: 'absolute', left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.width * 100}%`, height: `${r.height * 100}%` });
 const pixelStyle = (r: Rect, scale: number): CSSProperties => ({ position: 'absolute', left: r.x * scale, top: r.y * scale, width: r.width * scale, height: r.height * scale });
 const textStyle = (style: CollectionTextStyle, scale: number): CSSProperties => ({ fontFamily: uiFontFamily(style.fontAssetId), fontSize: style.fontSize * scale, color: style.textColor, textAlign: style.align });
-
-function savePreviewStory(project: Project) {
-  const firstNode = project.nodes.find(node => node.kind === 'passage');
-  const scene = project.scenes.find(scene => scene.id === firstNode?.sceneId);
-  const lines: string[] = [];
-  for (const node of project.nodes) {
-    if (node.kind !== 'passage') continue;
-    for (const line of node.lines) {
-      if (!line.silent) lines.push(line.text);
-      if (lines.length === 5) break;
-    }
-    if (lines.length === 5) break;
-  }
-  return { image: project.assets.find(asset => asset.kind === 'image'), heading: project.chapters.find(chapter => chapter.id === scene?.chapterId)?.name ?? scene?.name ?? '', text: lines.join('\n\n') };
-}
 
 export function UiCollectionPreview({ project, component, geometry, assetUrl, scale, state, filled = false, saveMode = 'load', onPauseAction }: { project: Project; component: UiComponent; geometry?: UiLayoutGeometry; assetUrl: AssetUrl; scale: number; state: UiButtonState; filled?: boolean; saveMode?: 'save' | 'load'; onPauseAction?: (action: 'return' | 'save' | 'load' | 'preferences' | 'mainMenu') => void }) {
   const editing = useCollectionEditing();

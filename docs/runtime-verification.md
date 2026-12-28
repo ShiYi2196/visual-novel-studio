@@ -17,6 +17,7 @@
 - 运行 `node --import tsx scripts/verify-data-table-editor.ts` 检查结构与枚举复制、跨表引用、重复行绑定和保存重开。运行 `node --import tsx scripts/verify-story-component-copy.ts` 比较在场组件复制后的预演值及 Godot 首次计时写入。
 
 - 剧情画布运行 `node --import tsx scripts/verify-godot-canvas-routes.ts`，核对并行会话、分支和调用返回、触发点、互动超时、章节、对白、分层显隐、转场与错误恢复。构建后运行 `node --import tsx scripts/verify-godot-story-canvas-editor.ts`。在剧情舞台、本句演出、独立演出和界面事件时间轴向前和向后拖动，同一时刻应得到相同的 RGBA。对照画布和 F5 截图，信号灯四边误差应在 3 个作品像素以内。
+- 页面覆盖专项在桌面构建后运行 `node --import tsx scripts/verify-godot-canvas-surfaces.ts`。核对四类重复行、七种列表控件、托管名单、确认框、常驻半透明颜色、演出窗口留边和拖动、双击部件编辑、保存与重开。目检 `artifacts/godot-canvas-surfaces/editor/run-*/` 中的深浅主题截图。
 - 普通自定义页的 Godot 画布先运行 `node --import tsx --test tests/godot-canvas.test.ts`。在能使用 FFmpeg 的 Windows 桌面构建后，运行 `node --import tsx scripts/verify-godot-canvas-editor.ts`。隔离工程包含数据表重复行、视频和 Spine。检查改字、拖动、缩放、旋转、吸附、多选、撤销、切页及进程回收。对照 `06-design.png`、`07-f5.png` 与 `page/report.json` 中的 `evidence.comparison`，扣除黑边后，标题、说明、按钮和两行文字的边界误差应在 3 个作品像素以内。两端分别采集至少三帧发生变化的视频和骨骼画面，另查单次视频结束后的封面、关闭自动播放的骨骼与停止续帧。
 - 编辑器播放节点：用 `node --import tsx --test tests/blueprint-ui-playback.test.ts tests/godot-ui-audio.test.ts tests/godot-ui-animations.test.ts` 核对目标推断、接线、复制、预演和编译。构建后运行 `node --import tsx scripts/verify-ui-component-context-editor.ts audio-animation-nodes playback-nodes`，核对音源卡片与参数栏同步、常驻选择、关联动画方向、撤销及保存重开。
 - 界面音源与动画：`corepack pnpm test:godot-ui-playback --keep-screenshots` 使用隔离工程，核对默认对白、普通游戏页和常驻画布的真实播放头、音频素材变量切换、分组音量、实例释放，以及动画关键帧、等待、暂停、取消、相对预设的画面像素和发布素材。Windows 再用发行模板加载带验收入口的临时 PCK，重复相同的声画检查；不含安装版更新。`test:godot-preview headless` 另测换向、瞬切、重置和默认背景源。
