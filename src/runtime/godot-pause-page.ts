@@ -12,7 +12,7 @@ import { compiledButtonUses } from './godot-ui-click-plan';
 import { godotPanelBackground, projectGodotPage } from './godot-ui-page';
 import type { GodotMediaRequest } from './godot-visuals';
 
-function pauseButtons(project: Project, component: UiComponent): UiComponent[] {
+export function pauseButtons(project: Project, component: UiComponent): UiComponent[] {
   if (component.kind !== 'pauseMenu') return [component];
   const actions = uiPauseWidgetButtons.filter(([action]) => uiActionAvailable(project.ui, action));
   const height = Math.max(1, component.height * project.height);

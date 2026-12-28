@@ -232,11 +232,15 @@ func _update_bindings() -> void:
 
 func _update_control(item: Dictionary) -> void:
 	var slot: Dictionary = item.slot
-	var control: Control = item.control
 	var direct := slot.has("parameterId")
 	var value: Variant = _state.variables.get(slot.parameterId) if direct else _state.read_menu_preference(slot.identity)
 	var editable: bool = not paused and item.origin.visible and not slot.disabled and not slot.readOnly and item.bound.get("enabled", true)
-	editable = editable and (direct or _state.menu_preference_writable(slot.identity))
+	_display_control(item, value, editable and (direct or _state.menu_preference_writable(slot.identity)))
+
+
+func _display_control(item: Dictionary, value: Variant, editable: bool) -> void:
+	var slot: Dictionary = item.slot
+	var control: Control = item.control
 	control.focus_mode = FOCUS_ALL if editable else FOCUS_NONE
 	control.modulate.a = 1.0 if editable else 0.55
 	if control is HSlider:

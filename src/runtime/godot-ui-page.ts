@@ -134,6 +134,7 @@ export function godotDefaultPageEvents(project: Project, pageId: string, events:
 export function projectGodotPage(project: Project, pageId: string, purpose: UiPlayerSurface,
   requireMedia: GodotMediaRequest, warnings: Diagnostic[], values: Readonly<Record<string, VariableValue>> = {}, events?: GodotUiHandlers,
   projection = uiPageControllerProjection(project, pageId), scope: GodotUiScope & {
+    designControls?: boolean;
     newGames?: GodotNewGame[];
     recordControls?: ReadonlyMap<string, 'previousPage' | 'nextPage' | 'musicStop' | 'voiceSample' | 'voiceSampleStop'>;
     eventProblem?: (component: UiComponent | undefined, reason: string) => void } = {}) {
@@ -289,13 +290,13 @@ export function projectGodotPage(project: Project, pageId: string, purpose: UiPl
         if (frame && !frame.layoutId && !stage.gates && !stage.opacity.length && frame.width === project.width && frame.height === project.height
           && frame.clip.width === frame.width && frame.clip.height === frame.height && frame.matrix.every((value, index) => value === [1, 0, 0, 1, 0, 0][index])) continue;
       }
-      const setting = settings && (kind === 'preference' || kind === 'preferenceChoice');
+      const setting = (settings || scope.designControls) && (kind === 'preference' || kind === 'preferenceChoice');
       const video = kind === 'video';
       if (!playback && uiPlaybackComponent(kind)) {
         warn(component, '在此页暂不支持播放，请改放到' + uiPlaybackLocations);
         continue;
       }
-      if (!uiPlayerLayerSupported(kind, purpose) || component.repeat || component.stageDisplay || (kind === 'button' && !actions)) {
+      if ((!setting && !uiPlayerLayerSupported(kind, purpose)) || component.repeat || component.stageDisplay || (kind === 'button' && !actions)) {
         warn(component, '暂不支持，Godot 将跳过此控件');
         continue;
       }

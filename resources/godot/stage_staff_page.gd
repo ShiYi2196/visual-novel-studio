@@ -1,5 +1,7 @@
 extends "stage_panel_page.gd"
 
+const StagePage = preload("stage_page.gd")
+
 var scroll: ScrollContainer
 var _roll: Dictionary
 
@@ -9,24 +11,25 @@ func _init(style: StageStyle, assets: Assets, definition: Dictionary) -> void:
 	for layer: Dictionary in definition.layers:
 		var item := add_layer(layer, "", layer.kind == "button")
 		if layer.kind == "staffRoll":
-			_add_roll(item)
+			_roll = item
+			scroll = add_roll(self, item)
 
 
-func _add_roll(item: Dictionary) -> void:
-	_roll = item
+static func add_roll(page: StagePage, item: Dictionary) -> ScrollContainer:
 	var layer: Dictionary = item.layer
-	scroll = ScrollContainer.new()
-	scroll.set_meta("component_id", layer.id)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	item.node.add_child(scroll)
-	scroll.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var label := _label(scroll, layer.get("text", ""), Rect2(Vector2.ZERO, scroll.size), layer.style, false)
+	var container := ScrollContainer.new()
+	container.set_meta("component_id", layer.id)
+	container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	container.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	item.node.add_child(container)
+	container.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var label := page._label(container, layer.get("text", ""), Rect2(Vector2.ZERO, container.size), layer.style, false)
 	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	label.clip_text = false
 	label.autowrap_trim_flags = 0
 	label.size_flags_horizontal = SIZE_EXPAND_FILL
 	item.label = label
+	return container
 
 
 func set_reading(mode: String, locked: bool) -> void:
