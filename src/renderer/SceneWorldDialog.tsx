@@ -121,7 +121,7 @@ export function SceneWorldDialog({
         <p>{needsTrigger ? '同时新建并绑定故事开关。关闭布置后，可将触发区设为探索出口。' : '自由探索需要一个移动速度大于 0 的根对象。'}</p>
       </div>}
       {scene && !problem && <div className="scene-world-body" inert={busy}>
-        <SceneWorldHierarchy rows={rows} prefabs={prefabs} selected={source ? undefined : selected} source={source}
+        <SceneWorldHierarchy rows={rows} objects={scene.objects ?? []} prefabs={prefabs} selected={source ? undefined : selected} source={source}
           select={select} editSource={editSource} add={prefabId => add(prefabId ? { prefabId } : {})} reparent={reparent} />
         <SceneWorldCanvas project={project} rows={rows} selectedId={source ? undefined : selected?.object.id}
           backgroundId={backgroundId ?? sceneEntryBackground(project, sceneId)} assetUrl={assetUrl} select={select} disabled={busy} move={move}
