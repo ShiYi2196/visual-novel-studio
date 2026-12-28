@@ -307,6 +307,8 @@ async function withSceneWatch(context: DesktopAcceptanceContext, lineId: string,
 
 const acceptance: DesktopAcceptanceModule = {
   fixture,
+  expectedConsoleErrors: [{ urlPrefix: 'studio-asset://project/assets%2Fharbor.png?',
+    message: /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/ }],
   async run(context) {
     const { page } = context;
     const initial = await context.read();
@@ -379,8 +381,11 @@ const acceptance: DesktopAcceptanceModule = {
       const held = file + '.held';
       const retry = button(dialog, '重试 Godot');
       await canvasFrame(dialog);
+      const backgroundStatus = () => dialog.locator('.scene-world-background').evaluate(async (image: HTMLImageElement) =>
+        (await fetch(image.src, { cache: 'no-store' })).status);
       await fs.rename(file, held);
       try {
+        assert.equal(await backgroundStatus(), 404);
         await edit(dialog, '宽度', 52);
         await expect(retry).toBeVisible({ timeout: 15_000 });
         await expect(dialog.locator('.scene-world-background')).toBeVisible();
@@ -389,6 +394,7 @@ const acceptance: DesktopAcceptanceModule = {
       } finally {
         await fs.rename(held, file);
       }
+      assert.equal(await backgroundStatus(), 200);
       await retry.click();
       await canvasFrame(dialog);
       await expect(retry).toHaveCount(0);
@@ -967,14 +973,22 @@ const transforms: DesktopAcceptanceModule = {
       await objectRow(dialog, '巡逻员').click();
       const child = button(dialog, '移动提灯');
       const undo = () => button(dialog, '关闭场景布置').press('Control+z');
+      const original = await canvasFrame(dialog);
+      const checkLantern = async (x: number, y: number) => {
+        await expect.poll(async () => {
+          const { pid, image } = await canvasFrame(dialog);
+          return [pid, pixel(image, x, y), pixel(image, 430, 415) === '4c8dff'];
+        }).toEqual([original.pid, '4c8dff', false]);
+      };
       const rotate = async () => {
         await expect(dialog.locator('.scene-world-caption')).toContainText('旋转 0°');
-        await expect(canvas.locator('canvas.story-godot-canvas')).toBeHidden();
+        await checkLantern(550, 135);
         await checkPose(canvas, child, project, { ...childPose, worldX: 550, worldY: 135, worldRotation: -60 });
       };
       await adjustGrip(page, '旋转', 'cancel', rotate);
       await expect(field(dialog, '旋转')).toHaveValue('90');
       await checkPose(canvas, child, project, childPose);
+      await expect.poll(async () => (await canvasFrame(dialog)).image.data.equals(original.image.data)).toBe(true);
       await adjustGrip(page, '旋转', 'apply', rotate);
       await expect(field(dialog, '旋转')).toHaveValue('0');
       const rotated = await canvasFrame(dialog);
@@ -984,6 +998,7 @@ const transforms: DesktopAcceptanceModule = {
       await expect(field(dialog, '旋转')).toHaveValue('90');
       await adjustGrip(page, '等比缩放', 'apply', async () => {
         await expect(dialog.locator('.scene-world-caption')).toContainText('缩放 100%');
+        await checkLantern(390, 315);
         await checkPose(canvas, child, project, { ...childPose, worldX: 390, worldY: 315, worldScale: .75 });
         await checkPose(canvas, canvas.locator('[data-shape=circle]'), project,
           { width: 70, height: 70, worldX: 350, worldY: 215, worldRotation: 0, worldScale: 1 });
