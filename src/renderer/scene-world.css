@@ -88,6 +88,13 @@ dialog.author-dialog-host > .dialog.scene-world-dialog {
 .scene-world-hierarchy { border-inline-end: 1px solid var(--editor-border); }
 .scene-world-hierarchy header { padding: 10px 12px 6px; flex: none; }
 .scene-world-objects { flex: 1; }
+.scene-world-filters { display: grid; gap: 5px; padding: 0 10px 8px; flex: none; }
+.scene-world-filters :is(input, select) { width: 100%; min-width: 0; }
+.scene-world-search { display: flex; align-items: center; gap: 5px; }
+.scene-world-search > svg { flex: none; color: var(--editor-panel-text); }
+.scene-world-filter-status { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.scene-world-filter-status small { color: var(--editor-panel-text); }
+.scene-world-item[data-context=true] { opacity: .75; }
 .scene-world-prefabs { max-height: 43%; border-top: 1px solid var(--editor-border); }
 .scene-world-list, .scene-world-inspector { overflow: auto; overscroll-behavior: contain; scroll-padding-block: 10px; }
 .scene-world-list { padding: 0 6px 10px; }

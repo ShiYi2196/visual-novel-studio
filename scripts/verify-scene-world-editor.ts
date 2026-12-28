@@ -1150,4 +1150,76 @@ const transforms: DesktopAcceptanceModule = {
   },
 };
 
-await runDesktopAcceptance({ artifactFolder: 'scene-world', label: '场景布置', modules: { layout: acceptance, transforms, components } });
+const hierarchy: DesktopAcceptanceModule = {
+  async fixture(input) {
+    let project = await fixture(input);
+    const sceneId = project.scenes.find(scene => scene.name === sceneName)!.id;
+    const prefabId = makeId('sceneprefab');
+    project = addScenePrefab(project, { id: prefabId, name: '港口灯具', traits: { ...defaultSceneTraits(), collision: 'solid' } });
+    project = addSceneObject(project, sceneId, { id: 'pier', name: '码头根组', x: 300, y: 200 });
+    project = addSceneObject(project, sceneId, { id: 'lamp', name: '东侧灯', parentId: 'pier', prefabId, x: 40, y: 30, overrides: { width: 90 } });
+    project = addSceneObject(project, sceneId, { id: 'lamp2', name: '西侧灯', prefabId, x: 700, y: 200, overrides: { color: '#AA2233' } });
+    return project;
+  },
+  async run(context) {
+    const initial = await context.read();
+    const scene = initial.scenes.find(item => item.name === sceneName)!;
+    const passage = initial.nodes.find(node => node.kind === 'passage' && node.sceneId === scene.id);
+    assert.ok(passage?.kind === 'passage');
+    await context.setTheme('codexDark');
+    const dialog = await openFromLine(context.page, passage.lines[0].id);
+    const search = field(dialog, '搜索场景对象或预制体');
+    const component = field(dialog, '筛选组件');
+    const prefab = field(dialog, '筛选预制体');
+    await context.check('搜索保留祖先，组件覆盖筛选区分继承，清除后恢复折叠', async () => {
+      const root = objectRow(dialog, '码头根组');
+      await root.locator('.scene-world-toggle').click();
+      await expect(objectRow(dialog, '东侧灯')).toHaveCount(0);
+      await search.fill('东侧');
+      await expect(root).toHaveAttribute('data-context', 'true');
+      await expect(objectRow(dialog, '东侧灯')).toHaveAttribute('aria-level', '2');
+      await component.selectOption('transform');
+      await expect(dialog.getByRole('status').filter({ hasText: '个匹配对象' })).toHaveText('1 个匹配对象');
+      await objectRow(dialog, '东侧灯').focus();
+      await objectRow(dialog, '东侧灯').press('ArrowLeft');
+      await expect(root).toHaveAttribute('aria-selected', 'true');
+      await root.press('ArrowLeft');
+      await expect(objectRow(dialog, '东侧灯')).toHaveCount(0);
+      await root.press('ArrowRight');
+      await expect(objectRow(dialog, '东侧灯')).toBeVisible();
+      await context.assertNoHorizontalOverflow('深色场景目录', dialog.locator('.scene-world-hierarchy'));
+      await context.capture('01-搜索与覆盖');
+      await button(dialog, '清除筛选').click();
+      await expect(objectRow(dialog, '东侧灯')).toHaveCount(0);
+    });
+    await context.check('预制体定位实例，按有效碰撞属性筛选，空结果和新建对象可恢复', async () => {
+      await button(dialog, '关闭场景布置').click();
+      await context.setTheme('codexLight');
+      await context.setWindowWidth(1050);
+      await openFromLine(context.page, passage.lines[0].id);
+      await button(dialog, '定位「港口灯具」的实例').click();
+      await expect(objectRow(dialog, '东侧灯')).toHaveAttribute('aria-selected', 'true');
+      await expect(objectRow(dialog, '西侧灯')).toBeVisible();
+      await component.selectOption('collidable');
+      await expect(dialog.getByRole('status').filter({ hasText: '个匹配对象' })).toHaveText('2 个匹配对象');
+      await search.fill('不存在');
+      await expect(dialog.getByText('没有匹配的对象。')).toBeVisible();
+      await context.assertNoHorizontalOverflow('浅色场景目录', dialog.locator('.scene-world-hierarchy'));
+      await context.capture('02-浅色空结果');
+      await search.press('Escape');
+      await expect(search).toHaveValue('');
+      await expect(prefab).not.toHaveValue('*');
+      await button(dialog, '添加对象').click();
+      await expect(button(dialog, '清除筛选')).toHaveCount(0);
+      await expect(field(dialog, '对象名称')).toBeVisible();
+      await edit(dialog, '对象名称', '新建路标');
+      await expect(objectRow(dialog, '新建路标')).toHaveAttribute('aria-selected', 'true');
+      await button(dialog, '关闭场景布置').press('Control+z');
+      await expect(objectRow(dialog, '新建路标')).toHaveCount(0);
+      await button(dialog, '关闭场景布置').press('Control+z');
+      await button(dialog, '关闭场景布置').click();
+    });
+  },
+};
+
+await runDesktopAcceptance({ artifactFolder: 'scene-world', label: '场景布置', modules: { layout: acceptance, transforms, components, hierarchy } });
