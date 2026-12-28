@@ -172,7 +172,6 @@ export class GodotPreviewController implements PreviewAdapter {
         void this.ready(run, event.windowId).catch(error => this.fail(run, `Godot 画面初始化失败，${error.message}`));
         break;
       case 'reading':
-        if (!run.parent) return;
         run.reading = event.reading;
         this.emit(run, { kind: 'preview', message: '', reading: event.reading });
         break;
@@ -373,7 +372,10 @@ export class GodotPreviewController implements PreviewAdapter {
 
   async readingControl({ sessionId, action }: PreviewReadingRequest) {
     const run = this.current;
-    if (run?.id !== sessionId || !run.ready || !run.viewport || !run.reading || !this.physicalViewport().visible) throw new Error('当前试玩画面不可操作。');
+    if (run?.id !== sessionId || !run.ready || !run.reading || this.dialogBlocked
+      || run.options.mode === 'embedded' && (!run.viewport || !this.physicalViewport().visible)) {
+      throw new Error('当前试玩画面不可操作。');
+    }
     if (!readingActionEnabled(run.reading, action, { paused: run.paused, debugPaused: run.debug?.phase === 'paused' })) {
       throw new Error('当前剧情位置无法执行这项操作。');
     }

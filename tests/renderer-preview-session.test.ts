@@ -572,20 +572,56 @@ test('内嵌阅读状态可先于首帧到达，不能抢绑启动、修改阶�
   assert.equal(session.receive(restartEvent('first')), false);
 });
 
-test('独立窗口拒绝内嵌阅读状态和重跑快捷键，错误标为窗口模式的请求也无效', async () => {
-  const { session } = startedSession('window');
-  session.setViewportVisible(session.read().revision, true);
+test('独立窗口只接收本会话的阅读状态，首帧后可用编辑器按钮，快捷键由游戏窗口处理', async () => {
+  const project = createProject();
+  const session = new PlaySession(project);
+  const sent: PreviewReadingRequest[] = [];
+  const controls = createPreviewControls(session, { controlPreviewReading: async request => { sent.push(request); } }, () => {});
+  const send = (action: PreviewReadingRequest['action']) => controls.controlReading({ sessionId: 'first', action });
+  const render = () => renderToStaticMarkup(createElement(PreviewReadingControls, { state: session.read(), onRequest: controls.controlReading }));
+  const reading: RuntimeEvent = { ...readingEvent('first', { canSlots: true, canBack: true, canLoad: true, canSkip: true }), mode: 'window' };
+  session.begin(project, project, previewRunOptions({ mode: 'window' }));
+  assert.equal(session.receive(reading), false);
+  session.receive(phase('first', 'compiling'));
+  assert.equal(session.receive(reading), true);
+  session.ready();
+  assert.equal(render(), '');
+  await send('clean');
+  assert.deepEqual(sent, []);
+  session.receive({ ...phase('first', 'running'), mode: 'window', firstFramePending: false });
   const current = session.read();
+  assert.equal(current.viewportVisible, undefined);
+  assert.equal(session.receive(readingEvent('first')), false);
+  assert.equal(session.receive({ ...reading, mode: undefined }), false);
+  assert.equal(session.receive({ ...reading, sessionId: 'old' }), false);
+  assert.equal(session.receive({ ...reading, restartRequested: true }), false);
   for (const mode of previewModes) {
-    assert.equal(session.receive({ ...readingEvent('first'), mode }), false);
     assert.equal(session.receive({ ...restartEvent('first'), mode }), false);
   }
   assert.equal(session.takeRestartRequest('first'), false);
   assert.equal(session.read(), current);
-  const sent: PreviewReadingRequest[] = [];
-  const controls = createPreviewControls(session, { controlPreviewReading: async request => { sent.push(request); } }, () => {});
-  await controls.controlReading({ sessionId: 'first', action: 'clean' });
-  assert.deepEqual(sent, []);
+  const html = render();
+  assert.match(html, /aria-label="阅读控制"/);
+  assert.doesNotMatch(html, /aria-keyshortcuts|<kbd/);
+  const actions = ['back', 'history', 'auto', 'skip', 'save', 'load', 'slots', 'clean'] as const;
+  assert.deepEqual([...html.matchAll(/data-action="(\w+)"/g)].map(match => match[1]), actions);
+  await controls.controlReading({ sessionId: 'old', action: 'clean' });
+  for (const action of actions) await send(action);
+  assert.deepEqual(sent, actions.map(action => ({ sessionId: 'first', action })));
+  session.receive({ ...reading, reading: { ...reading.reading!, clean: true } });
+  assert.match(render(), /aria-label="纯净模式"[^>]*aria-pressed="true"/);
+  session.receive(phase('first', 'paused'));
+  await send('save');
+  session.receive(phase('first', 'running'));
+  session.receive(packet('first', 1, 0));
+  await send('load');
+  await send('clean');
+  controls.back();
+  await send('clean');
+  assert.equal(render(), '');
+  assert.deepEqual(sent.map(request => request.action), [...actions, 'clean']);
+  session.receive(phase('first', 'idle'));
+  assert.equal(session.receive(reading), false);
 });
 
 test('阅读控制沿用当前会话能力，回包前不切换，暂停或断点仅允许纯净模式', async () => {
