@@ -92,7 +92,7 @@ func _run() -> void:
 	story.tick(7.0)
 	var saved: float = story._interaction.remaining
 	_key(KEY_F2)
-	_check(saved < 34.0 and not stage._toolbar._buttons.save.disabled, "互动未启用暂存或倒计时未更新")
+	_check(saved < 34.0 and stage._reading.canSave, "互动未启用暂存或倒计时未更新")
 	_click(Vector2(.38, .5))
 	_check(story._cover_wait and not stage._interaction.visible, "重叠区域后放置的热点没有优先命中")
 	story.tick(.23)

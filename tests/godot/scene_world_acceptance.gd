@@ -181,12 +181,10 @@ func _pause_and_reading() -> void:
 		_move(KEY_A, 0.125)
 		_boat(180, 240)
 	for action: String in ["auto", "skip"]:
-		_player.stage._toolbar._buttons[action].pressed.emit()
-		_check(_player.story._reading.mode == action, "工具栏未切换阅读模式：" + action)
+		_check(_player.stage.reading_command(action) and _player.story._reading.mode == action, "编辑器未切换阅读模式：" + action)
 		_move(KEY_W, 0.04)
 		_boat(180, 240)
-		_player.stage._toolbar._buttons[action].pressed.emit()
-		_check(_player.story._reading.mode.is_empty(), "工具栏未关闭阅读模式：" + action)
+		_check(_player.stage.reading_command(action) and _player.story._reading.mode.is_empty(), "编辑器未关闭阅读模式：" + action)
 
 
 func _focus(window: Window) -> void:

@@ -402,7 +402,7 @@ func _sample_time(seconds: float, elapsed: float) -> float:
 
 
 func _apply_visibility(stage: Stage, options: Dictionary) -> void:
-	stage._toolbar.hide()
+	stage._notice.hide()
 	if not options.get("interface", true):
 		_state.interface_visible = false
 		stage._chapter.hide()

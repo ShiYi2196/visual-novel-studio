@@ -34,6 +34,7 @@ const events = z.discriminatedUnion('kind', [
       && new Set(movers.map(item => item.id)).size === movers.length))]).optional(),
     hotspots: z.array(z.strictObject({ id: previewId, status: z.enum(['available', 'condition', 'character', 'object']) })).max(64).optional() }),
   z.strictObject({ ...header, kind: z.literal('edit') }),
+  z.strictObject({ ...header, kind: z.literal('assetWarning'), message: z.string().min(1).max(6000) }),
   z.strictObject({ ...header, kind: z.literal('error'), message: z.string().min(1).max(6000) }),
   z.strictObject({ ...header, kind: z.literal('ack'), revision: positive, error: z.string().max(6000).optional() }),
   z.strictObject({ ...header, kind: z.literal('debug'), packet: z.unknown() }),
@@ -203,6 +204,11 @@ export class GodotPreviewController implements PreviewAdapter {
         if (!run.ready || !run.paused) return;
         this.host.focusEditor();
         this.emit(run, { kind: 'preview', message: '已暂停并返回编辑', returnToEditor: true });
+        break;
+      case 'assetWarning':
+        this.emit(run, { kind: 'diagnostics', message: '', diagnostics: [
+          { severity: 'warning', code: 'preview.godot.asset', ...run.location, message: event.message },
+        ] });
         break;
       case 'error': this.fail(run, event.message); break;
       case 'ack': {

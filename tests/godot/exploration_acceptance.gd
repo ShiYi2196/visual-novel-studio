@@ -163,8 +163,8 @@ func _exploring(node_id: String, depth: int) -> void:
 		and _stage._scene_joystick.is_visible_in_tree(), "探索地图未恢复移动或触屏摇杆：" + node_id)
 	_check(not _stage.dialogue_visible() and not _stage._dialogue.has_panel() and not _stage._dialogue._can_advance
 		and not _stage._interaction.visible and not _stage._menu.visible, "探索时出现对白、选项或点击互动层")
-	var buttons := _stage._toolbar._buttons
-	_check(buttons.auto.disabled and buttons.skip.disabled and not buttons.save.disabled, "探索时阅读或快存按钮状态错误")
+	var reading := _stage._reading
+	_check(not reading.canAuto and not reading.canSkip and reading.canSave, "探索时阅读或快存按钮状态错误")
 	_check(_story._history.size() == depth and _story._history[-1].node == node_id
 		and _story._history[-1].waiting == "exploration" and Snapshot.valid_history(_story._book, _story._history),
 		"探索恢复点无效或重复，预期 %d 个，实际 %d 个" % [depth, _story._history.size()])

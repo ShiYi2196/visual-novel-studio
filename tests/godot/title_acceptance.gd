@@ -1235,7 +1235,7 @@ func _custom_chart() -> void:
 		return
 	var progress := _story_progress()
 	var caption := await _map_node(chart, "opening")
-	var notice: Label = _player.stage._toolbar._notice
+	var notice: Label = _player.stage._notice.label
 	_check(_same_map(chart, progress) and chart._view_id == "chapters" and notice.is_visible_in_tree()
 		and notice.text.contains(caption) and (notice.text.contains("已到达") or notice.text.contains("已读")), "仅查看未提示已读标题或改变了剧情进度")
 	if _failed:

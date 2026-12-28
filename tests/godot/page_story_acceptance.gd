@@ -164,7 +164,7 @@ func _choose(index: int, shot := "") -> void:
 
 func _save() -> void:
 	await _key(KEY_F2)
-	_check(_player.story.save_error.is_empty() and _player.stage._toolbar._notice.text.contains("已快存"),
+	_check(_player.story.save_error.is_empty() and _player.stage._notice.label.text.contains("已快存"),
 		"剧情中快存失败 " + _player.story.save_error)
 
 

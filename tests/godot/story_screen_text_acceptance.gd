@@ -105,7 +105,6 @@ func _run() -> void:
 	_player.story.changed.connect(_position)
 	_player.story.failed.connect(func(message: String): _check(false, message))
 	root.add_child(_player)
-	_player.stage._toolbar.toggle_pin()
 	_player.set_process(false)
 	var samples := []
 	for step: Dictionary in plan.steps:

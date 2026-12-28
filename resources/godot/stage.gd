@@ -2,6 +2,7 @@ extends Control
 
 signal command(action: String)
 signal reading_changed(reading: Dictionary)
+signal asset_warning(message: String)
 signal chosen(index: int)
 signal interacted(port: String, instance: int)
 signal interaction_refresh
@@ -29,7 +30,7 @@ const Confirmation = preload("stage_confirmation.gd")
 const UiWait = preload("stage_ui_wait.gd")
 const Interaction = preload("stage_interaction.gd")
 const Transition = preload("stage_transition.gd")
-const Toolbar = preload("stage_toolbar.gd")
+const StageNotice = preload("stage_notice.gd")
 const HistoryView = preload("stage_history.gd")
 
 var _canvas: Vector2
@@ -63,7 +64,8 @@ var _hud_mode := ""
 var _hud_interactive := false
 var _story_state: StoryState
 var _default_playback: StagePage
-var _toolbar: Toolbar
+var _notice: StageNotice
+var _asset_warning := ""
 var _history_view: HistoryView
 var _paused := false
 var _can_back := false
@@ -142,10 +144,11 @@ func setup(book: Dictionary, embedded: bool = false, shared_assets: Assets = nul
 	_custom_slots = StorySlots.has_pages(book)
 	_menu_shortcut = book.get("menuShortcut", "")
 	_dialogue = Dialogue.new(_style, _assets, _pages.get("dialogue", {}), book.has("title") and not _custom_slots)
-	_menu = Menu.new(_style, _assets, _pages.get("choice", {}), _release)
+	_menu = Menu.new(_style, _assets, _pages.get("choice", {}))
 	_interaction = Interaction.new(_style, _canvas)
 	_transition = Transition.new(_style, _assets, _canvas, tracked)
-	_toolbar = Toolbar.new(_style, str(book.get("name", "剧情试玩")), _embedded or _release, book.has("title") or _custom_slots, not _menu_shortcut.is_empty())
+	_notice = StageNotice.new(_style)
+	_asset_warning = ""
 	_game_menu = GameMenu.new(_style, _assets, book)
 	_confirmation = Confirmation.new(_style, _assets, book)
 	StagePage.context_for(_style).confirm = _confirmation.present
@@ -153,9 +156,9 @@ func setup(book: Dictionary, embedded: bool = false, shared_assets: Assets = nul
 	_confirmation.feedback.connect(notice)
 	_confirmation.sound.connect(command.emit)
 	_history_view = HistoryView.new(_style, _assets, book.get("recordPages", {}).get("history", {}))
-	_ui_wait = UiWait.new(_style, not _embedded and not _release)
+	_ui_wait = UiWait.new(_style)
 	_ui_wait.requested.connect(_request)
-	for part in [_chapter, _transition, _dialogue, _menu, _interaction, _game_menu, _toolbar, _history_view, _confirmation, _ui_wait]:
+	for part in [_chapter, _transition, _dialogue, _menu, _interaction, _game_menu, _notice, _history_view, _confirmation, _ui_wait]:
 		_frame.add_child(part)
 	for overlay in [_game_menu, _history_view, _confirmation, _ui_wait]:
 		overlay.visibility_changed.connect(_sync_game_page)
@@ -175,7 +178,6 @@ func setup(book: Dictionary, embedded: bool = false, shared_assets: Assets = nul
 	_menu.picked.connect(chosen.emit)
 	_menu.requested.connect(_request)
 	_menu.feedback.connect(notice)
-	_toolbar.requested.connect(_request)
 	_hidden = false
 	_clean = false
 	_missing.clear()
@@ -324,9 +326,9 @@ func ui_waiting() -> bool:
 
 func set_ui_waiting(active: bool) -> void:
 	if active:
-		_toolbar.clear_notice()
+		_notice.clear()
 	_ui_wait.set_waiting(active)
-	_toolbar.visible = not _clean and not active
+	_notice.visible = not _clean and not active
 
 
 func show_ui_question(definition: Dictionary, done: Callable) -> bool:
@@ -426,7 +428,7 @@ func _layout() -> void:
 	_game_menu.layout()
 	_confirmation.layout()
 	_ui_wait.layout()
-	_toolbar.layout()
+	_notice.layout()
 	if _history_view.visible:
 		_history_view.layout()
 	if _dialogue.has_panel():
@@ -481,7 +483,15 @@ func _report() -> void:
 	var missing := _missing + _scene_missing + _visual_missing + _chapter_missing
 	if _hud != null:
 		missing.append_array(_hud.missing)
-	_toolbar.warn("素材未能读取  ·  " + "、".join(missing) if not missing.is_empty() else "")
+	var warning := "、".join(missing)
+	if warning == _asset_warning:
+		return
+	_asset_warning = warning
+	if not warning.is_empty():
+		if _release:
+			notice("部分素材未能读取")
+		else:
+			asset_warning.emit("素材未能读取  ·  " + warning)
 
 
 func set_dialogue_opacity(value: float) -> void:
@@ -612,7 +622,6 @@ func hide_history() -> void:
 
 
 func _cover_reading_for_history(covered: bool) -> void:
-	_toolbar.show_menu(covered or _startup or _game_menu.visible)
 	if _history_view.record_page == null:
 		return
 	for layer in [_dialogue, _menu, _interaction, _game_page, _hud]:
@@ -795,12 +804,10 @@ func show_title(ending: bool = false) -> void:
 	if _hud != null:
 		_hud.hide()
 	_game_menu.show_title(ending)
-	_toolbar.show_menu(true)
 
 
 func hide_title() -> void:
 	_game_menu.hide_title()
-	_toolbar.show_menu(false)
 	_sync_interface()
 
 
@@ -828,14 +835,14 @@ func capture_slot_thumbnail() -> Image:
 	var viewport := get_viewport()
 	if viewport == null or viewport.get_texture() == null:
 		return null
-	var toolbar_visible := _toolbar.visible
+	var notice_visible := _notice.visible
 	var transition_visible := _transition.visible
-	_toolbar.hide()
+	_notice.hide()
 	_transition.hide()
 	RenderingServer.force_draw(false)
 	var frame := viewport.get_texture().get_image()
 	_transition.visible = transition_visible
-	_toolbar.visible = toolbar_visible
+	_notice.visible = notice_visible
 	return frame
 
 
@@ -876,7 +883,6 @@ func return_to_panel() -> String:
 
 
 func _lock_reading() -> void:
-	_toolbar.show_menu(true)
 	_dialogue.set_paused(true)
 	_menu.set_paused(true)
 	_interaction.set_paused(true)
@@ -885,7 +891,6 @@ func _lock_reading() -> void:
 func hide_slots() -> void:
 	_confirmation.discard()
 	_game_menu.hide_slots()
-	_toolbar.show_menu(_startup or _game_menu.visible)
 
 
 func set_reading(mode: String, waiting: String, can_skip: bool, can_load: bool) -> void:
@@ -895,16 +900,15 @@ func set_reading(mode: String, waiting: String, can_skip: bool, can_load: bool) 
 	var starting := waiting in ["startup", "startupPage"]
 	if starting != _startup:
 		_startup = starting
-		_toolbar.show_menu(_startup or _game_menu.visible)
 		_sync_interface()
 	if waiting not in ["gamePage", "startupPage"]:
 		hide_game_page()
 	_dialogue.set_can_advance(waiting == "line")
 	_dialogue.set_reading(mode)
-	_toolbar.set_reading(mode, waiting, can_skip, can_load)
+	_notice.set_waiting(waiting)
 	_sync_hud()
 	_sync_scene_joystick()
-	if not _embedded:
+	if _release:
 		return
 	var menu := "confirmation" if _confirmation.visible else _game_menu.reading_menu()
 	if ui_waiting():
@@ -929,7 +933,7 @@ func set_reading(mode: String, waiting: String, can_skip: bool, can_load: bool) 
 
 
 func reading_command(action: String) -> bool:
-	if not _embedded or _reading.is_empty() or _confirmation.visible or ui_waiting():
+	if _release or _reading.is_empty() or _confirmation.visible or ui_waiting():
 		return false
 	if _startup and (action != "slots" or _game_menu.reading_menu() != "slots"):
 		return false
@@ -947,7 +951,7 @@ func reading_command(action: String) -> bool:
 
 
 func notice(message: String) -> void:
-	_toolbar.notice(message)
+	_notice.present(message)
 
 
 func ended(message: String, failed: bool = false) -> void:
@@ -956,11 +960,10 @@ func ended(message: String, failed: bool = false) -> void:
 	_menu.ended(message, failed)
 
 
-func set_status(stopped: bool, can_back: bool, detail: String = "") -> void:
+func set_status(stopped: bool, can_back: bool) -> void:
 	var paused := stopped or _history_view.visible
 	_paused = stopped
 	_can_back = can_back
-	_ui_wait.set_paused(stopped)
 	_confirmation.set_paused(stopped)
 	_history_view.set_paused(stopped or _confirmation.visible or ui_waiting())
 	_game_menu.set_paused(paused or _confirmation.visible or ui_waiting())
@@ -973,17 +976,14 @@ func set_status(stopped: bool, can_back: bool, detail: String = "") -> void:
 	_dialogue.set_paused(locked)
 	_menu.set_paused(locked)
 	_interaction.set_paused(locked)
-	_toolbar.set_status(paused, can_back, detail)
-	if paused and not detail.is_empty():
-		_set_clean(false)
 
 
 func _set_clean(clean: bool) -> void:
 	_clean = clean
-	_toolbar.visible = not clean
+	_notice.visible = not clean and not ui_waiting()
 	_sync_interface()
 	_dialogue.set_clean(clean)
-	if _embedded and not _reading.is_empty() and _reading.clean != clean:
+	if not _release and not _reading.is_empty() and _reading.clean != clean:
 		_reading = _reading.duplicate()
 		_reading.clean = clean
 		reading_changed.emit(_reading)
@@ -1016,7 +1016,7 @@ func _dialogue_request(action: String) -> void:
 func _request(action: String) -> void:
 	if ui_waiting() and action not in ["cancelUi", "pause", "restart", "restartEditor", "focusEditor", "stop"]:
 		return
-	if _embedded and _paused and action in ["back", "auto", "skip", "save", "load", "quickSave", "loadQuick"]:
+	if not _release and _paused and action in ["back", "auto", "skip", "save", "load", "quickSave", "loadQuick"]:
 		return
 	match action:
 		"clean": _set_clean(not _clean)
@@ -1105,10 +1105,6 @@ func _input(event: InputEvent) -> void:
 		if _scene_world != null and not _paused and not _scene_input_blocked() and _scene_world.handle_gamepad(event):
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventMouseMotion:
-		if not _embedded and not _release and not _confirmation.visible and not _history_view.visible:
-			_toolbar.track_pointer(event.position)
-		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		if _paused or ui_waiting() or _confirmation.visible or _history_view.visible:
 			return
@@ -1154,10 +1150,6 @@ func _input(event: InputEvent) -> void:
 		return
 	if _embedded and key == KEY_F1 and event.shift_pressed:
 		_request("focusEditor")
-		get_viewport().set_input_as_handled()
-		return
-	if key == KEY_F8 and event.shift_pressed and not _embedded and not _release and not _confirmation.visible and not _history_view.visible:
-		_toolbar.toggle_pin()
 		get_viewport().set_input_as_handled()
 		return
 	if key == KEY_ESCAPE and event.shift_pressed and not _release and not _confirmation.visible and not _history_view.visible:

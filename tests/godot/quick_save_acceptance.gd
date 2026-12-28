@@ -65,12 +65,11 @@ func _save() -> void:
 	_key(KEY_1)
 	_player.stage.finish_text()
 	_check_line("bank", 5)
-	var buttons = _player.stage._toolbar._buttons
-	_check(buttons.load.disabled and not buttons.save.disabled, "到达河边时应可存档且尚无可读存档")
+	_check(not _player.stage._reading.canLoad and _player.stage._reading.canSave, "到达河边时应可存档且尚无可读存档")
 	if _failed:
 		return
 	_key(KEY_F2)
-	_check(not buttons.load.disabled and _player.stage._toolbar._notice.text.contains("已快存"), "F2 未完成本机快存")
+	_check(_player.stage._reading.canLoad and _player.stage._notice.label.text.contains("已快存"), "F2 未完成本机快存")
 	_check_line("bank", 5)
 
 
@@ -144,7 +143,7 @@ func _load() -> void:
 
 
 func _invalid() -> void:
-	var notice: Label = _player.stage._toolbar._notice
+	var notice: Label = _player.stage._notice.label
 	_check(notice.is_visible_in_tree() and (notice.text.contains("损坏") or notice.text.contains("变更")
 		or notice.text.contains("版本")), "缺少拒绝损坏或不匹配快存的提示 " + notice.text)
 	_key(KEY_F3)
@@ -152,7 +151,7 @@ func _invalid() -> void:
 	_to_choice()
 	_key(KEY_F3)
 	_check_choice()
-	_check(_player.stage._toolbar._buttons.load.disabled, "F3 后无效存档被当作可读存档")
+	_check(not _player.stage._reading.canLoad, "F3 后无效存档被当作可读存档")
 	_key(KEY_2)
 	_check_line("books", 3)
 
@@ -175,8 +174,7 @@ func _run() -> void:
 	await process_frame
 	await RenderingServer.frame_post_draw
 	_check_line("rain", 0)
-	var buttons = _player.stage._toolbar._buttons
-	_check(buttons.back.disabled and buttons.load.disabled == (mode != "load"), "启动时回退或读取状态错误 " + mode)
+	_check(not _player.stage._reading.canBack and _player.stage._reading.canLoad == (mode == "load"), "启动时回退或读取状态错误 " + mode)
 	if _failed:
 		return
 	match mode:

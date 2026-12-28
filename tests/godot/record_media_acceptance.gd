@@ -199,16 +199,16 @@ func _review() -> bool:
 	_key(KEY_L)
 	if not await _enter_record("history"):
 		return false
-	if not _check(not stage._toolbar._strip.is_visible_in_tree() and stage._dialogue.modulate.a == 0.0
-			and stage._drawing.modulate.a == 1.0, "透明回顾页透出了原对白或试玩工具栏，或遮掉了场景"):
+	if not _check(stage._reading.reviewing and stage._dialogue.modulate.a == 0.0
+			and stage._drawing.modulate.a == 1.0, "透明回顾页没有上报回顾状态、透出了原对白或遮掉了场景"):
 		return false
 	if not _check(_record._rows.size() == 1 and _record._rows[0]._local.row.historyDialogue == _player.story._line.text, "回顾没有显示当前对白"):
 		return false
 	if not await _review_wait() or not await _finish_media(3) or not _click(_record, "return"):
 		return false
 	await _frames(3)
-	return _released() and _check(stage.active_panel(true) == null and not stage._toolbar._menu
-		and stage._dialogue.modulate.a == 1.0 and stage._dialogue._page == original, "关闭回顾后没有恢复原对白和工具栏") and _dialogue()
+	return _released() and _check(stage.active_panel(true) == null and not stage._reading.reviewing
+		and stage._dialogue.modulate.a == 1.0 and stage._dialogue._page == original, "关闭回顾后没有恢复原对白和阅读状态") and _dialogue()
 
 
 func _dialogue_progress(values: Dictionary, properties: Dictionary, timers: Array) -> bool:

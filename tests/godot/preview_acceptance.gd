@@ -47,14 +47,17 @@ func _check_embedded_controls() -> void:
 	stage.command.connect(func(action: String): requests.append(action))
 	stage.set_reading("", "line", false, false)
 	stage.set_reading("", "line", false, false)
-	_check(not stage._toolbar._badge.visible and not stage._toolbar._strip.visible, "内嵌画面重复显示独立窗口工具栏")
+	_check(not stage._notice.label.visible and stage._notice.mouse_filter == Control.MOUSE_FILTER_IGNORE, "内嵌画面出现提示或拦截了玩家点击")
 	_check(changes.size() == 1 and changes[0].canSave and not changes[0].canSkip, "阅读状态重复上报或初始快进状态错误")
 	_check(not stage.reading_command("back") and not stage.reading_command("skip"), "误接受不可用的操作")
 	_check(stage.reading_command("save") and stage.reading_command("auto"), "对白不能暂存或自动播放")
-	stage.set_status(true, true, "蓝图断点")
+	stage.set_status(true, true)
+	_check(not stage._notice.label.visible and not stage._dialogue._hint.text.contains("F6"), "暂停时在画面内显示了调试提示")
 	stage.set_reading("", "", true, true)
 	_check(not stage.reading_command("load") and not stage.reading_command("back"), "读取或回退跳过了暂停中的蓝图")
 	_check(stage.reading_command("clean") and changes.back().clean and not changes[0].clean, "纯净模式回包覆盖了旧快照")
+	stage.set_status(true, true)
+	_check(stage._clean and not stage._notice.visible, "暂停状态刷新打断了纯净模式")
 	stage.set_status(false, true)
 	stage.set_reading("", "interaction", true, true)
 	_check(not stage.reading_command("auto") and not stage.reading_command("skip"), "互动允许了自动播放或快进")
@@ -68,13 +71,17 @@ func _check_embedded_controls() -> void:
 	stage._input(event)
 	_check(requests == ["save", "auto", "back", "load", "restartEditor", "focusEditor"], "内嵌阅读控制或焦点快捷键未按顺序传递")
 	var scene: Dictionary = _player.story._motion.copy_scene(_player.story._scene)
+	var warnings: Array[String] = []
+	stage.asset_warning.connect(func(message: String): warnings.append(message))
+	stage.reading_command("clean")
 	scene.background = "missing_backdrop"
 	stage.present(scene)
 	stage.present(scene, {"kind": "camera"})
-	_check(stage._missing == ["missing_backdrop"] and stage._toolbar._warning.contains("missing_backdrop"), "局部刷新清掉了未解决的缺图提示")
+	_check(stage._missing == ["missing_backdrop"] and stage._asset_warning.contains("missing_backdrop"), "局部刷新清掉了未解决的缺图提示")
+	_check(warnings.size() == 1 and warnings[0].contains("missing_backdrop") and not stage._notice.label.visible, "缺图应只向编辑器上报一次，不能遮住画面")
 	scene.background = _player.story._scene.background
 	stage.present(scene, {"kind": "shake"})
-	_check(stage._missing.is_empty() and stage._toolbar._warning.is_empty(), "缺图恢复后没有重新核对舞台")
+	_check(stage._missing.is_empty() and stage._asset_warning.is_empty(), "缺图恢复后没有重新核对舞台")
 	stage.queue_free()
 
 
@@ -370,7 +377,7 @@ func _run() -> void:
 	_advance()
 	await create_timer(0.45).timeout
 	_check(_last.get("lineId") == "river", "第二句定位错误")
-	_check(not _player.stage._toolbar._notice.visible, "上一句的临时提示未清除")
+	_check(not _player.stage._notice.label.visible, "上一句的临时提示未清除")
 	_check(_last.variables.favor == 3, "蓝图未写入好感度")
 	_player.stage.finish_text()
 	await _shot("dialogue")
