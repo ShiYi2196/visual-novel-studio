@@ -7,7 +7,7 @@ import { builtinParameterSets, parameterSets, parameterSetFor, removeParameterSe
 import { categoryAcceptsKind, folderCategory, projectAssetRootId } from './asset-library';
 import { blueprintCallName, renameBlueprint, blueprintCommandReference } from './blueprint-names';
 import { collectReferences, dataTableShape, projectIdentities, projectShape, referenceContext, rewriteReferences, type ReferenceKind, type ReferencePath } from './project-references';
-import { dataTableProjectFormat, requireProjectFormat } from './project-format';
+import { dataTableProjectFormat, requireProjectFormat, tableRowReferenceProjectFormat } from './project-format';
 import { createEmptyDataTable, createItemTable, type DataTable } from './data-table';
 import { packageGraphContent, packagePageGraphs } from './content-package-page-graphs';
 import { renameUiPage, uiPageContentKey } from './ui-pages';
@@ -179,7 +179,7 @@ function addTableResource(project: Project, table: DataTable, folderId?: string)
     const suffix = ' ' + index;
     table.name = requested.slice(0, 120 - suffix.length).trimEnd() + suffix;
   }
-  requireProjectFormat(project, dataTableProjectFormat);
+  requireProjectFormat(project, table.structure.columns.some(column => column.type === 'tableRow') ? tableRowReferenceProjectFormat : dataTableProjectFormat);
   tables.push(table);
   if (folderId) contentState(project).assignments['dataTable:' + table.id] = folderId;
   return table.id;
@@ -226,11 +226,18 @@ export function copyAssetSelection(project: Project, source: Project, keys: stri
     state.assignments['asset:' + copy.id] = targetFolder ?? projectAssetRootId;
     result.push('asset:' + copy.id);
   }
-  for (const table of source.dataTables ?? []) {
-    const key = 'dataTable:' + table.id, folder = sourceState.assignments[key];
-    if (!keys.includes(key) && !folderMap.has(folder)) continue;
-    const copy = rewriteReferences(table, dataTableShape, ref => ref.kind === 'asset' ? copiedAssets.get(ref.id) : undefined);
-    copy.id = makeId('table');
+  const selectedTables = (source.dataTables ?? []).filter(table => {
+    const key = 'dataTable:' + table.id;
+    return keys.includes(key) || folderMap.has(sourceState.assignments[key]);
+  });
+  // 先分配整组表的新标识，保证自引用和互相引用都指向同组副本。
+  const copiedTables = new Map(selectedTables.map(table => [table.id, makeId('table')]));
+  for (const table of selectedTables) {
+    const folder = sourceState.assignments['dataTable:' + table.id];
+    const copy = rewriteReferences(table, dataTableShape, ref => {
+      if (ref.kind === 'asset') return copiedAssets.get(ref.id);
+      if (ref.kind === 'dataTable') return copiedTables.get(ref.id);
+    });
     copy.name = table.name.slice(0, 117).trimEnd() + ' 副本';
     result.push('dataTable:' + addTableResource(project, copy, folderMap.get(folder) ?? destination));
   }

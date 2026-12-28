@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import { createTableRow, dataCell, type DataCell, type DataColumn, type DataTable } from '../core/data-table';
+import { createTableRow, dataCell, dataRowUsage, type DataCell, type DataColumn, type DataTable } from '../core/data-table';
+import { dataRowChoices, DataRowSelect } from './DataRowSelect';
 import { createTableShop, tableShopProblem } from '../core/data-table-shop';
 import { makeId, type Project } from '../core/model';
 import type { Commit } from './editor';
 import { IconButton } from './components';
 import './data-table.css';
 
-const labels = { string: '文字', number: '数值', boolean: '开关', asset: '图片', enum: '枚举' };
+const labels = { string: '文字', number: '数值', boolean: '开关', asset: '图片', enum: '枚举', tableRow: '行引用' };
 
 function Cell({ column, value, name, images, write }: {
   column: DataColumn; value: DataCell; name: string; images: Project['assets']; write: (value: DataCell) => void;
@@ -33,9 +34,15 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
   const ref = useRef<HTMLDialogElement>(null);
   const [structure, showStructure] = useState(false);
   const [type, setType] = useState<DataColumn['type']>('string');
+  const [newTarget, setNewTarget] = useState('');
   const [notice, setNotice] = useState('');
   const [start, setStart] = useState(false);
   const table = project.dataTables?.find(item => item.id === id);
+  const targetId = project.dataTables?.some(item => item.id === newTarget) ? newTarget : id;
+  const choices = useMemo(() => {
+    const used = new Set(table?.structure.columns.map(column => column.targetTableId));
+    return new Map(project.dataTables?.filter(item => used.has(item.id)).map(item => [item.id, dataRowChoices(item)]));
+  }, [project.dataTables, table]);
   const images = project.assets.filter(asset => asset.kind === 'image');
   useEffect(() => {
     const dialog = ref.current!;
@@ -53,9 +60,36 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
     edit('添加数据列', target => {
       const optionId = makeId('option');
       target.structure.columns.push({ id: makeId('column'), name: '新' + labels[type] + '列', type, state: false,
+        ...(type === 'tableRow' && { targetTableId: targetId }),
         defaultValue: type === 'number' ? 0 : type === 'boolean' ? false : type === 'enum' ? optionId : '',
         ...(type === 'enum' && { enumeration: { id: makeId('enum'), name: '新枚举', options: [{ id: optionId, name: '选项 1' }] } }) });
       target.version++;
+    }, true);
+  }
+  function targetSelect(label: string, selected: string, change: (id: string) => void) {
+    return <select aria-label={label} value={selected} onChange={event => change(event.target.value)}>
+      {!project.dataTables?.some(item => item.id === selected) && <option value={selected} disabled>已失效 · {selected}</option>}
+      {project.dataTables?.map(item => <option key={item.id} value={item.id} title={item.id}>{item.name}{item.id === id ? '（本表）' : ''}</option>)}
+    </select>;
+  }
+  function changeTarget(column: DataColumn, nextId: string) {
+    if (column.targetTableId === nextId) return;
+    edit('更换行引用目标表', target => {
+      const field = target.structure.columns.find(item => item.id === column.id)!;
+      field.targetTableId = nextId;
+      field.defaultValue = '';
+      for (const row of target.rows) delete row.cells[field.id];
+      target.version++;
+    }, true);
+  }
+  function updateRow(rowId: string, action: '删除' | '启用' | '停用') {
+    const usage = action !== '启用' && dataRowUsage(project, id, rowId, action === '删除');
+    if (usage) return setNotice('该行仍被' + usage + '引用，请先解除引用再' + action + '。');
+    edit(action + '数据行', target => {
+      const index = target.rows.findIndex(item => item.id === rowId);
+      if (index < 0) return;
+      if (action === '删除') target.rows.splice(index, 1);
+      else target.rows[index].enabled = action === '启用';
     }, true);
   }
   function shop() {
@@ -87,16 +121,24 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
         {!structure ? <table><thead><tr><th>启用</th>{columns.map(column => <th key={column.id} title={column.id}>{column.name}
           <small>{labels[column.type]} · {column.state ? '随存档' : '定义'}</small></th>)}<th>操作</th></tr></thead>
           <tbody>{table.rows.map((row, index) => <tr key={row.id} title={row.id}>
-            <td><label><input type="checkbox" aria-label={'启用第 ' + (index + 1) + ' 行'} checked={row.enabled} onChange={event => edit('启用数据行', target => { target.rows[index].enabled = event.target.checked; }, true)} />{index + 1}</label></td>
-            {columns.map(column => <td key={column.id}><Cell column={column} name={'第 ' + (index + 1) + ' 行 · ' + column.name}
+            <td><label><input type="checkbox" aria-label={'启用第 ' + (index + 1) + ' 行'} checked={row.enabled} onChange={event => updateRow(row.id, event.target.checked ? '启用' : '停用')} />{index + 1}</label></td>
+            {columns.map(column => <td key={column.id}>{column.targetTableId
+              ? <DataRowSelect label={'第 ' + (index + 1) + ' 行 · ' + column.name} choices={choices.get(column.targetTableId)}
+                value={Object.hasOwn(row.cells, column.id) ? String(row.cells[column.id]) : undefined} defaultId={String(column.defaultValue)}
+                write={value => edit('编辑' + column.name, target => {
+                  const cells = target.rows[index].cells;
+                  if (value === undefined) delete cells[column.id];
+                  else cells[column.id] = value;
+                }, true)} />
+              : <Cell column={column} name={'第 ' + (index + 1) + ' 行 · ' + column.name}
               images={images} value={dataCell(table, row, column)} write={value => edit('编辑' + column.name, target => {
                 const cells = target.rows[index].cells;
                 if (value === column.defaultValue) delete cells[column.id];
                 else cells[column.id] = value;
-              })} /></td>)}
-            <td><button onClick={() => edit('删除数据行', target => { target.rows.splice(index, 1); }, true)}>删除</button></td>
+              })} />}</td>)}
+            <td><button onClick={() => updateRow(row.id, '删除')}>删除</button></td>
           </tr>)}</tbody></table> : <table>
-          <thead><tr><th>列名</th><th>类型</th><th>随存档</th><th>默认值</th><th>枚举选项</th></tr></thead>
+          <thead><tr><th>列名</th><th>类型</th><th>随存档</th><th>默认值</th><th>枚举选项 / 目标表</th></tr></thead>
           <tbody>{columns.map((column, index) => {
             const patch = (apply: (column: DataColumn) => void, separate = false) => edit('修改列定义', target => apply(target.structure.columns[index]), separate);
             return <tr key={column.id} title={column.id}>
@@ -105,8 +147,15 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
               <td>{labels[column.type]}</td>
               <td><input aria-label={column.name + '随存档'} type="checkbox" checked={column.state}
                 onChange={event => patch(item => { item.state = event.target.checked; }, true)} /></td>
-              <td><Cell column={column} name={column.name + '默认值'} value={column.defaultValue} images={images} write={value => patch(item => { item.defaultValue = value; })} /></td>
-              <td>{column.enumeration && <div className="table-options">
+              <td>{column.targetTableId
+                ? <DataRowSelect label={column.name + '默认值'} choices={choices.get(column.targetTableId)} value={String(column.defaultValue)}
+                  write={value => patch(item => { item.defaultValue = value ?? ''; }, true)} />
+                : <Cell column={column} name={column.name + '默认值'} value={column.defaultValue} images={images} write={value => patch(item => { item.defaultValue = value; })} />}</td>
+              <td>{column.targetTableId && <>
+                {targetSelect(column.name + '目标表', column.targetTableId, next => changeTarget(column, next))}
+                {(column.defaultValue || table.rows.some(row => row.cells[column.id])) && <small>更换目标表会清空本列引用，可撤销</small>}
+              </>}
+              {column.enumeration && <div className="table-options">
                 {column.enumeration.options.map((option, i) => <input key={option.id} title={option.id} aria-label={column.name + '选项 ' + (i + 1)}
                   value={option.name} maxLength={120} onChange={event => { if (event.target.value.trim()) patch(item => { item.enumeration!.options[i].name = event.target.value; }); }} />)}
                 <button disabled={column.enumeration.options.length >= 256} onClick={() => patch(item => {
@@ -122,6 +171,7 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage }: Pr
       <footer>
         {structure ? <><select aria-label="新列类型" value={type} onChange={event => setType(event.target.value as DataColumn['type'])}>
           {Object.entries(labels).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select>
+          {type === 'tableRow' && <label>目标表{targetSelect('新列目标表', targetId, setNewTarget)}</label>}
           <button disabled={columns.length >= 128} onClick={addColumn}><Plus size={14} />添加列</button></>
           : <button disabled={table.rows.length >= 4096} onClick={() => edit('添加数据行', target => { target.rows.push(createTableRow(target)); }, true)}><Plus size={14} />添加行</button>}
         <span>Ctrl+S 保存工程</span>

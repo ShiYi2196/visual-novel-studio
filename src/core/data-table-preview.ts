@@ -15,14 +15,25 @@ export function dataTablePreview(tables: readonly DataTable[], variables: Map<st
     if (!table) throw new Error('找不到数据表 ' + id);
     return table;
   };
+  function reference(tableId: string, rowId: IrValue) {
+    const target = lookup(tableId);
+    if (rowId !== '' && !target.rows.some(row => row.enabled && row.id === rowId)) throw new Error('关联行已失效或已停用 ' + tableId + '/' + rowId);
+    return { tableId, rowId };
+  }
   function field(table: DataTable, ref: IrValue, id: IrValue) {
     const { tableId, rowId } = record(ref);
+    if (rowId === '') throw new Error('数据行引用为空，请先判断「有引用」。');
     const row = table.rows.find(item => item.id === rowId && item.enabled);
     const column = table.structure.columns.find(item => item.id === id);
     const key = [table.id, rowId, id].join('/');
     if (table.id !== tableId || !row || !column) throw new Error('数据表、行或列不可用 ' + key);
     const initial = dataCell(table, row, column);
-    return { value: changes.get(key) ?? initial, set(value: IrValue) {
+    return { column, value: changes.get(key) ?? initial, set(value: IrValue) {
+      if (column.targetTableId) {
+        const next = record(value);
+        if (next.tableId !== column.targetTableId) throw new Error('写入的数据行属于另一张表 ' + key);
+        value = reference(column.targetTableId, next.rowId).rowId;
+      }
       if (!column.state || !validDataCell(column, value)) throw new Error('状态列或值无效 ' + key);
       if (value === initial) changes.delete(key);
       else changes.set(key, value);
@@ -34,7 +45,15 @@ export function dataTablePreview(tables: readonly DataTable[], variables: Map<st
       const rows = table.rows.filter(row => row.enabled);
       return request.operation === 'count' ? rows.length : rows.map(row => ({ tableId: id, rowId: row.id }));
     }
-    if (request.operation === 'value') return field(table, request.row, request.columnId).value;
+    if (request.operation === 'value' || request.operation === 'hasRow') {
+      const { column, value } = field(table, request.row, request.columnId);
+      if (column.targetTableId) {
+        const ref = reference(column.targetTableId, value);
+        return request.operation === 'hasRow' ? ref.rowId !== '' : ref;
+      }
+      if (request.operation === 'hasRow') throw new Error('请在行引用列判断「有引用」。');
+      return value;
+    }
     let rowId = request.rowId;
     if (request.mode === 'current') rowId = current?.tableId === id ? current.rowId : '';
     if (request.mode === 'index') {

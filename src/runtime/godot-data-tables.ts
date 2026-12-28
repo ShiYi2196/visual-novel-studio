@@ -20,9 +20,12 @@ export function projectDataTables(tables: Project['dataTables'], requireMedia: G
         }
       }
       const choices = column.enumeration?.options.map(option => [option.id, option.name] as const);
-      return [column.id, { type: column.type, state: column.state, initial: column.defaultValue, options: choices && Object.fromEntries(choices) }] as const;
+      return [column.id, { type: column.type, state: column.state, initial: column.defaultValue,
+        ...(column.targetTableId && { targetTableId: column.targetTableId }), options: choices && Object.fromEntries(choices) }] as const;
     });
-    return [table.id, { columns: Object.fromEntries(columns), order: rows.map(row => row.id), rows: Object.fromEntries(rows.map(row => [row.id, row.cells] as const)) }] as const;
+    const titleColumn = table.structure.columns.find(column => column.type === 'string')?.id;
+    return [table.id, { columns: Object.fromEntries(columns), titleColumn, order: rows.map(row => row.id),
+      rows: Object.fromEntries(rows.map(row => [row.id, row.cells] as const)) }] as const;
   });
   for (const id of images) requireMedia(id, 'image');
   return Object.fromEntries(entries);

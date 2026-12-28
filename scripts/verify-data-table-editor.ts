@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { expect, type Locator } from '@playwright/test';
-import { createContentFolder, createItemTableResource } from '../src/core/content-browser';
+import { createContentFolder, createDataTableResource, createItemTableResource } from '../src/core/content-browser';
+import { createTableRow } from '../src/core/data-table';
+import { withAuthorWorkflowFormat } from '../src/core/project-format';
 import { createCustomUiPage } from '../src/core/game-flow';
 import { makeGamePreset, saveGamePreset } from '../src/core/game-presets';
 import { createProject, newNode } from '../src/core/model';
@@ -9,6 +11,7 @@ import { compileGodotStory } from '../src/runtime/godot-story';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { closeReviewChild } from './lib/review-child-close';
 import { expectWorkbenchSaved } from './lib/ui-design-controls';
+import { addRewardLookup } from './lib/data-table-reference-fixture';
 
 const rowGap = 12;
 
@@ -138,6 +141,115 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await expect(editor().getByLabel('第 1 行 · 稀有度').locator('option:checked')).toHaveText('稀有');
         assert.deepEqual((await context.read()).dataTables?.map(table => [table.name, table.rows.length]), [['卡牌', 1], ['玩家数据', 0]]);
         await context.capture('03-reopened-light');
+      });
+      await context.check('已有普通表首次添加关联行时按需升级格式并重开', async () => {
+        const before = await context.read();
+        assert.equal(before.schemaVersion, 60);
+        await editor().getByRole('button', { name: /列定义/ }).click();
+        await editor().getByLabel('新列类型').selectOption('tableRow');
+        await editor().getByLabel('新列目标表').selectOption(before.dataTables![1].id);
+        await editor().getByRole('button', { name: '添加列' }).click();
+        await editor().getByLabel('第 3 列名称').fill('持有人');
+        await editor().getByLabel('第 3 列名称').press('Control+s');
+        await expect.poll(async () => (await context.read()).schemaVersion).toBe(62);
+        await editor().press('Escape');
+        await context.reopen();
+        const saved = (await context.read()).dataTables![0].structure.columns[2];
+        assert.deepEqual([saved.name, saved.type, saved.targetTableId, saved.defaultValue], ['持有人', 'tableRow', before.dataTables![1].id, '']);
+      });
+    },
+  },
+  references: {
+    fixture: () => {
+      const project = createProject('卡牌奖励');
+      createDataTableResource(project, 'blank');
+      createItemTableResource(project);
+      const [cards, items] = project.dataTables!;
+      cards.name = '探索卡牌';
+      for (const title of ['古堡', '营地', '森林']) {
+        const row = createTableRow(cards);
+        row.cells[cards.structure.columns[0].id] = title;
+        cards.rows.push(row);
+      }
+      cards.structure.columns.push({ id: 'reward', name: '奖励', type: 'tableRow', targetTableId: items.id, state: false, defaultValue: '' });
+      addRewardLookup(project, cards, items);
+      return withAuthorWorkflowFormat(project);
+    },
+    run: async context => {
+      const [cards, items] = (await context.read()).dataTables!;
+      const dialog = () => context.page.getByRole('dialog', { name: '数据表编辑器' });
+      const open = async (id: string) => {
+        await context.page.locator('[data-workspace-tab="assets"]').click();
+        await context.page.locator('[data-content-key="dataTable:' + id + '"]').dblclick();
+        await expect(dialog()).toBeVisible();
+      };
+      const item = (name: string) => dialog().getByLabel(name, { exact: true });
+      await context.check('定义跨表奖励和本表后继卡牌，区分继承、空引用和指定行', async () => {
+        await open(cards.id);
+        await dialog().getByRole('button', { name: /列定义/ }).click();
+        await item('奖励默认值').selectOption(items.rows[1].id);
+        await item('新列类型').selectOption('tableRow');
+        await item('新列目标表').selectOption(cards.id);
+        await dialog().getByRole('button', { name: '添加列' }).click();
+        await item('第 3 列名称').fill('后继卡牌');
+        await item('后继卡牌随存档').check();
+        await expect(item('后继卡牌目标表')).toHaveValue(cards.id);
+        await context.capture('01-reference-columns');
+        await dialog().getByRole('button', { name: /数据行/ }).click();
+        await item('第 2 行 · 奖励').selectOption('');
+        await item('第 3 行 · 奖励').selectOption(items.rows[2].id);
+        await item('第 1 行 · 后继卡牌').selectOption(cards.rows[1].id);
+        await item('第 2 行 · 后继卡牌').selectOption(cards.rows[0].id);
+        await expect(item('第 1 行 · 奖励').locator('option:checked')).toHaveText('默认 · 2 · 铜钥匙');
+        await context.capture('02-reference-rows');
+        await dialog().getByRole('button', { name: /列定义/ }).click();
+        await item('奖励目标表').selectOption(cards.id);
+        await expect(item('奖励默认值')).toHaveValue('');
+        await item('奖励目标表').press('Control+z');
+        await expect(item('奖励目标表')).toHaveValue(items.id);
+        await expect(item('奖励默认值')).toHaveValue(items.rows[1].id);
+        await dialog().getByRole('button', { name: /数据行/ }).click();
+        await expect(item('第 3 行 · 奖励')).toHaveValue(items.rows[2].id);
+        await item('第 2 行 · 后继卡牌').press('Control+s');
+        await expect.poll(async () => (await context.read()).dataTables?.[0].rows[1].cells.reward).toBe('');
+        await dialog().press('Escape');
+      });
+      await context.check('拦截删除及停用被引用行，修改目标显示名后保存重开', async () => {
+        await open(items.id);
+        await dialog().locator('tbody tr').nth(1).getByRole('button', { name: '删除' }).click();
+        await expect(dialog().getByRole('alert')).toContainText('默认值');
+        await item('启用第 3 行').click();
+        await expect(item('启用第 3 行')).toBeChecked();
+        await expect(dialog().getByRole('alert')).toContainText('探索卡牌');
+        await context.capture('03-reference-protection');
+        await item('第 2 行 · 物品名称').fill('黄铜钥匙');
+        await item('表名').fill('冒险物品');
+        await item('表名').press('Control+s');
+        await expect.poll(async () => (await context.read()).dataTables?.[1].name).toBe('冒险物品');
+        await dialog().press('Escape');
+        await context.reopen();
+        await context.setTheme('codexLight');
+        await open(cards.id);
+        await expect(item('第 1 行 · 奖励').locator('option:checked')).toHaveText('默认 · 2 · 黄铜钥匙');
+        await expect(item('第 2 行 · 奖励')).toHaveValue('');
+        await expect(item('第 3 行 · 奖励')).toHaveValue(items.rows[2].id);
+        await expect(item('第 1 行 · 后继卡牌')).toHaveValue(cards.rows[1].id);
+        await context.capture('04-reopened-light');
+        await dialog().press('Escape');
+      });
+      await context.check('桌面蓝图试算从卡牌行引用读取改名后的物品名称', async () => {
+        const project = await context.read();
+        const graph = project.blueprints.find(graph => graph.name === '读取奖励')!;
+        await context.page.locator('[data-workspace-tab="blueprint"]').click();
+        await context.page.getByLabel('蓝图资源', { exact: true }).selectOption('graph:' + graph.id);
+        const inspector = context.page.locator('aside[aria-label="蓝图属性"]:visible');
+        await inspector.getByRole('button', { name: '输入与输出', exact: true }).click();
+        await inspector.getByRole('button', { name: '试算蓝图', exact: true }).click();
+        const trial = context.page.getByRole('region', { name: '蓝图试算', exact: true });
+        await trial.getByRole('button', { name: '运行一次', exact: true }).click();
+        await expect(trial.getByLabel('试算结果 · 奖励名称')).toHaveText('黄铜钥匙');
+        await context.capture('05-reference-trial');
+        context.evidence.lookup = { graphId: graph.id, result: '黄铜钥匙', tableId: items.id, rowId: items.rows[1].id };
       });
     },
   },

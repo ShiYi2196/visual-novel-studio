@@ -491,10 +491,10 @@ export const gamePresetShape = withGamePresetInputs(object({
 const editorPageFields = { presetIds: list(use('gamePreset')), description: none('编辑页的说明文字') };
 export const editorPageShape = object({ id: define('editorPage'), ...editorPageFields });
 
-// Each table owns its structure, column, row and enum IDs. Only asset columns
-// (including defaults and disabled rows) point outside it.
+// 表、图片是工程资源。结构、列、行和枚举项标识都由表持有，行引用仅重映射目标表。
 const tableLocal = none('数据表内的标识或普通值');
 const tableStructure = object({ id: tableLocal, name: tableLocal, columns: list(by('type', {
+  tableRow: object({ targetTableId: use('dataTable'), defaultValue: tableLocal }),
   asset: object({ defaultValue: asset }), string: object({ defaultValue: tableLocal }), enum: object({ defaultValue: tableLocal }),
 }, object({ id: tableLocal, name: tableLocal, type: tableLocal,
   enumeration: object({ id: tableLocal, name: tableLocal, options: list(object({ id: tableLocal, name: tableLocal })) }),

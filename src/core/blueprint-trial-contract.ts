@@ -1,4 +1,5 @@
 import { dataTableNodeTypes } from './data-table-schema';
+import { referencedDataTables } from './data-table';
 import { validBlueprintInput } from './blueprint-input';
 import { blueprintStateScope, validBlueprintStateValue } from './blueprint-state';
 import { isBlueprintCalculation } from './blueprints/value-registry';
@@ -81,7 +82,7 @@ export function prepareBlueprintTrial(project: Project, graphId: string, inputs:
     }
     return { ...variable, initial };
   });
-  const tables = new Set(eligibility.blueprints.flatMap(graph => graph.nodes.map(node => node.properties.tableId)));
-  const dataTables = project.dataTables?.filter(table => tables.has(table.id));
+  const tables = eligibility.blueprints.flatMap(graph => graph.nodes.map(node => String(node.properties.tableId ?? '')));
+  const dataTables = referencedDataTables(project.dataTables, tables);
   return { graphId, blueprints: eligibility.blueprints, variables, ...(dataTables?.length && { dataTables }), inputs: Object.fromEntries(values) };
 }

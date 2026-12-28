@@ -38,7 +38,7 @@ const tableField = { ...table, rowId: tableMember, columnId: tableMember };
 const actorMotion = json(object({ id: use('actorMotion') }));
 const fixed: Readonly<Record<string, Readonly<Record<string, ReferenceShape>>>> = {
   getGameData: { field: none('引擎只读数据字段，不是工程参数或资源标识') },
-  tableRows: table, tableRow: { ...table, rowId: tableMember }, tableField, setTableField: tableField,
+  tableRows: table, tableRow: { ...table, rowId: tableMember }, tableField, setTableField: { ...tableField, targetTableId: use('dataTable') },
   purchaseItem: { ...table, rowId: tableMember, priceId: tableMember, quantityId: tableMember, variableId: writes('variable') },
   eventClick: controlEvent, eventButton: controlEvent, eventValueChanged: controlEvent, eventTextCommitted: controlEvent, eventImage: controlEvent, eventVideo: controlEvent, eventSpine: controlEvent,
   eventKey: pageSettings, eventTimer: pageSettings, eventPage: pageSettings, preventPageClose: pageSettings, showUiPage: pageSettings, closeUiPage: pageSettings,
@@ -118,6 +118,7 @@ export function blueprintNodeShape(shapes: { action: ReferenceShape; controllerR
       // A fixed meaning wins over what the pin's type alone would say.
       settings.set('uiInstanceId', scheme);
       for (const [key, shape] of Object.entries(fixed[type] ?? {})) settings.set(key, shape);
+      if (type === 'setTableField' && properties.columnType === 'tableRow') settings.set('value', tableMember);
       const pages = typeof properties.pageId === 'string' && properties.pageId ? [{ kind: 'page' as const, id: properties.pageId }] : pageOwners(walk.context);
       if (type === 'finishDataDialog' && target) settings.set('actionId', ownedIdentity('uiDialogAction', () => [target.owner]));
       if (type === 'getPageInput' || type === 'getPageOutput' || type === 'setPageOutput') {
