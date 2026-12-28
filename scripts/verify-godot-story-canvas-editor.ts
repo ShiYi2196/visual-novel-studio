@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
+import { addLineTrack, createLinePerformance, putLineCue } from '../src/core/line-performance';
+import { createProject, nodeSchema } from '../src/core/model';
+import { insertTimelineAction } from '../src/core/performance-timeline';
+import { withAuthorWorkflowFormat } from '../src/core/project-format';
+import { addProjectGraphs, projectGraphs } from '../src/core/project-resources';
+import { createTimelinePreset } from '../src/core/timeline-component';
+import { createVisualObject } from '../src/core/visual-object';
+import { checkUiEventScrub, prepareUiEventScrub } from './lib/check-ui-event-scrub';
+import { observeEmbeddedStory } from './lib/godot-embedded-acceptance';
+import { closeLineSheet, lineSheetPreview, openLineSheet, storySidePreview } from './lib/line-sheet-workspace';
+import type { DesktopAcceptanceContext, DesktopAcceptanceFixture } from './lib/modular-desktop-context';
+import { runDesktopAcceptance } from './lib/modular-desktop-runner';
+import { openStoryMode } from './lib/story-workspace';
+
+const backgrounds = { coast: [24, 64, 122], forest: [18, 91, 65] };
+const lead = .5;
+const presetName = '信号灯横移';
+const button = (scope: Locator | Page, name: string) => scope.getByRole('button', { name, exact: true });
+const field = (scope: Locator | Page, name: string) => scope.getByLabel(name, { exact: true });
+
+function signal(moving: boolean) {
+  const item = createVisualObject('solid');
+  Object.assign(item, { name: '信号灯', width: .14, height: .16, color: '#f22c96', duration: moving ? 4 : 0 });
+  Object.assign(item.keyframes[0], { x: moving ? .2 : .65, y: .34 });
+  if (moving) {
+    item.curves = { x: [0, 2, 4].map(at => ({ at, value: .2 + .15 * at, easing: 'linear' })) };
+  } else item.persistent = true;
+  return item;
+}
+
+async function fixture({ projectFile, name }: DesktopAcceptanceFixture) {
+  const project = createProject(name);
+  await fs.mkdir(path.join(path.dirname(projectFile), 'assets'));
+  for (const [id, rgb] of Object.entries(backgrounds)) {
+    const png = new PNG({ width: 160, height: 90 });
+    for (let i = 0; i < png.data.length; i += 4) png.data.set([...rgb, 255], i);
+    const file = 'assets/' + id + '.png';
+    await fs.writeFile(path.join(path.dirname(projectFile), file), PNG.sync.write(png), { flag: 'wx' });
+    project.assets.push({ id, name: id, kind: 'image', path: file, width: png.width, height: png.height });
+  }
+  const background = (assetId: keyof typeof backgrounds) => ({ kind: 'background', assetId, transition: 'none' });
+  const sheet = createLinePerformance('signal_sheet');
+  putLineCue(sheet, addLineTrack(sheet, 'image').id, 0, signal(true));
+  project.entryId = 'route';
+  project.nodes = [
+    { id: 'route', name: '岔路', kind: 'choice', prompt: '从哪里出发？', choices: [
+      { id: 'sea', text: '海岸', target: 'sea_path' }, { id: 'woods', text: '树林', target: 'woods_path' },
+    ] },
+    { id: 'sea_path', name: '海岸', kind: 'passage', next: 'merge', lines: [
+      { id: 'sea_line', text: '沿着海岸走。', actions: [background('coast')] },
+    ] },
+    { id: 'woods_path', name: '树林', kind: 'passage', next: 'merge', lines: [
+      { id: 'woods_line', text: '穿过树林。', actions: [background('forest')] },
+    ] },
+    { id: 'merge', name: '汇合', kind: 'passage', next: 'harbor', lines: [
+      { id: 'motion', text: '信号灯向右移动。', actions: [{ kind: 'pause', seconds: lead }, sheet] },
+      { id: 'blue', text: '海岸。', actions: [background('coast')] },
+      { id: 'green', text: '树林。', actions: [background('forest')] },
+    ] },
+    { id: 'harbor', name: '港口', kind: 'passage', next: 'finish', lines: [
+      { id: 'beacon', text: '信号灯停在港口上方。', actions: [background('coast'), signal(false)] },
+    ] },
+    { id: 'finish', name: '结束', kind: 'end' },
+  ].map((node, index) => nodeSchema.parse({ ...node, sceneId: project.scenes[0].id, x: 260 * index, y: 120 }));
+  const graph = createTimelinePreset(project, presetName);
+  addProjectGraphs(project, graph);
+  insertTimelineAction(project, graph, signal(true), 0, 'track_performance');
+  prepareUiEventScrub(project, graph);
+  return withAuthorWorkflowFormat(project);
+}
+
+// 原生窗口可能有黑边。用作品坐标比较色块，不把两种窗口尺寸或 DPR 当作内容差异。
+function pixels(png: Buffer) {
+  const { data, width, height } = PNG.sync.read(png);
+  const scale = Math.min(width / 1280, height / 720);
+  const dx = (width - 1280 * scale) / 2, dy = (height - 720 * scale) / 2;
+  const offset = 4 * (Math.floor(dy + 72 * scale) * width + Math.floor(dx + 64 * scale));
+  const background = [...data.subarray(offset, offset + 3)];
+  let left = 1280, right = 0, top = 720, bottom = 0, count = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] < 215 || data[i + 1] > 80 || data[i + 2] < 115 || data[i + 3] < 250) continue;
+    const x = (i / 4 % width - dx) / scale, y = (Math.floor(i / 4 / width) - dy) / scale;
+    if (y > 460) continue;
+    left = Math.min(left, x); right = Math.max(right, x);
+    top = Math.min(top, y); bottom = Math.max(bottom, y); count++;
+  }
+  const marker = { left, right, top, bottom };
+  return { width, height, background, marker, count, rgba: createHash('sha256').update(data).digest('hex') };
+}
+
+type Pixels = ReturnType<typeof pixels>;
+function checkBackground(image: Pixels, expected: keyof typeof backgrounds) {
+  assert.ok(image.background.every((value, i) => Math.abs(value - backgrounds[expected][i]) <= 2),
+    '预期背景 ' + expected + '，实际 ' + image.background.join(','));
+}
+
+function checkSignal(image: Pixels, x: number) {
+  const { left, right, top, bottom } = image.marker;
+  assert.ok(image.count > 100 && Math.abs(right - left - 1280 * .14) < 6 && Math.abs(bottom - top - 720 * .16) < 6,
+    '画面没有完整信号灯 ' + JSON.stringify(image));
+  assert.ok(Math.abs((left + right) / 2 - 1280 * x) < 5, '信号灯横坐标与曲线不一致 ' + JSON.stringify({ x, left, right }));
+}
+
+function canvasFor(scope: Locator, target: string, line: string) {
+  return scope.locator('canvas.story-godot-canvas:visible[data-target-id="' + target + '"][data-line-id="' + line + '"]');
+}
+
+async function readFrame(canvas: Locator, time?: number, after = -1) {
+  await expect(canvas).toBeVisible({ timeout: 25000 });
+  const metadata = () => canvas.evaluate((element: HTMLCanvasElement) => ({
+    time: Number(element.dataset.time), revision: Number(element.dataset.revision), pid: Number(element.dataset.processId),
+  }));
+  const matches = (frame: Awaited<ReturnType<typeof metadata>>) => frame.revision > after && Number.isFinite(frame.time)
+    && (time === undefined || Math.abs(frame.time - time) < .0011);
+  let frame = await metadata();
+  if (!matches(frame)) {
+    await expect.poll(async () => matches(frame = await metadata()), {
+      timeout: 10000, intervals: [16, 25, 50], message: '等待绘制 ' + canvas + ' 时间 ' + time + '，上一版本 ' + after,
+    }).toBe(true);
+  }
+  assert.ok(frame.pid > 0);
+  const drawn = performance.now();
+  const payload = await canvas.evaluate((element: HTMLCanvasElement) => ({
+    data: element.toDataURL().split(',')[1], revision: Number(element.dataset.revision), time: Number(element.dataset.time),
+    pid: Number(element.dataset.processId),
+  }));
+  assert.ok(matches(payload) && payload.pid === frame.pid, '读像素时画布被其他帧覆盖');
+  const png = Buffer.from(payload.data, 'base64');
+  return { png, drawn, pid: payload.pid, time: payload.time, revision: payload.revision, image: pixels(png) };
+}
+
+async function box(locator: Locator) {
+  const rect = await locator.boundingBox();
+  assert.ok(rect, '控件不可见 ' + locator);
+  return rect;
+}
+
+interface ScrubAxis {
+  origin: number;
+  y: number;
+  zoom: number;
+  localTime: () => Promise<number>;
+  lead: number;
+}
+
+async function scrub(context: DesktopAcceptanceContext, name: string, canvas: Locator, axis: ScrubAxis) {
+  const { page, evidence } = context;
+  const samples: { pid: number; revision: number; time: number; image: Pixels; milliseconds: number }[] = [];
+  evidence[name] = samples;
+  const move = (seconds: number) => page.mouse.move(Math.round(axis.origin + axis.zoom * seconds), axis.y);
+  const initial = await readFrame(canvas);
+  await move(.35);
+  const pressed = performance.now();
+  await page.mouse.down();
+  try {
+    for (const local of [.35, .65, 1.55, .65]) {
+      const started = samples.length ? performance.now() : pressed;
+      if (samples.length) await move(local);
+      let actual = await axis.localTime();
+      const tolerance = .01 + 1.5 / axis.zoom;
+      if (Math.abs(actual - local) > tolerance) {
+        await expect.poll(async () => Math.abs((actual = await axis.localTime()) - local), { intervals: [16, 25, 50] }).toBeLessThanOrEqual(tolerance);
+      }
+      const frame = await readFrame(canvas, actual + axis.lead, samples.at(-1)?.revision ?? initial.revision);
+      const { pid, revision, time, image } = frame;
+      checkSignal(image, .2 + .15 * actual);
+      assert.equal(pid, initial.pid, name + ' 拖动中重启了引擎');
+      samples.push({ pid, revision, time, image, milliseconds: Math.round(frame.drawn - started) });
+    }
+    assert.ok(samples[2].image.marker.left > samples[1].image.marker.left + 100);
+    assert.equal(samples[3].time, samples[1].time);
+    assert.equal(samples[3].image.rgba, samples[1].image.rgba, name + ' 回拖到同刻的 RGBA 不同');
+    await context.capture(name);
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+async function presetAxis(scope: Locator): Promise<ScrubAxis> {
+  const surface = field(scope, '时间轴画布'), ruler = field(surface, '时间标尺');
+  const head = ruler.getByRole('slider', { name: '时间轴播放头', exact: true });
+  await field(scope, '时间轴吸附').uncheck();
+  await field(scope, '轨道缩放').selectOption('100');
+  await expect(surface).toHaveAttribute('data-zoom', '100');
+  await head.press('Home');
+  await expect(head).toHaveAttribute('aria-valuenow', '0');
+  const heading = await box(ruler.locator(':scope > span'));
+  const scroll = await surface.evaluate(element => element.scrollLeft);
+  return { origin: heading.x + heading.width - scroll, y: heading.y + heading.height / 2, zoom: 100, lead: 0,
+    localTime: async () => Number(await head.getAttribute('aria-valuenow')) };
+}
+
+async function checkPlayer(context: DesktopAcceptanceContext) {
+  const { page, root, output, app, evidence } = context;
+  await openStoryMode(page, 'script');
+  await page.locator('#line-beacon .dialogue-input').click();
+  const frame = await readFrame(canvasFor(storySidePreview(page), 'harbor', 'beacon'));
+  checkBackground(frame.image, 'coast');
+  checkSignal(frame.image, .65);
+  await fs.writeFile(path.join(output, '07-canvas.png'), frame.png, { flag: 'wx' });
+  const game = await observeEmbeddedStory(root, path.join(output, 'scratch', 'temp'), app, page);
+  await button(page, '试玩本段').click();
+  let session = await game.started();
+  try {
+    const atBeacon = () => expect.poll(() => game.position(session)).toMatchObject({ nodeId: 'harbor', lineId: 'beacon' });
+    await atBeacon();
+    await game.reading('快存').click();
+    await expect.poll(() => game.flags(session)?.canLoad).toBe(true);
+    const offset = game.events.length;
+    await game.press(session, 'F5');
+    session = await game.started(session, offset);
+    await atBeacon();
+    const png = await game.capture(session);
+    await fs.writeFile(path.join(output, '08-f5.png'), png, { flag: 'wx' });
+    const player = pixels(png);
+    evidence.comparison = { canvas: frame.image, player };
+    checkBackground(player, 'coast');
+    checkSignal(player, .65);
+    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+      const delta = Math.abs(frame.image.marker[edge] - player.marker[edge]);
+      assert.ok(delta <= 3, '画布与 F5 的信号灯 ' + edge + ' 相差 ' + delta + ' 像素');
+    }
+    assert.deepEqual(game.events.filter(event => event.phase === 'failed' || event.diagnostics?.some(item => item.severity === 'error')), []);
+  } finally {
+    await game.button('停止试玩（Shift+F5）').click();
+    await game.closed(session);
+  }
+}
+
+async function run(context: DesktopAcceptanceContext) {
+  const { page, check, capture, setTheme, evidence } = context;
+  const graph = projectGraphs(await context.read()).find(item => item.name === presetName);
+  assert.ok(graph);
+  const stage = storySidePreview(page);
+  const motion = canvasFor(stage, 'merge', 'motion');
+  const focus = (id: string) => page.locator('#line-' + id + ' .dialogue-input').focus();
+  await check('汇合段落切换预览分支，同一句正确继承两条路径的背景', async () => {
+    await setTheme('codexDark');
+    await openStoryMode(page, 'script');
+    const started = performance.now();
+    await focus('motion');
+    const first = await readFrame(motion);
+    evidence.firstFrameMs = Math.round(first.drawn - started);
+    checkBackground(first.image, 'coast');
+    await button(stage, '预览分支').click();
+    const route = field(page, '预览分支 1：岔路');
+    await route.selectOption('woods');
+    const other = await readFrame(motion, first.time, first.revision);
+    checkBackground(other.image, 'forest');
+    evidence.routes = { auto: first.image, selected: other.image };
+    await capture('01-route-dark');
+    await button(page, '恢复自动预览路径').click();
+    checkBackground((await readFrame(motion, first.time, other.revision)).image, 'coast');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: '预览分支', exact: true })).toBeHidden();
+  });
+  await check('剧情舞台按住进度条往返拖动，同刻画面一致', async () => {
+    const slider = field(stage, '演出预览进度');
+    const lane = await box(stage.locator('.story-scrub-lane'));
+    const zoom = lane.width / Number(await slider.getAttribute('max'));
+    await scrub(context, '02-story-dark', motion, { origin: lane.x + lead * zoom, y: lane.y + lane.height / 2, zoom, lead,
+      localTime: async () => Number(await slider.inputValue()) - lead });
+  });
+  await check('快速连续换句后保持最后一句的画面，旧帧不会回写', async () => {
+    for (const line of ['green', 'blue', 'green', 'motion', 'blue', 'green']) await focus(line);
+    const last = canvasFor(stage, 'merge', 'green');
+    checkBackground((await readFrame(last)).image, 'forest');
+    await capture('03-switch-dark');
+    checkBackground((await readFrame(last)).image, 'forest');
+    await expect(page.locator('.dirty-dot')).toHaveCount(0);
+  });
+  await check('本句演出标尺往返拖动，在原句时域计入前置停顿', async () => {
+    await setTheme('codexLight');
+    await focus('motion');
+    await openLineSheet(page, 'signal_sheet');
+    const sheet = lineSheetPreview(page);
+    const ruler = sheet.locator('.line-sheet-ruler');
+    await ruler.scrollIntoViewIfNeeded();
+    const grid = await box(sheet.locator('.line-sheet-grid')), heading = await box(ruler.locator('b'));
+    const zoom = Number(await field(sheet, '本句时间轴缩放').inputValue());
+    await scrub(context, '04-sheet-light', canvasFor(sheet, 'merge', 'motion'), {
+      origin: grid.x + heading.width + 8, y: heading.y + heading.height / 2, zoom, lead,
+      localTime: async () => Number(await field(sheet, '本句播放头（秒）').inputValue()),
+    });
+    await closeLineSheet(page);
+  });
+  const standalone = page.getByRole('region', { name: '时间轴工作区', exact: true });
+  const canvas = canvasFor(standalone, 'performance_preview', 'performance_preview_line');
+  await check('资源管理器打开独立演出，往返拖动播放头', async () => {
+    await page.locator('[data-workspace-tab="assets"]').click();
+    await field(page, '资源显示范围').selectOption('all');
+    await field(page, '搜索资源和蓝图').fill(graph.name);
+    await page.locator('[data-content-key="timeline:' + graph.id + '"]').dblclick();
+    await scrub(context, '05-standalone-light', canvas, await presetAxis(standalone));
+  });
+  await check('修改两秒处的水平位置关键帧，同刻重绘并一次撤销还原像素', async () => {
+    await standalone.locator('.timeline-clip').click({ position: { x: 30, y: 18 } });
+    await button(standalone, '下一帧：水平位置 %').click();
+    const input = page.getByRole('spinbutton', { name: '水平位置 %', exact: true });
+    await expect(input).toHaveValue('50');
+    const before = await readFrame(canvas, 2);
+    checkSignal(before.image, .5);
+    await input.fill('72');
+    await input.blur();
+    const changed = await readFrame(canvas, 2, before.revision);
+    checkSignal(changed.image, .72);
+    await capture('05a-keyframe-light');
+    await button(page, '撤销').click();
+    await expect(input).toHaveValue('50');
+    const restored = await readFrame(canvas, 2, changed.revision);
+    assert.equal(restored.image.rgba, before.image.rgba);
+    evidence.keyframe = { before: before.image, changed: changed.image, restored: restored.image };
+  });
+  await check('从界面事件图进入演出时间轴，往返拖动播放头', async () => {
+    await checkUiEventScrub(page, graph);
+    const timeline = page.getByRole('region', { name: '界面事件的演出时间轴', exact: true });
+    const canvas = canvasFor(timeline, 'ui_timeline_preview', 'ui_timeline_preview_line');
+    await scrub(context, '06-event-light', canvas, await presetAxis(timeline));
+  });
+  await check('从本段试玩并在原生窗按 F5，对照背景与信号灯四边', () => checkPlayer(context));
+}
+
+await runDesktopAcceptance({ artifactFolder: 'godot-story-canvas', label: '剧情画布', modules: { story: { fixture, run } } });
