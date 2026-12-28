@@ -45,12 +45,13 @@ function targetKey(sample: StorySample) {
     sample.completed, sample.visibility]);
 }
 
-/** 连续播放允许显示刚完成的帧。跳帧、切换分支或撤销编辑都使旧的在途帧失效。 */
+/** 播放与连续同向拖动可显示刚完成的帧。换向、切句或编辑会淘汰旧的在途帧。 */
 export function storyCanvasQueue(session: Promise<string>, render: (request: GodotCanvasStoryRequest) => Promise<GodotCanvasFrame>,
   paint: (frame: GodotCanvasStoryFrame) => void, fail: (error: unknown) => void, invalidate: () => void) {
   let closed = false, busy = false, revision = 0, generation = 0;
   let latest: StorySample | undefined, pending: StorySample | undefined, sent: Project | undefined;
   let key = '';
+  let seekDirection = 0;
 
   async function flush() {
     busy = true;
@@ -92,10 +93,15 @@ export function storyCanvasQueue(session: Promise<string>, render: (request: God
       const previous = latest;
       const sameTarget = previous !== undefined && key === nextKey && previous.project === sample.project;
       if (sameTarget && previous.time === sample.time && previous.playing === sample.playing) return;
-      if (!sameTarget || !previous.playing || !sample.playing || sample.time < previous.time) {
+      const direction = sameTarget ? Math.sign(sample.time - previous.time) : 0;
+      if (!sameTarget || previous.playing !== sample.playing || sample.playing && direction < 0) {
         generation++;
         invalidate();
+      } else if (!sample.playing && seekDirection !== direction) {
+        // 换向时保留上一张已绘制的画面，避免拖动期间来回切换渲染器。
+        generation++;
       }
+      seekDirection = direction;
       latest = pending = sample;
       key = nextKey;
       if (!busy) void flush();

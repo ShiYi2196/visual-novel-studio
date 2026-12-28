@@ -30,7 +30,7 @@ test('剧情画布按最新定位绘制，切句、切分支及编辑后撤销�
   await tick(); finish(); await tick();
   assert.ok(visible());
   for (const change of [{ lineId: 'b' }, { routeChoices: { 'choice:0': 'left' } }, { project: { ...sample.project } },
-    { actionCount: 0 }, { completed: true }, { transitionAt: 1 }, { visibility: { hud: false } }, { time: .1 }]) {
+    { actionCount: 0 }, { completed: true }, { transitionAt: 1 }, { visibility: { hud: false } }]) {
     queue.push({ ...sample, ...change });
     assert.equal(visible(), false);
     await tick();
@@ -48,6 +48,24 @@ test('剧情画布按最新定位绘制，切句、切分支及编辑后撤销�
     assert.ok(visible());
   }
   assert.deepEqual(errors, []);
+  queue.close();
+});
+
+test('同向拖动合并请求且持续显示画布，反向后丢弃迟到的正向帧', async () => {
+  const { queue, sample, requests, painted, visible, finish } = fixture();
+  const seek = (time: number) => queue.push({ ...sample, time });
+  seek(0); await tick(); finish(); await tick();
+  seek(.1); await tick(); seek(.2); seek(.3);
+  assert.ok(visible());
+  finish(); await tick();
+  assert.deepEqual(painted, [1, 2]);
+  seek(.2); seek(.1);
+  assert.ok(visible());
+  finish(); await tick();
+  assert.deepEqual(painted, [1, 2]);
+  assert.deepEqual(requests.map(request => request.time), [0, .1, .3, .1]);
+  finish(); await tick();
+  assert.deepEqual(painted, [1, 2, 4]);
   queue.close();
 });
 

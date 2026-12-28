@@ -1,7 +1,7 @@
 extends "res://story.gd"
 
-# 一次请求使用一份全新的剧情状态。复用进程、已编译的书和素材文件，
-# 回拖时也从同一入口重放，避免把上一帧的变量、定时器或播放头带进来。
+# 同一路线向前播放时推进现有舞台。回拖、换句或编辑后从入口重放，
+# 避免把上一帧的变量、定时器或播放头带进来。
 const Stage = preload("res://stage.gd")
 var _packet: Dictionary
 var _path: Array
@@ -23,22 +23,38 @@ func sample(surface: SubViewport, book: Dictionary, packet: Dictionary) -> Dicti
 	surface.add_child(stage)
 	stage.setup(book, true)
 	var audio := Audio.new()
-	audio.process_mode = Node.PROCESS_MODE_DISABLED
 	surface.add_child(audio)
 	audio.setup(book.assets, book.get("preferences", {}))
+	audio.process_mode = Node.PROCESS_MODE_DISABLED
 	failed.connect(_record_error)
 	audio.failed.connect(_record_error)
 	setup(book, stage, audio)
 	_follow_route()
 	if _reached.is_empty() or _broken or not _problem.is_empty():
 		return {"error": _problem if not _problem.is_empty() else "当前路线无法抵达所选剧情。"}
-	var seconds := _sample_time(packet.time)
+	return advance_to(packet.time)
+
+
+func can_advance(packet: Dictionary) -> bool:
+	if _broken or not _problem.is_empty() or not _reached.has("time") or packet.time < _reached.time:
+		return false
+	if _packet.get("completed", false) or packet.get("completed", false):
+		return false
+	for key in ["book", "targetId", "lineId", "actionCount", "route", "transitionAt", "visibility"]:
+		if _packet.get(key) != packet.get(key):
+			return false
+	return true
+
+
+func advance_to(time: float) -> Dictionary:
+	var seconds := _sample_time(time, _reached.get("time", 0.0))
 	if _broken or not _problem.is_empty():
 		return {"error": _problem if not _problem.is_empty() else "无法在指定时刻取得画面。"}
-	if packet.get("completed", false):
-		stage.finish_text()
+	if _packet.get("completed", false):
+		_stage.finish_text()
 	_flush_updates(true)
-	_apply_visibility(stage, packet.get("visibility", {}))
+	_advance_page_media(0.0)
+	_apply_visibility(_stage, _packet.get("visibility", {}))
 	_reached.time = seconds
 	return _reached
 
@@ -81,6 +97,8 @@ func _prepare_node(node: Dictionary, has_line: bool) -> void:
 	if _packet.has("lineId") and _line.get("id") != _packet.lineId:
 		return
 	if has_line or node.kind in ["choice", "interaction", "exploration", "gamePage"]:
+		# 过渡属于出发句的时间轴，抵达目标时不能继续覆盖新句的零时刻。
+		_flow.tick(_stage, 0.0, true)
 		_reached = {"reachedNode": _node_id}
 		if _line.has("id"):
 			_reached.reachedLine = _line.id
@@ -104,12 +122,27 @@ func _display_chapter(action: Dictionary, elapsed: float = 0.0) -> void:
 
 func _advance_stage(delta: float, skipping: bool = false, jumped: bool = false) -> void:
 	# 让对白与等待章节也使用分片时钟，延迟触发的对白从实际出现时算起。
+	_advance_page_media(delta)
 	if _timeline.text_shown:
 		_stage._dialogue._process(delta)
 	if not _chapter.is_empty() and not _parallel_chapter():
 		_chapter_elapsed += delta
 		_stage.seek_chapter(_chapter_elapsed)
 	super(delta, skipping, jumped)
+
+
+func _advance_page_media(delta: float) -> void:
+	# 界面媒体会显式启用自己的处理模式，不能只暂停舞台根节点。
+	var pages := [_stage._hud, _stage._dialogue._page, _stage._menu._choice, _stage._game_page]
+	pages.append_array(_stage._game_overlays)
+	for page in pages:
+		if not is_instance_valid(page) or page.is_queued_for_deletion():
+			continue
+		for items in [page._videos, page._spines]:
+			for media in items:
+				media.process_mode = Node.PROCESS_MODE_DISABLED
+				if delta > 0.0 and not page._media_paused and media.is_processing() and media.is_visible_in_tree():
+					media._process(delta)
 
 
 func _step_limit() -> float:
@@ -188,8 +221,7 @@ func _take_branch() -> void:
 		_fail("指定的预览分支当前不可用。")
 
 
-func _sample_time(seconds: float) -> float:
-	var elapsed := 0.0
+func _sample_time(seconds: float, elapsed: float) -> float:
 	var boundary := float(_packet.get("transitionAt", INF))
 	for iteration in 16384:
 		if _broken:
@@ -213,12 +245,15 @@ func _apply_visibility(stage: Stage, options: Dictionary) -> void:
 	stage._toolbar.hide()
 	if not options.get("interface", true):
 		_state.interface_visible = false
+		stage._chapter.hide()
 		stage._menu.hide()
 		stage._interaction.hide()
 	if stage._hud != null and not options.get("hud", true):
 		stage._hud.hide()
 	var world := stage._world
 	world._background.visible = options.get("background", true)
+	if world._scene_layer != null and not options.get("interface", true) and not world._background.visible:
+		world._scene_layer.hide()
 	world._cast.visible = options.get("actors", true)
 	for actor: String in options.get("hiddenActors", []):
 		var id := "stage:actor:" + actor
@@ -226,6 +261,13 @@ func _apply_visibility(stage: Stage, options: Dictionary) -> void:
 			world._portraits[id].hide()
 	stage._visuals.visible = options.get("visualObjects", true)
 	var hidden: Array = options.get("hiddenVisualObjects", [])
-	for clip in stage._visuals._clips.values():
+	if not hidden.is_empty():
+		_hide_visuals(stage._visuals._clips.values(), hidden)
+
+
+func _hide_visuals(clips: Array, hidden: Array) -> void:
+	for clip in clips:
 		if clip.object.get("instanceId") in hidden:
 			clip.hide()
+		elif not clip._layers.is_empty():
+			_hide_visuals(clip._layers, hidden)

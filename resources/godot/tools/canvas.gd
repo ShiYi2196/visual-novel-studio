@@ -139,10 +139,13 @@ func _unmount() -> void:
 
 
 func _sample(packet: Dictionary) -> Dictionary:
-	_unmount()
 	var header := {"kind": "story", "targetId": packet.targetId, "time": packet.time, "mounted": packet.book != _book_path}
 	if packet.has("lineId"):
 		header.lineId = packet.lineId
+	if _story != null and _story.can_advance(packet):
+		header.merge(_story.advance_to(packet.time), true)
+		return header
+	_unmount()
 	if packet.book != _book_path:
 		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(packet.book))
 		if not data is Dictionary or data.get("version") != 1 or data.get("release", false) or data.has("quickSave"):

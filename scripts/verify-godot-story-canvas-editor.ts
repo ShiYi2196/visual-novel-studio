@@ -13,7 +13,7 @@ import { createTimelinePreset } from '../src/core/timeline-component';
 import { createVisualObject } from '../src/core/visual-object';
 import { checkUiEventScrub, prepareUiEventScrub } from './lib/check-ui-event-scrub';
 import { observeEmbeddedStory } from './lib/godot-embedded-acceptance';
-import { closeLineSheet, lineSheetPreview, openLineSheet, storySidePreview } from './lib/line-sheet-workspace';
+import { closeLineSheet, lineSheetPreview, storySidePreview } from './lib/line-sheet-workspace';
 import type { DesktopAcceptanceContext, DesktopAcceptanceFixture } from './lib/modular-desktop-context';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { openStoryMode } from './lib/story-workspace';
@@ -106,6 +106,19 @@ function checkSignal(image: Pixels, x: number) {
   assert.ok(image.count > 100 && Math.abs(right - left - 1280 * .14) < 6 && Math.abs(bottom - top - 720 * .16) < 6,
     '画面没有完整信号灯 ' + JSON.stringify(image));
   assert.ok(Math.abs((left + right) / 2 - 1280 * x) < 5, '信号灯横坐标与曲线不一致 ' + JSON.stringify({ x, left, right }));
+}
+
+async function checkOverlay(stage: Locator) {
+  // 同时检查真实窗口的合成结果。仅比较 canvas 像素无法发现重复绘制的对白或媒体。
+  const viewport = stage.locator('.preview-stage-viewport');
+  const screenshot = PNG.sync.read(await viewport.screenshot());
+  const top = Math.floor(screenshot.height * .12);
+  for (let y = 3; y < top; y++) {
+    for (let x = 3; x < screenshot.width / 3; x++) {
+      const i = (y * screenshot.width + x) * 4;
+      assert.ok(screenshot.data[i] < 100 && screenshot.data[i + 1] < 125, '预览左上角重复显示了对白或其他内容');
+    }
+  }
 }
 
 function canvasFor(scope: Locator, target: string, line: string) {
@@ -281,6 +294,7 @@ async function run(context: DesktopAcceptanceContext) {
     const zoom = lane.width / Number(await slider.getAttribute('max'));
     await scrub(context, '02-story-dark', motion, { origin: lane.x + lead * zoom, y: lane.y + lane.height / 2, zoom, lead,
       localTime: async () => Number(await slider.inputValue()) - lead });
+    await checkOverlay(stage);
   });
   await check('快速连续换句后保持最后一句的画面，旧帧不会回写', async () => {
     for (const line of ['green', 'blue', 'green', 'motion', 'blue', 'green']) await focus(line);
@@ -290,11 +304,39 @@ async function run(context: DesktopAcceptanceContext) {
     checkBackground((await readFrame(last)).image, 'forest');
     await expect(page.locator('.dirty-dot')).toHaveCount(0);
   });
+  await check('舞台选框对准 Godot 画面，鼠标拖动后重绘，撤销还原位置', async () => {
+    await focus('beacon');
+    const beacon = canvasFor(stage, 'harbor', 'beacon');
+    const before = await readFrame(beacon);
+    checkSignal(before.image, .65);
+    const edit = button(stage, '编辑舞台');
+    await edit.click();
+    const handle = button(stage, '选择对象 信号灯');
+    await expect(handle).toBeVisible();
+    const area = await box(beacon), rect = await box(handle);
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    assert.ok(Math.abs(x - area.x - area.width * .65) < 2 && Math.abs(y - area.y - area.height * .34) < 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try { await page.mouse.move(x - area.width * .2, y, { steps: 6 }); }
+    finally { await page.mouse.up(); }
+    const changed = await readFrame(beacon, before.time, before.revision);
+    checkSignal(changed.image, .45);
+    await capture('03a-object-drag-dark');
+    await button(page, '撤销').click();
+    const undo = await readFrame(beacon, before.time, changed.revision);
+    assert.equal(undo.image.rgba, before.image.rgba);
+    evidence.stageDrag = { before: before.image, changed: changed.image, undo: undo.image };
+    if (await edit.getAttribute('aria-pressed') === 'true') await edit.click();
+  });
   await check('本句演出标尺往返拖动，在原句时域计入前置停顿', async () => {
     await setTheme('codexLight');
     await focus('motion');
-    await openLineSheet(page, 'signal_sheet');
+    const row = page.locator('#line-motion');
+    await row.locator('.line-effect-chip[data-action-kind="linePerformance"]').click();
+    await button(row, '打开本句时间轴').click();
     const sheet = lineSheetPreview(page);
+    await expect(field(sheet, '选择本句演出')).toHaveValue('signal_sheet');
     const ruler = sheet.locator('.line-sheet-ruler');
     await ruler.scrollIntoViewIfNeeded();
     const grid = await box(sheet.locator('.line-sheet-grid')), heading = await box(ruler.locator('b'));

@@ -10,6 +10,7 @@ import { createProject, projectSchema, type Project } from '../src/core/model';
 import { createPreviewActionExpander } from '../src/core/preview-actions';
 import { previewRoute } from '../src/core/preview-route';
 import { pageAndBindingFormat, requireProjectFormat } from '../src/core/project-format';
+import { createVisualObject } from '../src/core/visual-object';
 import { GodotCanvas } from '../src/desktop/godot-canvas';
 import { GodotCanvasStoryError, startCanvasProcess } from '../src/desktop/godot-canvas-process';
 import { createGodotSession } from '../src/desktop/godot-session';
@@ -46,6 +47,8 @@ async function createFixture() {
   putLineCue(sheet, track.id, .1, background('green'));
   putLineCue(sheet, track.id, .3, { kind: 'storyCue', command: { operation: 'route', targetId: 'quay' } });
   const base = { sceneId: project.scenes[0].id, x: 0, y: 0 };
+  const marker = { ...createVisualObject('solid'), instanceId: 'marker', color: '#18d048' };
+  const group = { ...createVisualObject('group'), instanceId: 'panel', children: [marker] };
   project.entryId = 'start';
   project.nodes = [
     { ...base, id: 'start', name: '开始', kind: 'start', next: 'menu' },
@@ -100,6 +103,7 @@ async function createFixture() {
           mode: 'dissolve', color: '#000000', outDuration: 1, hold: 0, inDuration: .5,
         } } },
       { id: 'morning', text: '天亮了。', actions: [background('blue')] },
+      { id: 'sign', text: '岸上的标记。', actions: [group] },
     ] },
     { ...base, id: 'end', name: '结束', kind: 'end' },
   ];
@@ -171,7 +175,9 @@ async function run(project: Project) {
 
       async function sample(name: string, targetId: string, lineId: string | undefined, time: number, bank: 'west' | 'east' = 'east', options?: Options) {
         const route = routeTo(project, targetId, bank);
+        const start = performance.now();
         const frame = await draw(targetId, lineId, time, route, options);
+        const milliseconds = Math.round(performance.now() - start);
         assert.ok(frame.kind === 'story');
         assert.equal(frame.revision, revision);
         assert.equal(frame.pixels.length, width * height * 4);
@@ -184,7 +190,7 @@ async function run(project: Project) {
         const offset = (width * Math.floor(height / 5) + Math.floor(width / 5)) * 4;
         const rgb = [...image.data.subarray(offset, offset + 3)];
         const sha256 = createHash('sha256').update(frame.pixels).digest('hex');
-        const result = { revision, targetId, lineId, time, route, options, file, rgb, sha256 };
+        const result = { revision, targetId, lineId, time, route, options, file, rgb, sha256, milliseconds };
         frames.push(result);
         return result;
       }
@@ -239,8 +245,17 @@ async function run(project: Project) {
       assert.ok(blend.rgb[0] > 60 && blend.rgb[2] > 90, '演出结束后应逐渐溶解到下一句');
       expectColor((await transition('transition-end', 1.25)).rgb, colors.blue);
       assert.equal((await transition('transition-back', .75)).sha256, blend.sha256);
+      expectColor((await sample('after-transition', 'shore', 'morning', 0)).rgb, colors.blue);
       const staticHeading = await sample('chapter-static', 'chapter', 'heading', 1.5, 'east', { completed: true });
       assert.equal(staticHeading.sha256, title.sha256, '章节末尾静态定位应保留完整的标题');
+      const isolated = await sample('chapter-hidden', 'chapter', 'heading', .65, 'east', { visibility: { interface: false } });
+      expectColor(isolated.rgb, colors.green);
+      const sign = await sample('group', 'shore', 'sign', .5);
+      expectColor(sign.rgb, colors.green);
+      for (const id of ['panel', 'marker']) {
+        const hidden = await sample('hidden-' + id, 'shore', 'sign', .5, 'east', { visibility: { hiddenVisualObjects: [id] } });
+        expectColor(hidden.rgb, colors.blue);
+      }
 
       // 目标和台词确实存在，但选择东岸时无法进入西岸。请求直接送到 Godot，避免在预览寻路阶段提前结束。
       const impossible = routeTo(project, 'west_bank', 'west');

@@ -71,7 +71,7 @@ export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, sp
     </div></>;
   }
   return <>{!receiverId && renderStage?.(false)}<div ref={root} className={`ui-dialogue-preview ${revealing ? 'is-revealing' : ''}`} aria-label="对话界面预览" style={{ color: theme.textColor, fontFamily: uiFontFamily(theme.fontAssetId) }}>
-    {interactionOnly && <span className="sr-only">{speaker} {words}</span>}
+    {interactionOnly && <span className="visually-hidden">{speaker} {words}</span>}
     {!interactionOnly && (!authoredPageEnabled || theme.pages?.say?.layout !== 'custom') && <div className="ui-dialogue-native-window" style={{ top: layout.top * scale, height: layout.dialogueHeight * scale,
       background: bindings.has('speaker') && bindings.has('dialogue') ? undefined : hexOpacity(theme.background, theme.dialogueOpacity * Number(project.playerDefaults?.dialogueOpacity ?? 1)), padding: `${layout.paddingTop * scale}px ${layout.margin * scale}px`, gap: layout.spacing * scale }}>
       {speaker && !bindings.has('speaker') && <div style={{ fontSize: layout.speakerSize * scale, color: theme.accent }}>{speaker}</div>}
