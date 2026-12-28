@@ -14,7 +14,9 @@
 ## 快速入口
 
 - 构建后分别运行 `node --import tsx scripts/verify-actor-motion-canvas-editor.ts` 和 `node --import tsx scripts/verify-scene-world-editor.ts`。拖动时在松手前检查 Godot 画面，验证取消和撤销，保存重开后核对关键帧、父子变换及组件覆盖。运行 `node --import tsx scripts/verify-scene-interaction-editor.ts` 检查互动参考、热区和场景实体绑定。
-- 运行 `node --import tsx scripts/verify-data-table-editor.ts` 检查结构与枚举复制、跨表引用、重复行绑定和保存重开。运行 `node --import tsx scripts/verify-story-component-copy.ts` 比较在场组件复制后的预演值及 Godot 首次计时写入。
+- 运行 `node --import tsx scripts/verify-character-appearance-editor.ts` 检查表情搜索、继承与本地覆盖、默认表情、非发言状态和保存重开。运行 `node --import tsx scripts/verify-scene-world-editor.ts hierarchy` 检查对象树筛选、键盘导航和预制体实例定位。
+- 运行 `node --import tsx scripts/verify-data-table-editor.ts` 检查结构与枚举复制、跨表引用、重复行绑定和保存重开。传入 `rows` 可单独检查大表筛选、跨页整理、批量粘贴与撤销。另运行 `node --import tsx scripts/verify-data-table-removal.ts` 检查列和枚举项的删除保护。
+- 运行 `node --import tsx scripts/verify-story-component-copy.ts` 比较在场组件复制后的预演值及 Godot 首次计时写入。
 
 - 剧情画布运行 `node --import tsx scripts/verify-godot-canvas-routes.ts`，核对并行会话、分支和调用返回、触发点、互动超时、章节、对白、分层显隐、转场与错误恢复。构建后运行 `node --import tsx scripts/verify-godot-story-canvas-editor.ts`。在剧情舞台、本句演出、独立演出和界面事件时间轴向前和向后拖动，同一时刻应得到相同的 RGBA。对照画布和 F5 截图，信号灯四边误差应在 3 个作品像素以内。
 - 页面覆盖专项在桌面构建后运行 `node --import tsx scripts/verify-godot-canvas-surfaces.ts`。核对默认取帧、标题与结束页、设置滑条和选项、玩家剧情图节点编辑与退出、四类重复行、七种列表控件、托管名单、确认框、常驻半透明颜色、演出窗口留边和拖动、双击部件编辑、保存与重开。目检 `artifacts/godot-canvas-surfaces/editor/run-*/` 中的深浅主题截图。

@@ -16,8 +16,9 @@ export function dataTableRemovalImpact(project: Project, table: DataTable, remov
     if (!options?.some(option => option.id === optionId)) return { problem: '枚举项已不存在。', explicitCells: 0 };
     if (options.length <= 1) return { problem: '枚举至少保留一个选项。', explicitCells: 0 };
     if (column.defaultValue === optionId) return { problem: '此项是列默认值，请先更换默认值。', explicitCells: 0 };
-    if (table.rows.some(row => row.cells[column.id] === optionId)) {
-      return { problem: '数据行仍在使用此项，请先修改这些行的值。', explicitCells: 0 };
+    const firstUse = table.rows.findIndex(row => row.cells[column.id] === optionId);
+    if (firstUse >= 0) {
+      return { problem: '数据行仍在使用此项，请先修改第 ' + (firstUse + 1) + ' 行的「' + column.name + '」。', explicitCells: 0 };
     }
     for (const graph of projectGraphs(project)) {
       for (const node of graph.nodes) {

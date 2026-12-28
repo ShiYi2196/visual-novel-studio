@@ -3,6 +3,7 @@ import { ClipboardPaste, X } from 'lucide-react';
 import type { DataRow, DataTable } from '../core/data-table';
 import { displayCell, prepareTablePaste, type tableValueNames } from '../core/data-table-paste';
 import { IconButton } from './IconButton';
+import { historyShortcut } from './history-shortcut';
 
 interface Props {
   table: DataTable;
@@ -32,7 +33,7 @@ export function DataTablePaste({ table, names, append, close }: Props) {
     event.stopPropagation();
     close();
   }} onKeyDown={event => {
-    if (event.ctrlKey || event.metaKey) event.stopPropagation();
+    if (historyShortcut(event.nativeEvent)) event.stopPropagation();
   }}>
     <header><ClipboardPaste size={16} /><h2>批量粘贴</h2><span>{table.name}</span>
       <IconButton title="关闭批量粘贴" onClick={close}><X size={16} /></IconButton>

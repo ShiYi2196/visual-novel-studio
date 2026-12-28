@@ -38,7 +38,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await field().fill('24');
         await editor().getByLabel('表名', { exact: true }).fill('旅行用品');
         await editor().getByRole('button', { name: /列定义/ }).click();
-        await editor().getByLabel('类别选项 2').fill('任务道具');
+        await editor().getByLabel('类别选项 2', { exact: true }).fill('任务道具');
         await context.capture('01-columns-dark');
         await editor().getByRole('button', { name: /数据行/ }).click();
         await expect(editor().getByLabel('第 2 行 · 类别').locator('option:checked')).toHaveText('任务道具');
@@ -168,9 +168,9 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await editor().getByLabel('新列类型').selectOption('enum');
         await editor().getByRole('button', { name: '添加列' }).click();
         await editor().getByLabel('第 2 列名称').fill('稀有度');
-        await editor().getByLabel('稀有度选项 1').fill('常见');
+        await editor().getByLabel('稀有度选项 1', { exact: true }).fill('常见');
         await editor().getByRole('button', { name: '添加选项' }).click();
-        await editor().getByLabel('稀有度选项 2').fill('稀有');
+        await editor().getByLabel('稀有度选项 2', { exact: true }).fill('稀有');
         await editor().getByRole('button', { name: '数据行 (0)', exact: true }).click();
         await editor().getByRole('button', { name: '添加行' }).click();
         const card = editor().getByLabel('第 1 行 · 卡名');
@@ -357,7 +357,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await editor().getByLabel('枚举来源').selectOption({ label: '复制自 物品表 / 类别' });
         await editor().getByRole('button', { name: '添加列' }).click();
         await expect(editor().getByLabel('类别 2枚举名称')).toHaveValue('物品分类');
-        await editor().getByLabel('类别 2选项 1').fill('药材');
+        await editor().getByLabel('类别 2选项 1', { exact: true }).fill('药材');
         await expect(editor().getByLabel('类别选项 1', { exact: true })).toHaveValue('补给');
         await context.capture('01-structure');
         await editor().getByRole('button', { name: '数据行 (0)' }).click();
@@ -379,6 +379,122 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await expect(editor().getByLabel('第 1 行 · 物品名称')).toHaveValue('清心露');
         await expect(editor().getByLabel('第 1 行 · 类别 2').locator('option:checked')).toHaveText('药材');
         await context.capture('02-reopened');
+      });
+    },
+  },
+  rows: {
+    fixture() {
+      const project = createProject('配方目录');
+      createItemTableResource(project);
+      createItemTableResource(project);
+      const [table, rewards] = project.dataTables!;
+      table.name = '料理配方';
+      table.structure.columns.push({ id: 'reward', name: '奖励', type: 'tableRow', targetTableId: rewards.id, state: false, defaultValue: '' });
+      while (table.rows.length < 102) {
+        const row = createTableRow(table);
+        row.cells.title = '料理 ' + (table.rows.length + 1);
+        table.rows.push(row);
+      }
+      table.rows[55].enabled = false;
+      table.rows[55].cells.reward = rewards.rows[2].id;
+      return withAuthorWorkflowFormat(project);
+    },
+    async run(context) {
+      const [table, rewards] = (await context.read()).dataTables!;
+      const editor = () => context.page.getByRole('dialog', { name: '数据表编辑器', exact: true });
+      const item = (name: string) => editor().getByLabel(name, { exact: true });
+      const button = (name: string) => editor().getByRole('button', { name, exact: true });
+      const rows = () => editor().locator('.table-rows tbody tr');
+      const open = async () => {
+        await context.page.locator('[data-workspace-tab="assets"]').click();
+        await context.page.locator('[data-content-key="dataTable:' + table.id + '"]').dblclick();
+        await expect(editor()).toBeVisible();
+      };
+      await context.check('超过百行按页挂载，按原序号搜索、筛选和持续改名', async () => {
+        await context.setTheme('codexDark');
+        await open();
+        await expect(rows()).toHaveCount(50);
+        await button('下一页').click();
+        await expect(item('第 51 行 · 物品名称')).toHaveValue('料理 51');
+        await item('行状态').selectOption('disabled');
+        await item('搜索数据行').fill('药水');
+        await expect(rows()).toHaveCount(1);
+        await expect(rows().first()).toHaveAttribute('data-table-row', table.rows[55].id);
+        await item('行状态').selectOption('all');
+        await item('搜索数据行').fill('关键道具');
+        await expect(item('第 2 行 · 物品名称')).toHaveValue('铜钥匙');
+        await item('搜索数据行').fill('料理 88');
+        const name = item('第 88 行 · 物品名称');
+        await name.fill('青');
+        await name.press('End');
+        await context.page.keyboard.insertText('梅');
+        await expect(name).toHaveValue('青梅');
+        await item('搜索数据行').focus();
+        await expect(rows()).toHaveCount(0);
+        await button('清除筛选').click();
+        await expect(rows()).toHaveCount(50);
+        await context.capture('01-row-tools');
+      });
+      await context.check('复制行生成独立标识，跨页移动与撤销保留原行', async () => {
+        const last = rows().last();
+        await last.getByRole('button', { name: '复制行' }).click();
+        await expect(item('第 51 行 · 物品名称')).toHaveValue('料理 50');
+        const id = await rows().first().getAttribute('data-table-row');
+        assert.ok(id && id !== table.rows[49].id);
+        await rows().first().getByRole('button', { name: '上移' }).click();
+        await expect(last).toHaveAttribute('data-table-row', id);
+        await editor().press('Control+z');
+        await expect(last).toHaveAttribute('data-table-row', table.rows[49].id);
+        await editor().press('Control+z');
+        await expect(button('数据行 (102)')).toBeVisible();
+      });
+      await context.check('批量粘贴错误定位、Esc 取消、预览名称匹配与整批撤销重做', async () => {
+        await button('批量粘贴').click();
+        const paste = () => context.page.getByRole('dialog', { name: '批量粘贴', exact: true });
+        const text = () => paste().getByLabel('粘贴表格内容');
+        const apply = () => paste().getByRole('button', { name: '追加到表尾' });
+        await text().fill('物品名称\t价格\n青柠\t15\n茶叶\t坏值');
+        await expect(paste().getByRole('alert')).toContainText('第 3 行「价格」');
+        await expect(apply()).toBeDisabled();
+        await saveTable(text());
+        const current = (await context.read()).dataTables![0];
+        assert.equal(current.rows.length, 102);
+        assert.equal(current.rows[87].cells.title, '青梅');
+        await text().press('Escape');
+        await expect(paste()).toHaveCount(0);
+        await expect(button('数据行 (102)')).toBeVisible();
+        await button('批量粘贴').click();
+        await text().fill('物品名称\t价格\t类别\t任务物品\t奖励\n"青柠\n薄荷"\t15\t补给\t否\t面包\n茶叶\t28\t关键道具\t是\t铜钥匙');
+        await expect(paste().getByRole('table')).toContainText('铜钥匙');
+        await context.capture('02-paste');
+        await apply().click();
+        await expect(item('第 104 行 · 奖励')).toHaveValue(rewards.rows[1].id);
+        await editor().press('Control+z');
+        await expect(button('数据行 (102)')).toBeVisible();
+        await editor().press('Control+y');
+        await expect(button('数据行 (104)')).toBeVisible();
+        await saveTable(item('第 104 行 · 奖励'));
+        await editor().press('Escape');
+      });
+      await context.check('重开校验原行及新增行、跨表关联和 Godot 编译顺序', async () => {
+        await context.reopen();
+        await context.setTheme('codexLight');
+        await context.setWindowWidth(1050);
+        await open();
+        await item('数据页码').selectOption('2');
+        await expect(item('第 103 行 · 物品名称')).toHaveValue('青柠\n薄荷');
+        await expect(item('第 104 行 · 任务物品')).toBeChecked();
+        await expect(item('第 104 行 · 奖励')).toHaveValue(rewards.rows[1].id);
+        await context.capture('03-rows-light');
+        const saved = await context.read();
+        const result = saved.dataTables![0];
+        assert.deepEqual(result.rows.slice(0, 102).map(row => row.id), table.rows.map(row => row.id));
+        assert.equal(result.rows[87].cells.title, '青梅');
+        assert.equal(result.rows[103].cells.category, 'key');
+        const { book, diagnostics } = compileGodotStory(saved, {}, 'table-rows');
+        assert.deepEqual(diagnostics, []);
+        assert.deepEqual(book.dataTables![table.id].order, result.rows.filter(row => row.enabled).map(row => row.id));
+        assert.equal(book.dataTables![table.id].rows[result.rows[103].id].reward, rewards.rows[1].id);
       });
     },
   },

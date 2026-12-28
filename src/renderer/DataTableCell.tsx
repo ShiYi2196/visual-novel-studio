@@ -13,7 +13,7 @@ export function Cell({ column, value, name, images, write }: {
     const options = column.type === 'asset' ? images : column.enumeration!.options;
     const collapsed = options.length > 128 && !active;
     const current = options.find(item => item.id === value);
-    return <select onFocus={() => setActive(true)} onBlur={() => setActive(false)} aria-label={name} value={String(value)} onChange={event => write(event.target.value)}>
+    return <select onFocus={() => setActive(true)} onBlur={() => setActive(false)} aria-label={name} title={current?.name} value={String(value)} onChange={event => write(event.target.value)}>
       {column.type === 'asset' && <option value="">无图片</option>}
       {value && !current && <option disabled value={String(value)}>已失效 · {value}</option>}
       {collapsed ? current && <option value={current.id}>{current.name}</option> : options.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -21,5 +21,7 @@ export function Cell({ column, value, name, images, write }: {
   }
   if (column.type === 'number') return <input type="number" step="any" aria-label={name} value={Number(value)}
     onChange={event => { if (Number.isFinite(event.target.valueAsNumber)) write(event.target.valueAsNumber); }} />;
-  return <input aria-label={name} maxLength={8192} value={String(value)} onChange={event => write(event.target.value)} />;
+  const text = String(value);
+  return <textarea aria-label={name} rows={text.includes('\n') ? 3 : 1} cols={10} maxLength={8192} title={text}
+    value={text} onChange={event => write(event.target.value)} />;
 }

@@ -8,6 +8,19 @@ export function dataCell(_table: DataTable, row: DataRow, column: DataColumn) {
   return Object.hasOwn(row.cells, column.id) ? row.cells[column.id] : column.defaultValue;
 }
 
+/** 引用只列出启用行，名称取第一列文字的有效值。 */
+export function dataRowNames(table?: DataTable, includeNumber = false) {
+  const names = new Map<string, string>();
+  if (!table) return names;
+  const title = table.structure.columns.find(column => column.type === 'string');
+  table.rows.forEach((row, index) => {
+    if (!row.enabled) return;
+    const name = (title && String(dataCell(table, row, title)).trim()) || row.id;
+    names.set(row.id, includeNumber ? (index + 1) + ' · ' + name : name);
+  });
+  return names;
+}
+
 /** 行标识只在所属表内唯一。只展开表依赖，不展开行，允许自引用和环。 */
 export function referencedDataTables(tables: readonly DataTable[] | undefined, roots: Iterable<string>) {
   const byId = new Map(tables?.map(table => [table.id, table]));

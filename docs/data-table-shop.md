@@ -4,6 +4,15 @@
 
 在「列定义」可以修改行结构名称和枚举名称。用「按此结构新建表」在同一文件夹创建空表，复制列、默认值、枚举选项及随存档设置。指向本表的行引用会改指新表并清空默认行，外部行引用继续指向原目标。新建枚举列时，还可以在「枚举来源」中选其他列，复制它的选项和默认值。复制后各表和各列可以独立修改。
 
+## 整理数据
+
+- 「数据行」每页显示 50 行，最多 4096 行。可按内容、名称、标识和启用状态筛选，左侧保留原行号。复制行会在原行后插入一份拥有新标识的副本。清除筛选后可跨页上移或下移，已有引用随原行保留。
+- 「批量粘贴」接收电子表格复制出的制表符文本。首行可按列名或列标识指定任意几列，取消「首行是列名」后从第一列依次填写。空单元格和省略的列使用默认值。图片、枚举和行引用可以填名称或标识，重名时使用标识。行引用匹配目标表中已启用行的第一个文字字段。
+- 预览最多显示前 4 行，确认时将整批数据追加到表尾，按一次 Ctrl+Z 可撤销。出现错误时按提示检查原文中的行号和列名。Ctrl+S 保存已经写入工程的内容。
+- 删除列前会显示一并清除的单元格数。蓝图和页面仍在使用的列、作为默认值或已被数据行及蓝图固定写入使用的枚举项，需要先解除引用。每张表至少保留一列，每个枚举至少保留一个选项。
+
+## 商店制作
+
 物品表与商店可以按以下路径验收。
 
 1. 在隔离的流程图工程中打开「资源 → 新建 → 物品表」。第一张表带面包、铜钥匙、药水三行。修改单价，在「列定义」里改枚举的显示名，按 Ctrl+S。重开同一工程，从资源浏览器双击表，核对数值和枚举。
@@ -42,13 +51,14 @@
 在本工作区根目录执行；共用开发桌面时，构建、前台验收和全量检查按工作区约定经过共享互斥脚本。
 
 ```powershell
-node --import tsx --test tests/data-table-shop.test.ts tests/data-table-references.test.ts tests/ui-table-authoring.test.ts tests/godot-canvas.test.ts tests/blueprint-card-summary.test.ts
+node --import tsx --test tests/data-table-shop.test.ts tests/data-table-references.test.ts tests/data-table-paste.test.ts tests/data-table-removal.test.ts tests/ui-table-authoring.test.ts tests/godot-canvas.test.ts tests/blueprint-card-summary.test.ts
 corepack pnpm check:godot
 corepack pnpm build
 node --import tsx scripts/verify-data-table-editor.ts
+node --import tsx scripts/verify-data-table-removal.ts
 node --import tsx scripts/verify-godot-data-table.ts
 ```
 
-编辑器专项在 `artifacts/game-data/editor` 留下工程快照、深浅主题截图和报告。传入 `references blank` 可单独检查行引用编辑、格式升级、保存重开和跨表试算。传入 `shop bindings` 可检查生成商店、分页、筛选、控件绑定和撤销。
+编辑器专项在 `artifacts/game-data/editor` 留下工程快照、深浅主题截图和报告。传入 `rows` 可单独检查百行表翻页、搜索、复制、移动和粘贴。传入 `references blank` 可单独检查行引用编辑、格式升级、保存重开和跨表试算。传入 `shop bindings` 可检查生成商店、分页、筛选、控件绑定和撤销。列与枚举删除的检查结果保存在 `artifacts/data-table-removal/editor`。
 
 Godot 专项在 `artifacts/godot-data-table-*` 保存两套窗口截图和 JSON。验收工程先生成商店，再加入奖励表、27 行商品及一行已下架商品。检查 30 行滚动、首尾页、类别切换、空结果和按住按钮时滚动。筛选「关键道具」后在第二页购买铜钥匙，应读到「星辉卡」，返回全部类别后在第 29 行看见同一笔购买。重启后快读仍能显示，并能拒绝目标表替换或关联行丢失的存档。试玩使用原工程，Windows 使用复制并重开的第二工程。Windows 验收以发行模板加载含测试入口的独立 PCK，实际载入主场景，向按钮和快捷键发送输入并重启进程。

@@ -1,16 +1,8 @@
 import { useState } from 'react';
-import { dataCell, type DataTable } from '../core/data-table';
+import { dataRowNames, type DataTable } from '../core/data-table';
 
 export function dataRowChoices(table?: DataTable) {
-  const choices = new Map<string, string>();
-  if (!table) return choices;
-  const title = table.structure.columns.find(column => column.type === 'string');
-  table.rows.forEach((row, index) => {
-    if (!row.enabled) return;
-    const text = title && String(dataCell(table, row, title)).trim();
-    choices.set(row.id, (index + 1) + ' · ' + (text || row.id));
-  });
-  return choices;
+  return dataRowNames(table, true);
 }
 
 interface Props {
@@ -26,9 +18,11 @@ export function DataRowSelect({ label, choices, value = '@default', defaultId, w
   const [active, setActive] = useState(false);
   const large = choices && choices.size > 128;
   const text = (id: string) => id === '' ? '无引用' : choices?.get(id) ?? '已失效 · ' + id;
-  return <select aria-label={label} value={value} onFocus={() => setActive(true)} onBlur={() => setActive(false)}
+  const defaultText = defaultId === undefined ? undefined : '默认 · ' + text(defaultId);
+  return <select className="data-row-select" aria-label={label} title={value === '@default' ? defaultText : text(value)}
+    value={value} onFocus={() => setActive(true)} onBlur={() => setActive(false)}
     onChange={event => write(event.target.value === '@default' ? undefined : event.target.value)}>
-    {defaultId !== undefined && <option value="@default">默认 · {text(defaultId)}</option>}
+    {defaultText && <option value="@default">{defaultText}</option>}
     <option value="">无引用</option>
     {value && value !== '@default' && !choices?.has(value) && <option disabled value={value}>{text(value)}</option>}
     {large && !active

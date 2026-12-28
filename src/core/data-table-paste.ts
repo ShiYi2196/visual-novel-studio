@@ -1,4 +1,4 @@
-import { dataCell, dataTableRowLimit, validDataCell, type DataCell, type DataColumn, type DataRow, type DataTable } from './data-table';
+import { dataRowNames, dataTableRowLimit, validDataCell, type DataCell, type DataColumn, type DataRow, type DataTable } from './data-table';
 import type { Project } from './model';
 
 // 电子表格复制为制表符文本。引号内可以包含换行、制表符和成对的引号。
@@ -53,16 +53,7 @@ export function tableValueNames(project: Pick<Project, 'assets' | 'dataTables'>,
     if (field.targetTableId) {
       const target = project.dataTables?.find(item => item.id === field.targetTableId);
       if (!target) continue;
-      if (!targets.has(target.id)) {
-        const title = target.structure.columns.find(column => column.type === 'string');
-        const names = new Map<string, string>();
-        for (const row of target.rows) {
-          if (!row.enabled) continue;
-          const text = title && String(dataCell(target, row, title)).trim();
-          names.set(row.id, text || row.id);
-        }
-        targets.set(target.id, names);
-      }
+      if (!targets.has(target.id)) targets.set(target.id, dataRowNames(target));
       result.set(field.id, targets.get(target.id)!);
     }
   }
