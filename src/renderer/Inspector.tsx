@@ -88,6 +88,7 @@ import { EditorPageTextInput } from './EditorPageTextInput';
 import { characterDefaultExpression, characterLegacyBlueprint, characterDeletionDependents, removeUnreferencedCharacter } from '../core/character-legacy';
 import { nonSpeakerModes } from '../core/character-appearance';
 import { CharacterColorControl } from './CharacterColorControl';
+import { CharacterExpressionBrowser } from './CharacterExpressionBrowser';
 import { LinePerformanceWorkspace } from './LinePerformanceWorkspace';
 import { StoryCallFields } from './StoryCallFields';
 
@@ -1159,6 +1160,7 @@ export function ResourceInspector({
       }, { separate: true });
       expressionRemoval.current?.close();
     };
+    const firstPortrait = categoryAssets(project, 'image', 'portrait')[0];
     const localExpressionIds = new Set(character.expressions.map(expression => expression.id));
     const inheritedExpressionIds = new Set((base?.expressions ?? []).map(expression => expression.id));
     return (
@@ -1196,10 +1198,16 @@ export function ResourceInspector({
         </div>
         {defaultExpression.missing && <p className="muted" role="alert">原默认表情已不存在（{defaultExpression.configuredId}），请重新指定默认表情。</p>}
         {!effective.expressions.length && <p className="muted">没有表情</p>}
-        <div className="character-expression-grid">
-        {effective.expressions.map((expression) => (
-          <div className="expression-editor" key={expression.id}>
-            <img src={assetUrl(expression.assetId)} alt={expression.name} />
+        <CharacterExpressionBrowser key={project.id + '/' + character.id}
+          expressions={effective.expressions} localIds={localExpressionIds} inheritedIds={inheritedExpressionIds} assets={project.assets}
+          add={firstPortrait && (() => {
+            const id = makeId('expression');
+            const accepted = edit('添加表情', c => c.expressions.push({ id, name: '表情 ' + (effective.expressions.length + 1), assetId: firstPortrait.id }));
+            return accepted === false ? undefined : id;
+          })}
+          renderExpression={expression => (
+          <div className="expression-editor" data-expression-id={expression.id} key={expression.id}>
+            <img src={assetUrl(expression.assetId)} alt={expression.name} loading="lazy" decoding="async" />
             <div>
               <input
                 aria-label="表情名称"
@@ -1223,9 +1231,7 @@ export function ResourceInspector({
               : <IconButton title="删除表情" onClick={() => deleteExpression(expression.id)}><Trash2 size={13} /></IconButton>
               : <IconButton title="创建本地覆盖" onClick={() => editExpression("覆盖表情", expression.id, () => undefined)}><Copy size={13} /></IconButton>}
           </div>
-        ))}
-        <button type="button" className="expression-editor expression-add-card" disabled={!categoryAssets(project, 'image', 'portrait').length} onClick={() => edit("添加表情", c => c.expressions.push({ id: makeId("expression"), name: `表情 ${effective.expressions.length + 1}`, assetId: categoryAssets(project, 'image', 'portrait')[0].id }))}><Plus size={16} />添加表情</button>
-        </div>
+        )} />
         <dialog ref={expressionRemoval} className="dialog character-appearance-dialog" aria-label="删除角色表情"><h3>删除“{effective.expressions.find(item => item.id === pendingExpression)?.name}”？</h3>
           {!!removalUses.length && <p>正在用作{removalUses.join('、')}。{alternatives.length ? '' : '没有可替换的表情，删除后将清空相关设置。'}</p>}
           {!!removalUses.length && !!alternatives.length && <Field label="替代表情"><select aria-label="替代表情" value={replacementExpression} onChange={event => setReplacementExpression(event.target.value)}>{alternatives.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>}
