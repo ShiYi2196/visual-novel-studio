@@ -20,6 +20,8 @@
 .data-table-editor .table-options label input { min-width: 0; }
 .data-table-editor header label input { width: 140px; }
 .data-table-editor .table-options input { flex: 1 1 120px; }
+.data-table-editor .table-option { display: flex; align-items: center; gap: 4px; }
+.data-table-editor .table-option input { min-width: 105px; }
 .data-table-editor [role=alert] { margin: 0; color: var(--danger); }
 .table-row-tools, .table-row-search, .table-row-actions, .table-rows-empty, .table-pages { display: flex; align-items: center; gap: 6px; }
 .table-row-tools { flex-wrap: wrap; }
