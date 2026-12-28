@@ -3,8 +3,10 @@ import { MoveDiagonal2, RotateCw } from 'lucide-react';
 import type { Project } from '../core/model';
 import { sceneLocalPoint, type ResolvedSceneEntity } from '../core/scene-world';
 import { sceneObjectStyle } from './SceneObjectPreview';
+import { sceneWorldSample } from './scene-world-canvas';
 import { dragTransform, sceneGripPositions, sceneTransformPreview, stepTransform, type SceneAdjustment, type SceneGrip } from './scene-transform-gesture';
 import type { AssetUrl } from './StageEditor';
+import { useGodotStoryCanvas } from './useGodotStoryCanvas';
 import { releaseTimelinePointer, useTimelineGestureCancellation, type TimelinePointerCapture } from './useTimelineGestureCancellation';
 
 export type SceneWorldRow = { object: ResolvedSceneEntity; label: string; ancestors: string[]; order: number };
@@ -51,6 +53,8 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
   const [adjustment, setAdjustment] = useState<SceneAdjustment>();
   const preview = useMemo(() => adjustment && selectedId ? sceneTransformPreview(rows, selectedId, adjustment) : undefined, [rows, selectedId, adjustment]);
   const ordered = useMemo(() => [...rows].sort((first, second) => first.object.layer - second.object.layer || first.order - second.order), [rows]);
+  const sample = useMemo(() => sceneWorldSample(project, ordered.map(row => row.object), backgroundId), [project, ordered, backgroundId]);
+  const godot = useGodotStoryCanvas(sample);
   const colliders = ordered.filter(({ object }) => object.speed > 0 || object.collision !== 'none');
   const selected = rows.find(row => row.object.id === selectedId);
   const grips = selected && viewport && !offset && sceneGripPositions(preview?.get(selected.object.id) ?? selected.object, project, viewport);
@@ -118,6 +122,7 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
   return <section className="scene-world-stage" aria-label="场景画布">
     <div className="scene-world-viewport">
       <div className="scene-world-canvas" ref={canvas} style={{ '--scene-aspect': project.width / project.height } as CSSProperties}
+        onGotPointerCapture={godot.onGotPointerCapture} data-godot-active={godot.ready || undefined}
         onPointerMove={dragObject} onPointerUp={event => dragObject(event, true)}
         onDoubleClick={event => {
           if (disabled || event.target !== event.currentTarget) return;
@@ -143,12 +148,13 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
           if (object) moveCenter(object, point.horizontal, point.vertical, true);
         }}>
         {backgroundId && <img className="scene-world-background" alt="" src={assetUrl(backgroundId)} draggable={false} />}
+        {godot.surface}
         {ordered.map(row => {
           const { object } = row;
           return <button type="button" key={object.id} className="scene-world-tile" disabled={disabled}
             tabIndex={object.id === (selectedId ?? ordered[0]?.object.id) ? 0 : -1}
             data-scene-canvas-object={object.id} aria-label={'移动' + row.label} aria-pressed={object.id === selectedId}
-            title={row.label + ' · 图层 ' + object.layer} style={{ ...position(row), backgroundColor: object.assetId ? 'transparent' : object.color }}
+            title={row.label + ' · 图层 ' + object.layer} style={{ ...position(row), backgroundColor: godot.ready || object.assetId ? 'transparent' : object.color }}
             onPointerDown={event => start(event, object)} onClick={event => { if (!event.detail) select(object.id); }}
             onKeyDown={event => {
               if (gesture.current || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -189,6 +195,7 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
     </div>
     <div className="scene-world-caption">
       <span>{project.width} × {project.height} 像素</span>
+      {godot.retry}
       {colliders.length > 0 && <span className="scene-world-collider-key">碰撞范围</span>}
       {adjustment ? <span>{'rotation' in adjustment ? '旋转 ' + adjustment.rotation + '°' : '缩放 ' + Math.round(adjustment.scale * 100) + '%'}</span>
         : selected && <span>中心 ({Number((selected.object.worldX + (offset?.dx ?? 0)).toFixed(2))}, {Number((selected.object.worldY + (offset?.dy ?? 0)).toFixed(2))})</span>}
