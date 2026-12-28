@@ -77,6 +77,11 @@ async function fixture({ projectFile, name }: DesktopAcceptanceFixture) {
           x: .25, y: .61, scale: 1, layer: 5, transition: 'none', lifetime: 'line' }] },
     ] },
     { id: 'finish', name: '结束', kind: 'end' },
+    { id: 'island_path', name: '林间小径', kind: 'passage', next: 'island', lines: [
+      { id: 'trail', text: '树梢传来鸟鸣。', actions: [background('forest')] },
+    ] },
+    { id: 'island', name: '孤岛', kind: 'interaction', prompt: '寻找小鸟。', showHints: true, timeoutSeconds: 0,
+      hotspots: [{ id: 'bird', name: '查看树梢', x: .1, y: .15, width: .21, height: .19, target: 'finish' }], cancel: 'finish' },
   ].map((node, index) => nodeSchema.parse({ ...node, sceneId: project.scenes[0].id, x: 260 * index, y: 120 }));
   const graph = createTimelinePreset(project, presetName);
   addProjectGraphs(project, graph);
@@ -377,6 +382,16 @@ async function run(context: DesktopAcceptanceContext) {
     evidence.references = { auto: auto.image, manual: manual.image, blank: blank.image, restored: restored.image };
     await button(stage, '编辑舞台').click();
   });
+  await check('未连到故事入口的互动自动补上前一段的演出', async () => {
+    await button(page.locator('.script-scroll'), '在舞台编辑 查看树梢').click();
+    await expect(field(stage, '参考演出')).toHaveValue(':automatic');
+    const frame = await readFrame(canvasFor(stage, 'island', ''));
+    checkBackground(frame.image, 'forest');
+    await expect(page.locator('.dirty-dot')).toHaveCount(0);
+    evidence.automaticReference = frame.image;
+    await capture('03b-automatic-reference');
+    await button(stage, '编辑舞台').click();
+  });
   await check('松手前检查编号角色和画面文字的 Godot 画面，按 Esc 取消逐像素恢复', async () => {
     await focus('pilot_line');
     const canvas = canvasFor(stage, 'reply', 'pilot_line');
@@ -433,6 +448,27 @@ async function run(context: DesktopAcceptanceContext) {
   await check('资源管理器打开独立演出，往返拖动播放头', async () => {
     await openPreset(page, graph.id);
     await scrub(context, '05-standalone-light', canvas, await presetAxis(standalone));
+  });
+  await check('独立演出直接拖动对象，按住时同步画布，取消后逐像素恢复', async () => {
+    const handle = button(standalone, '选择对象 信号灯');
+    await handle.click();
+    const before = await readFrame(canvas);
+    const area = await box(canvas), rect = await box(handle);
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(x + area.width * .2, y);
+      const moved = await readFrame(canvas, before.time, before.revision);
+      assert.equal(moved.pid, before.pid);
+      checkSignal(moved.image, .4 + .15 * before.time);
+      await capture('05a-standalone-drag-light');
+      await page.keyboard.press('Escape');
+      const restored = await readFrame(canvas, before.time, moved.revision);
+      assert.equal(restored.image.rgba, before.image.rgba);
+      evidence.timelineCancel = { before: before.image, moved: moved.image, restored: restored.image };
+    } finally { await page.mouse.up(); }
+    await expect(workbenchSaveState(page)).toHaveAttribute('data-unsaved', 'false');
   });
   await check('修改两秒处的水平位置关键帧，同刻重绘并一次撤销还原像素', async () => {
     const input = await selectMiddleKeyframe(standalone);

@@ -143,6 +143,15 @@ func _preview_draft(draft: Dictionary) -> void:
 func _preview_emission(clip: Clip, draft: Dictionary) -> void:
 	if clip._particles == null:
 		return
+	var region := clip._particles._region
+	if region.size == Vector2(draft.width, draft.height):
+		var origin := clip._particles.position
+		clip._particles.position = origin + (Vector2(draft.x, draft.y) - region.position) * clip.size
+		clip._refresh()
+		_undo_draft = func():
+			clip._particles.position = origin
+			clip._refresh()
+		return
 	var data := clip.object.duplicate()
 	var key := "glyphParticles" if data.has("glyphParticles") else "particles"
 	var bounds := {"x": draft.x, "y": draft.y, "width": draft.width, "height": draft.height}
@@ -152,7 +161,8 @@ func _preview_emission(clip: Clip, draft: Dictionary) -> void:
 	if key == "glyphParticles" and data[key].get("source") != "text":
 		source = _stage._assets.image(data[key].assetId)
 	clip.surface.add_child(emitter)
-	emitter.glyph_ready.connect(clip._refresh)
+	# 字形取样后，先让粒子的 queue_redraw 生效，再更新一次性离屏纹理。
+	emitter.glyph_ready.connect(clip._refresh, CONNECT_DEFERRED)
 	emitter.setup(data, clip.size, _stage._assets, source)
 	emitter.seek(clip._elapsed)
 	rasterizing_text = emitter.get_child_count() > 0

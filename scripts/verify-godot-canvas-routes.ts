@@ -52,6 +52,10 @@ async function createFixture() {
   const marker = { ...createVisualObject('solid'), instanceId: 'marker', color: '#18d048' };
   const group = { ...createVisualObject('group'), instanceId: 'panel', children: [marker] };
   const sparks = { ...createVisualObject('particles'), instanceId: 'sparks', width: 1, height: 1 };
+  const glyph = { count: 200, seed: 13, emissionStart: 0, timeScale: 1, sizeScale: .35, motionScale: 0,
+    rect: { x: .15, y: .1, width: .7, height: .6 } };
+  const letters = { ...sparks, instanceId: 'letters', text: 'A', fontSize: 104, glyphParticles: { ...glyph, source: 'text' as const } };
+  const image = { ...sparks, instanceId: 'image', glyphParticles: { ...glyph, source: 'image' as const, assetId: 'blue', sizeScale: .02 } };
   project.entryId = 'start';
   project.nodes = [
     { ...base, id: 'start', name: '开始', kind: 'start', next: 'menu' },
@@ -108,6 +112,8 @@ async function createFixture() {
       { id: 'morning', text: '天亮了。', actions: [background('blue')] },
       { id: 'sign', text: '岸上的标记。', actions: [group] },
       { id: 'sparkles', text: '灯火。', actions: [background('red'), { kind: 'hideVisual', instanceId: 'panel', wait: false }, sparks] },
+      { id: 'letters', text: '灯火。', actions: [{ kind: 'hideVisual', instanceId: 'sparks', wait: false }, letters] },
+      { id: 'image', text: '灯火。', actions: [{ kind: 'hideVisual', instanceId: 'letters', wait: false }, image] },
     ] },
     { ...base, id: 'island_ref', name: '孤岛参考', kind: 'passage', sceneId: 'island', next: 'end', lines: [
       { id: 'island_line', text: '灯塔的旧照片。', actions: [] },
@@ -133,6 +139,19 @@ function routeTo(project: Project, targetId: string, bank: 'west' | 'east') {
 function expectColor(actual: number[], expected: number[]) {
   assert.ok(expected.every((channel, index) => Math.abs(actual[index] - channel) <= 4),
     '画布像素应为 ' + expected.join(',') + '，实际为 ' + actual.join(','));
+}
+
+async function particleCenter(file: string) {
+  const { data, width, height } = PNG.sync.read(await fs.readFile(path.join(output, file)));
+  let count = 0, totalX = 0;
+  // 红色背景上方的白色粒子，避开底部对白。
+  for (let i = 0; i < width * height * .66; i++) {
+    if (data[i * 4 + 1] <= 120) continue;
+    count++;
+    totalX += i % width;
+  }
+  assert.ok(count > 100, file + ' 未显示粒子');
+  return totalX / count / width;
 }
 
 async function simultaneousSessions(project: Project) {
@@ -284,12 +303,21 @@ async function run(project: Project) {
         expectColor(hidden.rgb, colors.blue);
       }
 
-      const normal = await sample('sparkles', 'shore', 'sparkles', .45);
-      const narrowed = await sample('emission', 'shore', 'sparkles', .45, 'east', { draft: {
-        kind: 'emission', rootId: 'sparks', instanceId: 'sparks', x: .2, y: .3, width: .25, height: .25,
-      } });
-      assert.notEqual(narrowed.sha256, normal.sha256);
-      assert.equal((await sample('emission-cancel', 'shore', 'sparkles', .45)).sha256, normal.sha256);
+      for (const [lineId, instanceId] of [['sparkles', 'sparks'], ['letters', 'letters'], ['image', 'image']]) {
+        const normal = await sample(lineId, 'shore', lineId, .8);
+        const initial = await particleCenter(normal.file);
+        if (instanceId === 'letters') {
+          const moved = await sample('letters-move', 'shore', lineId, .8, 'east', { draft: {
+            kind: 'emission', rootId: instanceId, instanceId, x: .35, y: .1, width: .7, height: .6,
+          } });
+          assert.ok(Math.abs(await particleCenter(moved.file) - initial - .2) < .005);
+        }
+        const narrowed = await sample(lineId + '-emission', 'shore', lineId, .8, 'east', { draft: {
+          kind: 'emission', rootId: instanceId, instanceId, x: .08, y: .12, width: .36, height: .45,
+        } });
+        assert.ok(Math.abs(await particleCenter(narrowed.file) - .26) < .08, instanceId + ' 粒子未移动到新区域');
+        assert.equal((await sample(lineId + '-cancel', 'shore', lineId, .8)).sha256, normal.sha256);
+      }
 
       // 目标和台词确实存在，但选择东岸时无法进入西岸。请求直接送到 Godot，避免在预览寻路阶段提前结束。
       const impossible = routeTo(project, 'west_bank', 'west');
