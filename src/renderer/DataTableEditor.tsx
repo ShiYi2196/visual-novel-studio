@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
+import { dataTableRemovalImpact, removeDataTableMember } from '../core/data-table-removal';
 import { createTableFromStructure } from '../core/content-browser';
 import { copyEnumColumn, createTableRow, dataCell, dataRowUsage, type DataCell, type DataColumn, type DataTable } from '../core/data-table';
 import { dataRowChoices, DataRowSelect } from './DataRowSelect';
@@ -117,6 +118,20 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOp
       target.version++;
     }, true);
   }
+  function removeMember(column: DataColumn, optionId?: string) {
+    if (!table) return;
+    const removal = { columnId: column.id, optionId };
+    const impact = dataTableRemovalImpact(project, table, removal);
+    if (impact.problem) {
+      setNotice(impact.problem);
+      return;
+    }
+    const option = column.enumeration?.options.find(item => item.id === optionId);
+    const label = option ? '枚举项“' + option.name + '”' : '列“' + column.name + '”';
+    const detail = optionId === undefined ? '将同时删除 ' + impact.explicitCells + ' 个显式填写的单元格。' : '';
+    if (!window.confirm('删除' + label + '？' + detail + '此操作可撤销。')) return;
+    edit('删除' + label, target => removeDataTableMember(project, target, removal), true);
+  }
   function updateRow(rowId: string, action: '删除' | '启用' | '停用') {
     const usage = action !== '启用' && dataRowUsage(project, id, rowId, action === '删除');
     if (usage) return setNotice('该行仍被' + usage + '引用，请先解除引用再' + action + '。');
@@ -178,7 +193,7 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOp
               })} />}</td>)}
             <td><button onClick={() => updateRow(row.id, '删除')}>删除</button></td>
           </tr>)}</tbody></table> : <table>
-          <thead><tr><th>列名</th><th>类型</th><th>随存档</th><th>默认值</th><th>枚举选项 / 目标表</th></tr></thead>
+          <thead><tr><th>列名</th><th>类型</th><th>随存档</th><th>默认值</th><th>枚举选项 / 目标表</th><th>操作</th></tr></thead>
           <tbody>{columns.map((column, index) => {
             const patch = (apply: (column: DataColumn) => void, separate = false) => edit('修改列定义', target => apply(target.structure.columns[index]), separate);
             return <tr key={column.id} title={column.id}>
@@ -203,13 +218,17 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOp
                     const name = event.target.value;
                     if (name.trim()) patch(item => { item.enumeration!.name = name; });
                   }} /></label>
-                {column.enumeration.options.map((option, i) => <input key={option.id} title={option.id} aria-label={column.name + '选项 ' + (i + 1)}
-                  value={option.name} maxLength={120} onChange={event => { if (event.target.value.trim()) patch(item => { item.enumeration!.options[i].name = event.target.value; }); }} />)}
+                {column.enumeration.options.map((option, i) => <div className="table-option" key={option.id}>
+                  <input title={option.id} aria-label={column.name + '选项 ' + (i + 1)}
+                    value={option.name} maxLength={120} onChange={event => { if (event.target.value.trim()) patch(item => { item.enumeration!.options[i].name = event.target.value; }); }} />
+                  <button type="button" aria-label={'删除' + column.name + '选项 ' + (i + 1)} onClick={() => removeMember(column, option.id)}><Trash2 size={14} />删除</button>
+                </div>)}
                 <button disabled={column.enumeration.options.length >= 256} onClick={() => patch(item => {
                   const options = item.enumeration!.options;
                   options.push({ id: makeId('option'), name: '选项 ' + (options.length + 1) });
                 }, true)}>添加选项</button>
               </div>}</td>
+              <td><button type="button" aria-label={'删除列“' + column.name + '”'} onClick={() => removeMember(column)}><Trash2 size={14} />删除列</button></td>
             </tr>;
           })}</tbody>
         </table>}
