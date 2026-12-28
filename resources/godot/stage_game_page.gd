@@ -1,5 +1,8 @@
 extends "stage_page.gd"
 
+const TableList = preload("stage_table_list.gd")
+
+var _table_lists: Dictionary[String, TableList] = {}
 var _color := Color.TRANSPARENT
 var _background: StyleBox
 var _cancel: Callable
@@ -31,29 +34,93 @@ func _init(style: StageStyle, assets: Assets, canvas: Vector2, page: Dictionary,
 		var image: String = page.get("background", "")
 		if not image.is_empty():
 			_background = _surface(image, Color.TRANSPARENT, size, "cover", {})
+	var controls: Array[Dictionary] = []
 	for layer: Dictionary in page.layers:
-		if not layer.has("tableRepeat"):
-			add_layer(layer, "", _interactive)
-			continue
-		var source: Dictionary = layer.tableRepeat
-		var table: Dictionary = _context._state.tables.definitions[source.tableId]
-		for index in table.order.size():
-			var copy := layer.duplicate(true)
-			var row: String = table.order[index]
-			copy.templateId = layer.id
-			copy.tableRow = {"tableId": source.tableId, "rowId": row}
-			for key in ["id", "owner", "actionOwner"]:
-				if copy.has(key):
-					copy[key] += ":" + row
-			copy.frame.matrix[5] += source.stride * index
-			copy.frame.erase("layoutId")
-			if copy.frame.matrix[5] >= canvas.y:
-				break
-			add_layer(copy, "", _interactive)
+		if layer.has("tableRepeat"):
+			_add_table_layer(layer)
+		else:
+			var item := add_layer(layer, "", _interactive)
+			if layer.has("tableControl"):
+				controls.append(item)
+	for item: Dictionary in controls:
+		var list: TableList = _table_lists.get(item.layer.tableControl.ownerId)
+		if list != null:
+			list.controls.append(item)
+		else:
+			item.table_hidden = true
+	for list: TableList in _table_lists.values():
+		list.update_controls()
 	if confirm:
 		_add_confirm()
 	if not _interactive:
 		set_reading("", false)
+
+
+func _add_table_layer(layer: Dictionary) -> void:
+	var source: Dictionary = layer.tableRepeat
+	var table: Dictionary = _context._state.tables.definitions[source.tableId]
+	var count: int = table.order.size()
+	var list: TableList
+	if source.has("list"):
+		list = _table_lists.get(source.list.ownerId)
+		if list == null:
+			list = TableList.new(source, _context._state.tables)
+			_table_lists[list.owner_id] = list
+		count = mini(count, list.page_size)
+	for index in count:
+		var copy := layer.duplicate(true)
+		copy.templateId = layer.id
+		copy.frame.matrix[5] += source.stride * index
+		copy.frame.erase("layoutId")
+		if list == null and copy.frame.matrix[5] >= size.y:
+			break
+		TableList.bind_row(copy, layer, index, table.order[index])
+		var item := add_layer(copy, "", _interactive)
+		if list != null:
+			item.template = layer
+			item.slot = index
+			list.slots.append(item)
+
+
+func _refresh_list(list: TableList) -> void:
+	var hovered: Dictionary = _inputs.get(_hovered, {})
+	list.rebind(_inputs, _faces)
+	if not hovered.is_empty():
+		_hovered = hovered.layer.id
+	_update_bindings()
+
+
+func _after_events(id: String, local: Dictionary) -> void:
+	if not _inputs.has(id):
+		return
+	var layer: Dictionary = _inputs[id].layer
+	if layer.button.action != "tableControl":
+		super._after_events(id, local)
+		return
+	var control: Dictionary = layer.tableControl
+	var list: TableList = _table_lists.get(control.ownerId)
+	if list != null and list.navigate(control.role):
+		_refresh_list(list)
+
+
+func scroll_at(event: InputEventMouseButton) -> bool:
+	if _paused or not is_visible_in_tree():
+		return false
+	if _table_lists.is_empty() or event.shift_pressed or event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		return super.scroll_at(event)
+	var point := get_global_transform_with_canvas().affine_inverse() * event.position
+	var lists := _table_lists.values()
+	lists.reverse()
+	for list: TableList in lists:
+		if not list.area.has_point(point) or not list.slots.any(func(item: Dictionary) -> bool: return item.origin.visible):
+			continue
+		if not _pressed.is_empty():
+			_cancelled_press = _pressed
+			return true
+		if list.navigate("previous" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "next", true):
+			_refresh_list(list)
+		return true
+	return super.scroll_at(event)
 
 
 func _add_confirm() -> void:
@@ -117,6 +184,12 @@ func story_return(origin: Dictionary, route: Dictionary) -> Callable:
 	var id: String = origin.get("button", "")
 	if origin.has("tableRow"):
 		id += ":" + origin.tableRow.rowId
+		if not _inputs.has(id):
+			# 从剧情或存档回到新建页面时，原来的行可能在另一屏。
+			for list: TableList in _table_lists.values():
+				if list.slots.any(func(item: Dictionary) -> bool: return item.template.id == origin.button) and list.reveal(origin.tableRow.rowId):
+					_refresh_list(list)
+					break
 	if not _inputs.has(id):
 		return Callable()
 	var local := _local.duplicate(true)

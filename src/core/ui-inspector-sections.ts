@@ -1,5 +1,6 @@
 import type { Project, UiComponent } from './model';
 import type { DataTable } from './data-table';
+import { tableControlNames } from './ui-table-repeat';
 import { uiClickComponentHasOwnAppearance } from './ui-click-component';
 import { uiComponentCatalog } from './ui-component-catalog';
 import { uiComponentHasRegion } from './ui-component-region';
@@ -42,6 +43,7 @@ interface UiInspectorMemberContext {
 
 function memberSummary(project: Project, component: UiComponent, context: UiInspectorMemberContext) {
   const display = context.display ?? component;
+  if (component.tableControl) return tableControlNames[component.tableControl.role];
   if (component.tableFieldId) {
     const column = context.table?.structure.columns.find(item => item.id === component.tableFieldId);
     return column ? context.table?.name + ' · ' + column.name : '重复行字段已失效';

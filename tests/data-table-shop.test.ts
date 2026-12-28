@@ -29,10 +29,19 @@ function fixture() {
 
 function checkPurchase(project: Project, funds = 60) {
   projectSchema.parse(project);
-  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
+  assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error' || issue.code === 'ui.button.unbound'), []);
   const { book, diagnostics, warnings } = compileGodotStory(project, {}, 'shop');
   assert.deepEqual([...diagnostics, ...warnings], []);
   const table = project.dataTables!.at(-1)!;
+  const shop = Object.values(book.nodes).find(node => node?.kind === 'gamePage');
+  assert.ok(shop?.kind === 'gamePage');
+  const layers = shop.page.layers;
+  const list = layers.find(layer => layer.tableRepeat?.tableId === table.id)?.tableRepeat?.list;
+  assert.ok(list);
+  assert.deepEqual([list.pageSize, list.filterFieldId], [3, 'category']);
+  const controls = layers.filter(layer => layer.tableControl?.ownerId === list.ownerId);
+  assert.deepEqual(controls.map(item => item.tableControl!.role).sort(), ['empty', 'filter', 'filterLabel', 'next', 'previous', 'range']);
+  assert.deepEqual(controls.filter(item => item.button).map(item => item.button!.action), Array(3).fill('tableControl'));
   const row = table.rows[1];
   assert.deepEqual(book.dataTables![table.id].order, table.rows.map(item => item.id));
   const event = book.uiEvents?.entries.find(graph => graph.blocks.some(block => block.statements.some(statement =>

@@ -1,11 +1,12 @@
 import type { CustomUiPage, Project, UiComponent } from './model';
-import { dataTableProjectFormat, requireProjectFormat } from './project-format';
+import { dataTableProjectFormat, requireProjectFormat, tableListProjectFormat } from './project-format';
+import { tablePageSizeLimit } from './data-table-schema';
 import { indexUiAuthorRoutes } from './ui-author-routes';
 import { resolveUiControllerPage } from './ui-controller-routes';
 import { uiControllerWritesContent } from './ui-controller-schema';
-import { uiSubtreeIds } from './ui-hierarchy';
+import { uiAncestors, uiSubtreeIds } from './ui-hierarchy';
 import { assertUnlocked, type TemplatePage } from './ui-object-authoring';
-import { uiTableColumnFits, uiTableOwner, uiTablePage, uiTableSourceConflict } from './ui-table-repeat';
+import { uiTableColumnFits, uiTableControlConflict, uiTableControlFits, uiTableFilterColumn, uiTableOwner, uiTablePage, uiTablePageAllowed, uiTableSourceConflict, type TableControl } from './ui-table-repeat';
 
 export function uiTableAuthoring(project: Project, page: CustomUiPage) {
   let projection: ReturnType<typeof resolveUiControllerPage> | undefined;
@@ -51,7 +52,17 @@ export function uiTableAuthoring(project: Project, page: CustomUiPage) {
     }
   }
 
-  return { rowProblem, tableFor, fieldSourceProblem };
+  const lists = uiTablePageAllowed(project, page) ? page.components.filter(item => item.tableRepeat?.pageSize) : [];
+  function controlProblem(component: UiComponent) {
+    if (component.repeat || component.tableRepeat || uiAncestors(page.components, component.id).some(item => item.tableRepeat || item.repeat)) {
+      return '请在重复行外添加列表控件。';
+    }
+    const conflict = uiTableControlConflict(component);
+    if (conflict) return conflict;
+    if (component.kind === 'text') return fieldSourceProblem(component);
+    if (projected().actionTargets?.has(component.id)) return '请先解除按钮的动作接线。';
+  }
+  return { rowProblem, tableFor, fieldSourceProblem, lists, controlProblem };
 }
 
 export function uiTableSystemRepeatProblem(components: readonly UiComponent[], component: UiComponent): string | undefined {
@@ -86,12 +97,57 @@ export function setUiTableRepeat(project: Project, pageId: string, ownerId: stri
     const column = table?.structure.columns.find(item => item.id === component.tableFieldId);
     return !column || !uiTableColumnFits(component, column) || !!authoring.fieldSourceProblem(component);
   });
+  const next = table && { ...owner.tableRepeat, tableId };
+  if (next?.filterFieldId && !table?.structure.columns.some(column => column.id === next.filterFieldId && uiTableFilterColumn(column))) {
+    delete next.filterFieldId;
+  }
   for (const component of clear) assertUnlocked(scope, component);
+  clearTableControls(scope, ownerId, next);
   for (const component of clear) delete component.tableFieldId;
-  if (table) {
-    owner.tableRepeat = { ...owner.tableRepeat, tableId };
+  if (next) {
+    owner.tableRepeat = next;
     requireProjectFormat(project, dataTableProjectFormat);
   } else delete owner.tableRepeat;
+}
+
+function clearTableControls(scope: TemplatePage, ownerId: string, next?: UiComponent['tableRepeat']) {
+  const affected = scope.components.filter(item => item.tableControl?.ownerId === ownerId && !uiTableControlFits(item.tableControl.role, next));
+  for (const item of affected) assertUnlocked(scope, item);
+  for (const item of affected) delete item.tableControl;
+}
+
+export function setUiTableList(project: Project, pageId: string, ownerId: string, pageSize?: number, filterFieldId?: string) {
+  const { scope, component } = tableTarget(project, pageId, ownerId);
+  const repeat = component.tableRepeat;
+  if (!repeat) throw new Error('请先绑定重复行数据表。');
+  if (pageSize !== undefined && (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > tablePageSizeLimit)) {
+    throw new Error('每页行数应为 1 到 ' + tablePageSizeLimit + ' 的整数。');
+  }
+  const table = project.dataTables?.find(item => item.id === repeat.tableId);
+  if (filterFieldId && (!pageSize || !table?.structure.columns.some(column => column.id === filterFieldId && uiTableFilterColumn(column)))) {
+    throw new Error('请选择不随存档变化的枚举列。');
+  }
+  const next = { ...repeat, pageSize, filterFieldId };
+  if (!pageSize) delete next.pageSize;
+  if (!filterFieldId) delete next.filterFieldId;
+  clearTableControls(scope, ownerId, next);
+  component.tableRepeat = next;
+  if (pageSize) requireProjectFormat(project, tableListProjectFormat);
+}
+
+export function setUiTableControl(project: Project, pageId: string, componentId: string, control?: TableControl) {
+  const { page, component } = tableTarget(project, pageId, componentId);
+  if (!control) {
+    delete component.tableControl;
+    return;
+  }
+  const problem = uiTableAuthoring(project, page).controlProblem(component);
+  if (problem) throw new Error(problem);
+  const proposed = page.components.map(item => item.id === componentId ? { ...item, tableControl: control } : item);
+  const issue = uiTablePage(project, page, proposed).problems.find(item => item.ui?.componentId === componentId);
+  if (issue) throw new Error(issue.message);
+  component.tableControl = control;
+  requireProjectFormat(project, tableListProjectFormat);
 }
 
 export function setUiTableField(project: Project, pageId: string, componentId: string, fieldId: string) {

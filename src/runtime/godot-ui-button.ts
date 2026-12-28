@@ -16,7 +16,7 @@ import type { GodotMediaRequest } from './godot-visuals';
 export type GodotUiAction = 'start' | 'load' | 'gallery' | 'quit' | 'return' | 'close' | 'mainMenu' | 'auto' | 'skip' | 'history' | 'rollback'
   | 'hideInterface' | 'save' | 'preferences' | 'flowchart' | 'blueprint' | 'confirmYes' | 'confirmNo' | 'choiceRow' | 'recordRow'
   | 'music' | 'voiceCollection' | 'voiceSettings' | 'staff' | 'pause' | 'chapterSelect' | 'voiceSample' | 'voiceSampleStop' | MusicControl
-  | 'previousPage' | 'nextPage' | 'resetPreferences' | 'setPlayerPreference' | 'unsupported' | `dialogResult:${string}`;
+  | 'previousPage' | 'nextPage' | 'tableControl' | 'resetPreferences' | 'setPlayerPreference' | 'unsupported' | `dialogResult:${string}`;
 
 export type GodotConfirmation = { page: number; message: string; inputs: Record<string, BlueprintValue>; messageInputId?: string;
   resultOutputs?: ClickOutputs; resultSources?: Record<string, Record<string, GodotClickValue>> };
@@ -64,7 +64,7 @@ export function godotButtonAction(project: Project, pageId: string, components: 
       const prefix = plan?.confirmation ? handlers.length : 0;
       for (const graphId of plan?.graphs ?? []) handlers.push({ graphId, source: 'action' });
       const triggers = events?.buttonTriggers(pageId, component.id, reason => warn(component, reason));
-      if (primary ? !actions.has(primary) && !(primary === 'blueprint' && component.blueprintId && handlers.length) : !handlers.length && !plan && !triggers) {
+      if (primary ? primary !== 'tableControl' && !actions.has(primary) && !(primary === 'blueprint' && component.blueprintId && handlers.length) : !handlers.length && !plan && !triggers) {
         return unsupported(primary ? '的按钮操作暂不支持' : '缺少点击事件或按钮操作');
       }
       const result: GodotButtonAction = { action: primary ?? 'blueprint' };

@@ -713,7 +713,8 @@ export function validatePlaybackProject(project: Project): Diagnostic[] {
     }
     for (const component of components) {
       if (component.scriptBehaviors?.some(behavior => behavior.event === 'click')) mountedPages.add(component.page);
-      if (component.kind !== 'button' || component.action || component.events?.beforeClick || listClicks.has(component.id) || component.recordAction && !uiRecordActionProblem(components, component)) continue;
+      if (component.kind !== 'button' || component.action || component.tableControl || component.events?.beforeClick || listClicks.has(component.id)) continue;
+      if (component.recordAction && !uiRecordActionProblem(components, component)) continue;
       const steps = uiClickStepsMount(component);
       if (steps && steps.enabled !== false) continue;
       if (component.clickMode !== 'replace' && (component.events?.onClick || clickEvents.get(component.id)?.some(({ graph, node }) => uiGraphOnPage(scoped, graph, customPageId ?? 'ui:' + component.page) && uiEventInActiveInstance(scoped, node)))) continue;

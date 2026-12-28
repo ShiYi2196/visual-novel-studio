@@ -1,4 +1,5 @@
 import type { Diagnostic, Project, UiButtonState, UiComponent, UiSkin, VariableValue } from '../core/model';
+import type { UiPixelRect } from '../core/ui-layout';
 import { uiCaptionInset, uiComponentFontSize, uiPageBackgroundOpacity, uiSkinAsset, uiTextColor, uiTooltip } from '../core/ui';
 import { projectGraphs } from '../core/project-resources';
 import { uiBehaviorIsRouteOnly } from '../core/ui-behavior-definition';
@@ -36,7 +37,10 @@ export function godotPanelBackground(project: Project, pageId: string, role: Bui
 }
 
 export interface GodotUiLayer {
-  tableRepeat?: { tableId: string; stride: number; fieldId?: string };
+  tableRepeat?: { tableId: string; stride: number; fieldId?: string; list?: {
+    ownerId: string; pageSize: number; filterFieldId?: string; bounds: UiPixelRect;
+  } };
+  tableControl?: UiComponent['tableControl'];
   id: string;
   kind: 'image' | 'panel' | 'text' | 'button' | 'progress' | 'spine' | 'video' | 'preference' | 'preferenceChoice' | 'staffRoll';
   frame: Frame;
@@ -337,9 +341,20 @@ export function projectGodotPage(project: Project, pageId: string, purpose: UiPl
       const template = templates && templates.get(id);
       if (template) {
         const owner = byId.get(template.owner.id);
+        const repeat = template.owner.tableRepeat;
         const height = owner?.geometry?.height ?? template.owner.height * project.height;
-        layer.tableRepeat = { tableId: template.table.id, stride: height + (template.owner.tableRepeat?.gap ?? 0), fieldId: template.fields.get(id)?.id };
+        const stride = (repeat?.pageSize && owner?.geometry ? owner.geometry.bounds.height : height) + (repeat?.gap ?? 0);
+        layer.tableRepeat = { tableId: template.table.id, stride, fieldId: template.fields.get(id)?.id };
+        if (repeat?.pageSize && owner?.geometry) {
+          // 同一行的每个组件按对象整体计算可见行数，避免翻页跳过画面外的记录。
+          const { bounds, clipPolygons } = owner.geometry;
+          const bottom = Math.min(project.height, ...clipPolygons.map(polygon => Math.max(...polygon.map(point => point.y))));
+          const extra = stride > 0 ? Math.floor((bottom - bounds.y - bounds.height + 1e-6) / stride) : 0;
+          const pageSize = Math.min(repeat.pageSize, 1 + Math.max(0, extra));
+          layer.tableRepeat.list = { ownerId: template.owner.id, pageSize, filterFieldId: repeat.filterFieldId, bounds };
+        }
       }
+      if (customPage && original.tableControl) layer.tableControl = original.tableControl;
       if (thumbnail) layer.thumbnail = true;
       if (video) {
         const source = purpose === 'gamePage' ? undefined : componentLocation(component);
@@ -371,7 +386,7 @@ export function projectGodotPage(project: Project, pageId: string, purpose: UiPl
           : recordControl && actions.has(recordControl) ? { action: recordControl }
           : answer ? { action: `dialogResult:${answer}` } : scope.row && original.recordAction === 'activate' && actions.has(rowAction)
           ? { action: rowAction } : settings && original.disabled && !original.action && !original.scriptBehaviors?.length
-            ? { action: 'unsupported' } : buttonAction(original, actions);
+            ? { action: 'unsupported' } : buttonAction(original, actions, layer.tableControl && 'tableControl');
         const shortcut = godotButtonShortcut(original, warn);
         const tooltip = uiTooltip(shortcut ? original : { ...original, shortcut: undefined });
         const unsupported = listPanel && action.action === 'unsupported';

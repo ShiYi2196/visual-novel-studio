@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { addRewards } from './lib/data-table-reference-fixture';
 import { createItemTableResource } from '../src/core/content-browser';
+import { createTableRow } from '../src/core/data-table';
 import { createTableShop } from '../src/core/data-table-shop';
 import { planResourceShare, mergeResourceShare } from '../src/core/resource-share';
 import { createProject, newNode, type Project } from '../src/core/model';
@@ -77,6 +78,16 @@ async function verify() {
   const tableId = createItemTableResource(authored);
   const shop = createTableShop(authored, tableId, true);
   addRewards(authored, shop);
+  const items = authored.dataTables![0];
+  items.structure.columns.find(column => column.id === 'category')!.enumeration!.options.push({ id: 'gear', name: '装备' });
+  // 先生成商店，再调换表行顺序。原始三件商品现在位于列表末页，铜钥匙是筛选后的第四项。
+  const extra = Array.from({ length: 27 }, (_, index) => {
+    const row = createTableRow(items);
+    row.cells.title = '旅行物品 ' + (index + 1);
+    if ([1, 6, 18].includes(index)) row.cells.category = 'key';
+    return row;
+  });
+  items.rows.unshift({ ...createTableRow(items), enabled: false, cells: { title: '已下架', category: 'key' } }, ...extra);
   const file = path.join(directory, PROJECT_FILENAME);
   await fs.mkdir(directory, { recursive: true });
   await saveProject(file, authored);
@@ -91,11 +102,17 @@ async function verify() {
     const folder = release ? path.dirname(copyFile) : directory;
     assert.deepEqual(validateProject(project).filter(issue => issue.severity === 'error'), []);
     const [table, rewards] = project.dataTables!;
-    const order = table.rows.map(row => row.id);
+    const allRows = table.rows.filter(row => row.enabled);
+    assert.equal(allRows.length, 30);
+    const order = allRows.slice(-3).map(row => row.id);
+    const components = project.ui.customPages[0].components;
+    const controls = Object.fromEntries(components.filter(item => item.tableControl).map(item => [item.tableControl!.role, item.id]));
+    assert.equal(Object.keys(controls).length, 6);
     const plan = { tableId: table.id, order, balance: project.variables.find(variable => variable.type === 'number')!.id,
+      controls, allRows: allRows.map(row => row.id), keys: allRows.filter(row => row.cells.category === 'key').map(row => row.id),
       rewardTable: rewards.id, rewardRow: rewards.rows[1].id, hint: project.variables.find(variable => variable.type === 'string')!.id,
       progress: project.variables.find(variable => variable.type === 'boolean')!.id,
-      buttonId: project.ui.customPages[0].components.find(component => component.kind === 'button' && component.text === '购买')!.id };
+      buttonId: components.find(component => component.kind === 'button' && component.text === '购买')!.id };
     const session = release ? await createGodotSession(undefined, project.id) : await createGodotSession(profile);
     const tag = release ? 'windows' : 'preview';
     try {
@@ -140,7 +157,7 @@ try {
   Object.assign(process.env, isolated);
   console.log('物品表验收：' + output);
   await verify();
-  console.log('Godot 试玩、Windows 发行模板与隔离 PCK 通过跨表奖励、购买、背包、任务和跨进程读档验收。');
+  console.log('Godot 试玩、Windows 发行模板与隔离 PCK 通过 30 件商品滚动、筛选、空列表、跨表奖励、购买、背包、任务和跨进程读档验收。');
 } finally {
   for (const [key, value] of previous) {
     if (value === undefined) delete process.env[key];

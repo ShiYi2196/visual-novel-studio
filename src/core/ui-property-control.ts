@@ -222,6 +222,7 @@ export function uiPropertyControlChange(project: Project, component: UiComponent
   if (control) controls[key] = { ...control, ...(control.format ? { format: { ...control.format } } : {}), ...(control.stack ? { stack: cloneData(control.stack) } : {}) };
   const next = { ...component, propertyControls: controls };
   if (control) {
+    if (component.tableControl && key === 'text') return { controls, problem: '请先解除列表控件，再关联文字来源。' };
     if (component.tableFieldId && key === component.kind && (key === 'text' || key === 'image')) {
       return { controls, problem: '请先解除此组件的重复行字段，再关联内容来源。' };
     }

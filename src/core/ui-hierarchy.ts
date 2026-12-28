@@ -202,6 +202,7 @@ export function duplicateUiSubtree(components: readonly UiComponent[], id: strin
   const subtree = uiSubtreeIds(components, id), ids = new Map([...subtree].map(id => [id, newId()]));
   return components.filter(c => subtree.has(c.id)).map(c => {
     const copy = cloneData(c);
+    if (copy.tableControl) copy.tableControl.ownerId = ids.get(copy.tableControl.ownerId) ?? copy.tableControl.ownerId;
     return { ...copy, id: ids.get(c.id)!, nativeSlot: nativeSlotForCopy(copy),
       name: ((c.name || c.text || c.kind) + ' 副本').slice(0, 120), parentId: c.parentId ? ids.get(c.parentId) ?? c.parentId : undefined,
       ...(c.objectId ? { objectId: ids.get(c.objectId) ?? c.objectId } : {}),

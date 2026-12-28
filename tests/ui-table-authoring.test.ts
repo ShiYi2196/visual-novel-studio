@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createItemTableResource } from '../src/core/content-browser';
 import { createCustomUiPage } from '../src/core/game-flow';
-import { createProject } from '../src/core/model';
+import { createProject, projectSchema } from '../src/core/model';
 import { uiControllerTargetMatches } from '../src/core/ui-controller-routes';
-import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
+import { duplicateUiSubtree } from '../src/core/ui-hierarchy';
+import { addUiObjectComponent, insertUiObject, uiObjectsRemovalProblem } from '../src/core/ui-objects';
 import { setUiPropertyControl, uiPropertyControlChange } from '../src/core/ui-property-control';
-import { setUiTableField, setUiTableRepeat, uiTableSystemRepeatProblem } from '../src/core/ui-table-authoring';
+import { setUiTableControl, setUiTableField, setUiTableList, setUiTableRepeat, uiTableSystemRepeatProblem } from '../src/core/ui-table-authoring';
 import { uiTablePage } from '../src/core/ui-table-repeat';
 
 function fixture() {
@@ -45,6 +46,71 @@ test('换表和取消重复只清理本行的失效字段，锁住后代时整�
   setUiTableField(project, page.id, image.id, 'picture');
   setUiTableRepeat(project, page.id, row.id, '');
   assert.deepEqual([row.tableRepeat, text.tableFieldId, image.tableFieldId, other.tableFieldId], [undefined, undefined, undefined, 'quantity']);
+  assert.deepEqual(uiTablePage(project, page).problems, []);
+});
+
+test('只有分页需要格式 63，筛选限固定枚举，列表控件要匹配用途并置于行外', () => {
+  const { project, page, row, text, first } = fixture();
+  const label = addUiObjectComponent(project, page.id, insertUiObject(project, page.id).id, 'text');
+  const list = (size?: number, column?: string) => setUiTableList(project, page.id, row.id, size, column);
+  setUiTableRepeat(project, page.id, row.id, first);
+  assert.equal(project.schemaVersion, 60);
+  const column = project.dataTables![0].structure.columns.find(item => item.id === 'category')!;
+  for (const size of [0, 1.5, 101]) assert.throws(() => list(size), /每页行数/);
+  assert.throws(() => list(2, 'price'), /枚举列/);
+  column.state = true;
+  assert.throws(() => list(2, 'category'), /枚举列/);
+  column.state = false;
+  list(2);
+  assert.equal(project.schemaVersion, 63);
+  assert.equal(projectSchema.safeParse({ ...project, schemaVersion: 62 }).success, false);
+  const bind = (id: string, role: 'previous' | 'range' | 'filterLabel') => setUiTableControl(project, page.id, id, { ownerId: row.id, role });
+  assert.throws(() => bind(text.id, 'range'), /重复行外/);
+  assert.throws(() => bind(label.id, 'filterLabel'), /分页列表/);
+  assert.throws(() => bind(label.id, 'previous'), /按钮/);
+  list(2, 'category');
+  bind(label.id, 'filterLabel');
+  assert.deepEqual(uiTablePage(project, page).problems, []);
+  assert.equal(projectSchema.parse(project).schemaVersion, 63);
+  column.state = true;
+  assert.equal(uiTablePage(project, page).problems[0].dataTable?.columnId, 'category');
+});
+
+test('同表多列表按对象关联，复制后指向副本，换表与取消分页只解除失效控件且服从锁定', () => {
+  const { project, page, row, group, first, second } = fixture();
+  setUiTableRepeat(project, page.id, row.id, first);
+  setUiTableList(project, page.id, row.id, 3, 'category');
+  const buttons = insertUiObject(project, page.id, undefined, { parentId: group.id });
+  const next = addUiObjectComponent(project, page.id, buttons.id, 'button');
+  const label = addUiObjectComponent(project, page.id, buttons.id, 'text');
+  next.action = 'return';
+  assert.throws(() => setUiTableControl(project, page.id, next.id, { ownerId: row.id, role: 'next' }), /点击动作/);
+  delete next.action;
+  setUiTableControl(project, page.id, next.id, { ownerId: row.id, role: 'next' });
+  setUiTableControl(project, page.id, label.id, { ownerId: row.id, role: 'filterLabel' });
+  assert.match(uiObjectsRemovalProblem(project, [row.id])!, /仍引用/);
+  assert.equal(uiObjectsRemovalProblem(project, [group.id]), undefined);
+  let index = 0;
+  const copies = duplicateUiSubtree(page.components, group.id, () => 'copy_' + index++);
+  page.components.push(...copies);
+  const copy = copies.find(item => item.tableRepeat)!;
+  assert.deepEqual(copies.filter(item => item.tableControl).map(item => item.tableControl!.ownerId), [copy.id, copy.id]);
+  project.dataTables![1].structure.columns.find(item => item.id === 'category')!.state = true;
+  label.editor = { locked: true };
+  const before = structuredClone(project);
+  for (const change of [() => setUiTableRepeat(project, page.id, row.id, second), () => setUiTableList(project, page.id, row.id)]) {
+    assert.throws(change, /解锁/);
+    assert.deepEqual(project, before);
+  }
+  delete label.editor;
+  setUiTableRepeat(project, page.id, row.id, second);
+  assert.deepEqual(row.tableRepeat, { tableId: second, pageSize: 3 });
+  assert.equal(label.tableControl, undefined);
+  assert.equal(next.tableControl?.ownerId, row.id);
+  setUiTableList(project, page.id, row.id);
+  assert.equal(next.tableControl, undefined);
+  assert.deepEqual(row.tableRepeat, { tableId: second });
+  assert.equal(copies.filter(item => item.tableControl).length, 2);
   assert.deepEqual(uiTablePage(project, page).problems, []);
 });
 

@@ -46,6 +46,15 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOp
   const [notice, setNotice] = useState('');
   const [start, setStart] = useState(false);
   const table = project.dataTables?.find(item => item.id === id);
+  const filterColumns = useMemo(() => {
+    const fields = new Set<string>();
+    for (const page of project.ui.customPages) {
+      for (const { tableRepeat } of page.components) {
+        if (tableRepeat?.tableId === id && tableRepeat.filterFieldId) fields.add(tableRepeat.filterFieldId);
+      }
+    }
+    return fields;
+  }, [project.ui.customPages, id]);
   const targetId = project.dataTables?.some(item => item.id === newTarget) ? newTarget : id;
   const choices = useMemo(() => {
     const used = new Set(table?.structure.columns.map(column => column.targetTableId));
@@ -177,6 +186,8 @@ export function DataTableEditor({ project, id, commit, onClose, onOpenPage, onOp
                 onChange={event => { if (event.target.value.trim()) patch(item => { item.name = event.target.value; }); }} /></td>
               <td>{labels[column.type]}</td>
               <td><input aria-label={column.name + '随存档'} type="checkbox" checked={column.state}
+                disabled={!column.state && filterColumns.has(column.id)}
+                title={filterColumns.has(column.id) ? '此列用于列表筛选。请先在「界面」中解除筛选字段。' : undefined}
                 onChange={event => patch(item => { item.state = event.target.checked; }, true)} /></td>
               <td>{column.targetTableId
                 ? <DataRowSelect label={column.name + '默认值'} choices={choices.get(column.targetTableId)} value={String(column.defaultValue)}

@@ -40,7 +40,7 @@ import { uiDialogueIndicatorSchema, uiPageMediaAttachmentProblem } from './ui-pa
 import { audioSourceSchema, audioSourceNodeTypes } from './audio-source-schema';
 import { installDefaultBackgroundSource } from './audio-source-defaults';
 import { systemRowData, systemRowLists, systemRowPageSizeLimit } from './ui-system-list-schema';
-import { dataTableSchema, dataTableNodeTypes } from './data-table-schema';
+import { dataTableSchema, dataTableNodeTypes, tablePageSizeLimit } from './data-table-schema';
 import { blueprintValueSchema } from './ui-transform-value';
 import { baseConfirmationInterface, confirmationComponentProblem, confirmBeforeClickSchema, defaultConfirmationPageId, dialogMotionSchema, transformInputSchema } from './ui-confirmation-schema';
 import { buildUiConfirmationLayout } from './ui-confirmation-layout';
@@ -709,7 +709,11 @@ const uiComponentObjectSchema = z.object({
     scrollbar: z.boolean().optional(),
   }).optional(),
   recordAction: z.literal('activate').optional(),
-  tableRepeat: z.strictObject({ tableId: id, gap: z.number().finite().min(0).max(4096).optional() }).optional(),
+  tableRepeat: z.strictObject({
+    tableId: id, gap: z.number().finite().min(0).max(4096).optional(),
+    pageSize: z.number().int().min(1).max(tablePageSizeLimit).optional(), filterFieldId: id.optional(),
+  }).optional(),
+  tableControl: z.strictObject({ ownerId: id, role: z.enum(['previous', 'next', 'filter', 'range', 'filterLabel', 'empty']) }).optional(),
   tableFieldId: id.optional(),
   recordImage: z.literal('thumbnail').optional(),
   name: z.string().max(120).optional(),

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const tablePageSizeLimit = 100;
+
 const id = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const name = z.string().trim().min(1).max(120);
 const cell = z.union([z.string().max(8192), z.number().finite(), z.boolean()]);

@@ -106,11 +106,24 @@ test('画布只投影本页使用的数据表，展开启用行并保留模板�
     const layer = initial.layers.find(item => item.id === id)!;
     assert.equal(layer.tableRepeat?.tableId, tableId);
     assert.equal(layer.tableRepeat?.fieldId, fieldId);
+    assert.equal(layer.tableRepeat?.list, undefined);
     assert.equal(layer.frame.layoutId, undefined);
     assert.ok(layer.frame.clip.width < layer.frame.width);
   }
   table.rows[1].enabled = true;
   assert.deepEqual(canvasPageUpdate(compile(), initial).scene?.dataTables?.[tableId].order, table.rows.map(item => item.id));
+  row.tableRepeat.pageSize = 100;
+  row.tableRepeat.filterFieldId = 'category';
+  const counter = addUiObjectComponent(project, pageId, insertUiObject(project, pageId).id, 'text', {
+    tableControl: { ownerId: row.id, role: 'range' },
+  });
+  const paged = compile();
+  const list = paged.layers.find(item => item.id === label.id)!.tableRepeat!.list!;
+  assert.deepEqual([list.ownerId, list.filterFieldId, list.pageSize], [row.id, 'category', 4]);
+  assert.deepEqual(paged.layers.find(item => item.id === icon.id)!.tableRepeat?.list, list);
+  assert.deepEqual(paged.layers.find(item => item.id === counter.id)!.tableControl, counter.tableControl);
+  row.tableRepeat.pageSize = 2;
+  assert.ok(canvasPageUpdate(compile(), paged).scene);
 });
 
 test('常驻画布保留透明底层，关闭的常驻对象及其后代不绘制', () => {

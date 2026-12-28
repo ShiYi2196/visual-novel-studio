@@ -10,7 +10,7 @@ import { addUiObjectComponent, insertUiObject } from '../src/core/ui-objects';
 import { compileGodotStory } from '../src/runtime/godot-story';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { closeReviewChild } from './lib/review-child-close';
-import { expectWorkbenchSaved, workbenchSaveState } from './lib/ui-design-controls';
+import { createUiDesignObject, expectWorkbenchSaved, workbenchSaveState } from './lib/ui-design-controls';
 import { addRewardLookup } from './lib/data-table-reference-fixture';
 
 const rowGap = 12;
@@ -67,6 +67,57 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         assert.deepEqual([...diagnostics, ...warnings], []);
         assert.equal(book.dataTables![tableId].rows[rowId].price, 24);
         assert.ok(book.uiEvents?.entries.length);
+        const shop = result.ui.customPages[0];
+        const row = shop.components.find(item => item.tableRepeat)!;
+        const navigation = shop.components.find(item => item.tableControl?.role === 'next')!;
+        assert.equal(result.schemaVersion, 63);
+        assert.deepEqual(row.tableRepeat, { tableId, gap: 10, pageSize: 3, filterFieldId: 'category' });
+        await context.design(shop.id);
+        await context.selectObject(navigation.objectId!);
+        const member = context.page.locator('.ui-inspector-shell [data-ui-object-component="' + navigation.id + '"]');
+        const group = member.locator(':scope > details');
+        if (await group.getAttribute('open') === null) await group.locator(':scope > summary').click();
+        const control = member.getByLabel('列表控件', { exact: true });
+        await expect(control).toHaveValue(row.id + ':next');
+        await control.selectOption(row.id + ':previous');
+        await expect(control).toHaveValue(row.id + ':previous');
+        await control.selectOption(row.id + ':next');
+        await expect(control).toHaveValue(row.id + ':next');
+        await context.save();
+        await context.capture('04-shop-controls');
+      });
+      await context.check('重开商店，在 Godot 画布上绘制三行不同的商品名称、类别和范围', async () => {
+        await context.reopen();
+        const shop = (await context.read()).ui.customPages[0];
+        await context.design(shop.id);
+        const toggle = context.page.getByRole('button', { name: 'Godot 画布', exact: true });
+        await toggle.click();
+        const surface = context.page.locator('canvas.ui-godot-canvas');
+        await expect(surface).toBeVisible({ timeout: 25_000 });
+        await expect(surface).toHaveAttribute('data-page-id', shop.id);
+        await context.capture('05-shop-canvas');
+        const counts = await surface.evaluate((canvas: HTMLCanvasElement) => {
+          const { width, height } = canvas;
+          const context = canvas.getContext('2d')!;
+          // 只统计各文字区域的亮色字形，排除行底色与按钮。
+          function glyphs(x: number, y: number, w: number, h: number) {
+            const { data } = context.getImageData(x * width, y * height, w * width, h * height);
+            let count = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              if (data[i] > 150 && data[i + 1] > 150 && data[i + 2] > 150) count++;
+            }
+            return count;
+          }
+          return {
+            names: [0, 1, 2].map(index => glyphs(.1, .3 + index * (.13 + 10 / height), .18, .13)),
+            category: glyphs(.45, .085, .205, .08), range: glyphs(.48, .835, .16, .08),
+          };
+        });
+        context.evidence.shopCanvas = counts;
+        assert.ok([...counts.names, counts.category, counts.range].every(count => count > 40));
+        assert.equal(new Set(counts.names).size, 3);
+        await toggle.click();
+        await expect(surface).toHaveCount(0);
       });
     },
   },
@@ -325,6 +376,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
       Object.assign(second.structure.columns.find(column => column.id === 'title')!, { name: '陈列名称' });
       Object.assign(second.structure.columns.find(column => column.id === 'icon')!, { id: 'picture', name: '陈列图片' });
       const page = createCustomUiPage(project, '陈列页');
+      insertUiObject(project, page.id, 'text', { name: '列表进度', text: '原文', x: .08, y: .12, width: .2, height: .08 });
       const row = insertUiObject(project, page.id, undefined, { name: '条目行', x: .2, y: .35, width: .6, height: .125 });
       addUiObjectComponent(project, page.id, row.id, 'text', { name: '条目名称', text: '固定名称', x: .2, y: 0, width: .8, height: 1 });
       const nested = insertUiObject(project, page.id, undefined, { name: '图标对象', parentId: row.id, x: 0, y: 0, width: .18, height: 1 });
@@ -460,6 +512,79 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         assert.deepEqual(bindings, ['title', 'picture'].map(fieldId => ({ tableId: second.id, stride, fieldId })));
         context.evidence.bindings = bindings;
         await context.capture('reopened');
+      });
+      await context.check('分页、枚举筛选和行外文字可编辑、撤销、保存重开，窄栏双主题可用', async () => {
+        const label = components.find(item => item.kind === 'text' && item.name === '列表进度')!;
+        const enabled = () => rowGroup().getByLabel('分页浏览', { exact: true });
+        const size = () => rowGroup().getByLabel('每页行数', { exact: true });
+        const filter = () => rowGroup().getByLabel('筛选字段', { exact: true });
+        const control = () => card(label.id).getByLabel('列表控件', { exact: true });
+        await selectRow();
+        await enabled().check();
+        await size().fill('2');
+        await size().press('Tab');
+        await filter().selectOption('category');
+        await selectMember(label.objectId!, label.id);
+        await control().selectOption(row.id + ':filterLabel');
+        await expect(card(label.id).getByRole('textbox', { name: '文字', exact: true })).toHaveCount(0);
+        await selectRow();
+        await filter().selectOption('');
+        await selectMember(label.objectId!, label.id);
+        await expect(control()).toHaveValue('');
+        await undo();
+        await expect(control()).toHaveValue(row.id + ':filterLabel');
+        for (const theme of ['codexDark', 'codexLight'] as const) {
+          await context.setTheme(theme);
+          await selectRow();
+          await context.narrowTo199();
+          await filter().scrollIntoViewIfNeeded();
+          await context.assertNoHorizontalOverflow(theme + ' pagination', panel(), 199);
+          await context.capture(theme + '-list-199');
+          await selectMember(label.objectId!, label.id);
+          await control().scrollIntoViewIfNeeded();
+          await context.assertNoHorizontalOverflow(theme + ' control', panel(), 199);
+          await context.capture(theme + '-control-199');
+          await context.restoreWidth();
+        }
+        await context.save();
+        await context.reopen();
+        await context.design(pageId);
+        await selectRow();
+        await expect(enabled()).toBeChecked();
+        await expect(size()).toHaveValue('2');
+        await expect(filter()).toHaveValue('category');
+        await selectMember(label.objectId!, label.id);
+        await expect(control()).toHaveValue(row.id + ':filterLabel');
+        const reopened = await context.read();
+        assert.equal(reopened.schemaVersion, 63);
+        const { book, diagnostics, warnings } = compileGodotStory(reopened, {}, 'paged-table-bindings');
+        assert.deepEqual([...diagnostics, ...warnings], []);
+        const compiled = book.nodes[reopened.nodes.find(node => node.kind === 'minigame')!.id];
+        assert.equal(compiled?.kind, 'gamePage');
+        const list = compiled.page.layers.find(layer => layer.id === text.id)?.tableRepeat?.list;
+        assert.deepEqual([list?.ownerId, list?.pageSize, list?.filterFieldId], [row.id, 2, 'category']);
+        assert.deepEqual(compiled.page.layers.find(layer => layer.id === label.id)?.tableControl, { ownerId: row.id, role: 'filterLabel' });
+      });
+      await context.check('从界面中新建普通按钮，解除默认返回操作，绑定下一页并保存', async () => {
+        const ownerId = await createUiDesignObject(context.page, 'button');
+        const created = await context.save();
+        const button = created.ui.customPages[0].components.find(item => item.objectId === ownerId && item.kind === 'button')!;
+        await selectMember(ownerId, button.id);
+        const action = card(button.id).getByLabel('点击动作', { exact: true });
+        const control = card(button.id).getByLabel('列表控件', { exact: true });
+        await expect(action).toHaveValue('return');
+        await expect(control).toHaveCount(0);
+        await action.selectOption('');
+        await control.selectOption(row.id + ':next');
+        await expect(control).toHaveValue(row.id + ':next');
+        const saved = await context.save();
+        const { book, diagnostics, warnings } = compileGodotStory(saved, {}, 'manual-table-button');
+        assert.deepEqual([...diagnostics, ...warnings], []);
+        const compiled = book.nodes[saved.nodes.find(node => node.kind === 'minigame')!.id];
+        assert.equal(compiled?.kind, 'gamePage');
+        const next = compiled.page.layers.find(layer => layer.id === button.id);
+        assert.deepEqual(next?.tableControl, { ownerId: row.id, role: 'next' });
+        assert.equal(next?.button?.action, 'tableControl');
       });
     },
   },

@@ -588,11 +588,12 @@ func _add_button(item: Dictionary, focusable: bool) -> void:
 		item.label = _caption(item.node, layer, layer.get("text", ""), true)
 	item.button = button
 	_inputs[layer.id] = item
-	button.mouse_entered.connect(_hover.bind(layer.id, true))
-	button.mouse_exited.connect(_hover.bind(layer.id, false))
-	button.button_down.connect(_press.bind(layer.id, true))
-	button.button_up.connect(_press.bind(layer.id, false))
-	button.pressed.connect(_clicked.bind(layer.id))
+	# 翻页会复用按钮，信号触发时才读取当前行的稳定 ID。
+	button.mouse_entered.connect(func() -> void: _hover(layer.id, true))
+	button.mouse_exited.connect(func() -> void: _hover(layer.id, false))
+	button.button_down.connect(func() -> void: _press(layer.id, true))
+	button.button_up.connect(func() -> void: _press(layer.id, false))
+	button.pressed.connect(func() -> void: _clicked(layer.id))
 
 
 func _button_visible(data: Dictionary) -> bool:
@@ -627,7 +628,7 @@ func _update_placement(item: Dictionary) -> void:
 		if is_inside_tree() and item.area != item.node.size:
 			item.area = item.node.size
 			_resized_item(item)
-	item.origin.visible = shown and alpha > 0.0
+	item.origin.visible = shown and alpha > 0.0 and not item.get("table_hidden", false)
 	if item.has("badge_origin"):
 		item.badge.modulate.a = alpha
 		item.badge_origin.visible = item.origin.visible
@@ -648,6 +649,10 @@ func _update_bindings() -> void:
 		if item.layer.has("tableRow") and item.layer.tableRepeat.has("fieldId"):
 			var key := "image" if item.layer.kind == "image" else "text"
 			values[key] = _context._state.tables.display(item.layer.tableRow, item.layer.tableRepeat.fieldId)
+		if item.has("table_text"):
+			values.text = item.table_text
+		if item.get("table_disabled", false):
+			values.enabled = false
 		if item.get("content") is UiVideo and values.has("video"):
 			var video: UiVideo = item.content
 			video.set_asset(str(values.video), str(item.layer.get("videoFallbackId", "")))
@@ -860,6 +865,8 @@ func _clicked(id: String) -> void:
 
 
 func _after_prefix(id: String, local: Dictionary) -> void:
+	if not _inputs.has(id):
+		return
 	var data: Dictionary = _inputs[id].layer.button
 	if data.has("confirmation"):
 		if _context.confirm.is_valid():
