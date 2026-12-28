@@ -3,12 +3,15 @@ import { expect, type Page } from '@playwright/test';
 import { blueprintNodeDefaults, callablePins, connectBlueprintPins } from '../../src/core/blueprint';
 import type { BlueprintGraph, Project } from '../../src/core/model';
 import { createUiEventGraph, ensureUiClickEvent } from '../../src/core/ui-logic';
+import { addUiObjectComponent, insertUiObject } from '../../src/core/ui-objects';
 
-const pageId = 'ui:main', buttonId = 'scrub_event_button', callId = 'scrub_event_timeline_call';
+const pageId = 'ui:main', objectId = 'scrub_event_object', buttonId = 'scrub_event_button', callId = 'scrub_event_timeline_call';
 
 export function prepareUiEventScrub(project: Project, graph: BlueprintGraph) {
   project.ui.pages = { ...project.ui.pages, main: { ...project.ui.pages?.main, layout: 'custom' } };
-  project.ui.components.push({ id: buttonId, kind: 'button', page: 'main', name: '预览演出按钮', text: '播放演出', x: .1, y: .1, width: .2, height: .1 });
+  const root = insertUiObject(project, pageId, undefined, { name: '预览演出按钮', x: .1, y: .1, width: .2, height: .1 });
+  root.id = objectId;
+  addUiObjectComponent(project, pageId, objectId, 'button', { name: '点击播放', text: '播放演出' }).id = buttonId;
   const owner = createUiEventGraph(project, pageId, '播放头验收');
   owner.id = 'scrub_page_events';
   const click = ensureUiClickEvent(project, owner, buttonId, pageId);
@@ -25,7 +28,7 @@ export async function checkUiEventScrub(page: Page, graph: BlueprintGraph) {
   await page.getByLabel('界面编辑模式', { exact: true }).getByRole('button', { name: '事件图', exact: true }).click();
   await page.getByLabel('事件图页面', { exact: true }).selectOption(pageId);
   const editor = page.locator('.ui-event-editor');
-  await editor.locator(`[data-ui-component-id="${buttonId}"]`).click();
+  await editor.locator(`[data-ui-component-id="${objectId}"]`).click();
   const locate = editor.getByRole('button', { name: '点击时', exact: true });
   await expect(locate).toHaveText('定位 →'); await locate.click();
   await editor.getByRole('button', { name: '框选全部节点', exact: true }).click();

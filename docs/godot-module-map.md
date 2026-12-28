@@ -9,6 +9,7 @@
 | 剧情推进、分支 | `model.ts`、`preview-route.ts` | `godot-story.ts` | `story.gd` | `entryId`、`nodes[id].lines`、`next` | `player` |
 | 对白文字、打字速度 | `text-spans.ts`、`performance-timing.ts` | `godot-dialogue.ts`、`godot-line-timing.ts` | `stage_dialogue.gd`、`dialogue_timing.gd`、`dialogue_rich_text.gd`、`stage_text_effects.gd` | `text`、`speaker`、`ui.dialogues` | `dialogue`、`text-effects` |
 | 对话框、自定义按钮 | `ui-pages.ts`、`ui-logic.ts` | `godot-dialogue-page.ts` | `stage_dialogue_page.gd`、`story.gd`、`blueprint_stage.gd` | `ui.dialogue`、`ui.dialogueEvents` | `dialog-branches`、`motion` |
+| 剧情舞台、本句演出、独立演出和界面事件时间轴 | `godot-canvas.ts`、`../renderer/useGodotStoryCanvas.tsx` | `../desktop/godot-canvas-story.ts`、`godot-story.ts` | `tools/canvas.gd`、`tools/canvas_story.gd`、`story.gd`、`stage.gd` | `targetId`、`lineId`、`route`、`time`、`transitionAt`、`visibility` | `verify-godot-canvas-routes.ts`、构建后运行 `verify-godot-story-canvas-editor.ts` |
 | 界面设计中的 Godot 画布（普通自定义页） | `godot-canvas.ts`、`../renderer/useGodotCanvas.tsx` | `godot-canvas-page.ts`、`godot-ui-page.ts` | `tools/canvas.gd`、`stage_game_page.gd` | `sessionId`、`pageId`、`revision`、`layout`、`layers` | 构建后运行 `node --import tsx scripts/verify-godot-canvas-editor.ts` |
 | 常驻画布、按钮、穿透 | `story-hud.ts`、`game-runtime-ui.ts` | `godot-hud.ts`、`godot-ui-page.ts` | `stage_hud.gd`、`stage_page.gd`、`stage.gd` | `hud.layers`、`hud.layout`、`uiEvents` | `story-objects`、`test:godot-interface`、`test:godot-exploration` |
 | 选项列表、换行 | `choice-list-metrics.ts` | `godot-choice.ts` | `stage_choice.gd` | `choices`、`ui.choice` | `player` |

@@ -40,7 +40,7 @@ export function UiEventTimeline({ onOpenGraph, project, graph, commit: commitDra
     edit(draft); synchronizeBlueprintSignatures(draft, before);
   }), [commitDraft]);
   const currentFocus = useMemo(() => viewFocus ?? (focus?.graphId === graph.id ? focus : { graphId: graph.id, request: 0 }), [graph.id, focus, viewFocus]);
-  const previewProject = useMemo<Project>(() => ({ ...timelinePreviewLayout(project, graph, model), entryId: 'ui_timeline_preview', nodes: [{
+  const previewProject = useMemo<Project>(() => ({ ...timelinePreviewLayout(project, graph, model), entryId: 'ui_timeline_preview', nodes: [...project.nodes, {
     id: 'ui_timeline_preview', name: '界面调用的演出预览', kind: 'passage', sceneId: project.scenes[0]?.id ?? '', x: 0, y: 0,
     lines: [{ id: 'ui_timeline_preview_line', text: '', silent: true, actions: [{ kind: 'blueprint', blueprintId: graph.id }] }],
   }] }), [project, graph, model]);

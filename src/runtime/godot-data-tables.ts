@@ -5,9 +5,13 @@ import type { GodotMediaRequest } from './godot-visuals';
 
 export function compileDataTables(project: Project, diagnostics: Diagnostic[], requireMedia: GodotMediaRequest) {
   diagnostics.push(...dataTableProblems(project), ...uiTableProblems(project));
-  if (!project.dataTables?.length) return;
+  return projectDataTables(project.dataTables, requireMedia);
+}
+
+export function projectDataTables(tables: Project['dataTables'], requireMedia: GodotMediaRequest) {
+  if (!tables?.length) return;
   const images = new Set<string>();
-  const entries = project.dataTables.map(table => {
+  const entries = tables.map(table => {
     const rows = table.rows.filter(row => row.enabled);
     const columns = table.structure.columns.map(column => {
       if (column.type === 'asset') {

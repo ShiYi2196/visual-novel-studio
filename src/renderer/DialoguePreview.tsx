@@ -13,12 +13,12 @@ import { playerTextSpeed, StyledText, useTypeSoundPreview } from './StyledText';
 import { effectiveUiComponents, type Project, type VariableValue } from '../core/model';
 import { dialogueLayout } from '../core/ui';
 import { uiFontFamily } from './UiAppearance';
-import { ContinueIndicator, renderUiComponentRows, UiComponentContent, uiComponentPreviewStyle } from './UiComponentVisual';
+import { ContinueIndicator, renderUiComponentRows, UiComponentContent, uiComponentHitStyle, uiComponentPreviewStyle } from './UiComponentVisual';
 import { hexOpacity, type AssetUrl } from './StageEditor';
 import { AuthoredPreferencePreview } from './PlayerPreferences';
 import { UiStageDisplaySurface } from './UiStageDisplaySurface';
 
-export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, speaker, text, values, revealing = false, look = {}, reveal, marks, onPlaceText, exit, renderStage, stagePageActive = true }: {
+export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, speaker, text, values, revealing = false, look = {}, reveal, marks, onPlaceText, exit, renderStage, stagePageActive = true, interactionOnly = false }: {
   project: Project; assetUrl: AssetUrl; nodeId?: string; speaker?: string; text: string; values?: Record<string, VariableValue>; revealing?: boolean;
   /** The line's text look; `reveal` is seconds since its words started, undefined when complete. */
   look?: TextPresentationStyle; reveal?: number; marks?: TextMarks; /** Seconds into the words' exit, once it has begun. */ exit?: number;
@@ -26,6 +26,7 @@ export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, sp
   onPlaceText?: (placement: TextPlacement) => void;
   renderStage?: (routed: boolean) => ReactNode;
   stagePageActive?: boolean;
+  interactionOnly?: boolean;
 }) {
   const project = useMemo(() => projectUiControllersForPlayback(authoredProject), [authoredProject]);
   // App owns project font faces. Re-registering them when a preview mounts
@@ -65,22 +66,23 @@ export function DialoguePreview({ project: authoredProject, assetUrl, nodeId, sp
     // The game hides the dialogue window and shows only these words on the screen.
     const place = screenTextPlacement(look);
     return <>{renderStage?.(false)}<div ref={root} className={`ui-dialogue-preview ${revealing ? 'is-revealing' : ''}`} aria-label="对话界面预览" style={{ color: theme.textColor, fontFamily: uiFontFamily(theme.fontAssetId) }}>
-      <ScreenTextBox placement={place} fontSize={theme.fontSize * scale} align={look.align ?? 'center'} onPlace={onPlaceText}>{words}</ScreenTextBox>
-      {layout.quickHeight > 0 && <div className="ui-dialogue-quick-menu" style={{ height: layout.quickHeight * scale, fontSize: Math.min(18, theme.fontSize) * scale, gap: 17 * scale }}>回退　历史　跳过　自动　存档　读档　设置</div>}
+      <ScreenTextBox placement={place} fontSize={theme.fontSize * scale} align={look.align ?? 'center'} onPlace={onPlaceText}>{interactionOnly ? <span style={{ opacity: 0 }}>{words}</span> : words}</ScreenTextBox>
+      {!interactionOnly && layout.quickHeight > 0 && <div className="ui-dialogue-quick-menu" style={{ height: layout.quickHeight * scale, fontSize: Math.min(18, theme.fontSize) * scale, gap: 17 * scale }}>回退　历史　跳过　自动　存档　读档　设置</div>}
     </div></>;
   }
   return <>{!receiverId && renderStage?.(false)}<div ref={root} className={`ui-dialogue-preview ${revealing ? 'is-revealing' : ''}`} aria-label="对话界面预览" style={{ color: theme.textColor, fontFamily: uiFontFamily(theme.fontAssetId) }}>
-    {(!authoredPageEnabled || theme.pages?.say?.layout !== 'custom') && <div className="ui-dialogue-native-window" style={{ top: layout.top * scale, height: layout.dialogueHeight * scale,
+    {interactionOnly && <span className="visually-hidden">{speaker} {words}</span>}
+    {!interactionOnly && (!authoredPageEnabled || theme.pages?.say?.layout !== 'custom') && <div className="ui-dialogue-native-window" style={{ top: layout.top * scale, height: layout.dialogueHeight * scale,
       background: bindings.has('speaker') && bindings.has('dialogue') ? undefined : hexOpacity(theme.background, theme.dialogueOpacity * Number(project.playerDefaults?.dialogueOpacity ?? 1)), padding: `${layout.paddingTop * scale}px ${layout.margin * scale}px`, gap: layout.spacing * scale }}>
       {speaker && !bindings.has('speaker') && <div style={{ fontSize: layout.speakerSize * scale, color: theme.accent }}>{speaker}</div>}
       {!bindings.has('dialogue') && <div style={{ fontSize: theme.fontSize * scale, lineHeight: `calc(1em + ${5 * scale}px)`, ...(look.align ? { textAlign: look.align } : {}) }}>{words}{text && <ContinueIndicator project={project} assetUrl={assetUrl} scale={scale} />}</div>}
     </div>}
-    {renderUiComponentRows(rows.filter(row => row.visible), { project, assetUrl, scale }, ({ component: c, state, geometry }, deferBadge) => <div key={c.id} data-preview-component-id={c.id} className={`ui-component ${c.kind}`} style={{ ...uiComponentPreviewStyle(project, c, scale, state, c, geometry), pointerEvents: c.kind === 'button' && state !== 'disabled' && !geometry?.clippedOut ? 'auto' : 'none' }}
+    {renderUiComponentRows(rows.filter(row => row.visible && (!interactionOnly || row.component.id === receiverId || row.component.kind === 'button')), { project, assetUrl, scale, interactionOnly }, ({ component: c, state, geometry }, deferBadge) => <div key={c.id} data-preview-component-id={c.id} className={`ui-component ${c.kind}`} style={{ ...(interactionOnly ? uiComponentHitStyle(project, c, scale, geometry) : uiComponentPreviewStyle(project, c, scale, state, c, geometry)), pointerEvents: c.kind === 'button' && state !== 'disabled' && !geometry?.clippedOut ? 'auto' : 'none' }}
       onPointerEnter={() => { if (c.kind === 'button' && state !== 'disabled' && !geometry?.clippedOut) setHoveredButton(c.id); }} onPointerLeave={() => { if (c.kind === 'button') setHoveredButton(undefined); }}>
       {c.id === receiverId ? !geometry?.clippedOut && (c.style?.opacity ?? 1) > 0 && <UiStageDisplaySurface project={project} component={c} width={geometry?.width ?? c.width * project.width} height={geometry?.height ?? c.height * project.height}>{renderStage?.(true)}</UiStageDisplaySurface>
-        : c.kind === 'preference' || c.kind === 'preferenceChoice' ? <AuthoredPreferencePreview project={project} component={c} assetUrl={assetUrl} scale={scale} state={state} value={controlValues.get(c.id)} />
+        : interactionOnly ? null : c.kind === 'preference' || c.kind === 'preferenceChoice' ? <AuthoredPreferencePreview project={project} component={c} assetUrl={assetUrl} scale={scale} state={state} value={controlValues.get(c.id)} />
         : <UiComponentContent project={project} component={c} assetUrl={assetUrl} scale={scale} state={state} deferBadge={deferBadge} bindings={{ speaker, dialogue: text, dialogueContent: words, dialogueAlign: look.align, parameterValues: variables, tooltip }} />}
     </div>)}
-    {layout.quickHeight > 0 && <div className="ui-dialogue-quick-menu" style={{ height: layout.quickHeight * scale, fontSize: Math.min(18, theme.fontSize) * scale, gap: 17 * scale }}>回退　历史　跳过　自动　存档　读档　设置</div>}
+    {!interactionOnly && layout.quickHeight > 0 && <div className="ui-dialogue-quick-menu" style={{ height: layout.quickHeight * scale, fontSize: Math.min(18, theme.fontSize) * scale, gap: 17 * scale }}>回退　历史　跳过　自动　存档　读档　设置</div>}
   </div></>;
 }

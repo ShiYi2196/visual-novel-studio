@@ -81,6 +81,16 @@ test('新增、改名根脚本后按实际播放器刷新预加载，保留独�
   await assert.rejects(check(), /未纳入.*panel-2d\.gd/);
 });
 
+test('画布入口可以引用同目录的剧情采样脚本，成品播放器不能依赖画布工具', async context => {
+  const { write, check } = await fixture(context);
+  await write('tools/canvas.gd', 'extends SceneTree\nconst CanvasStory = preload("canvas_story.gd")\n');
+  await assert.rejects(check(), /canvas[.]gd:2 → canvas_story[.]gd/);
+  await write('tools/canvas_story.gd', 'extends "res://player.gd"\n');
+  assert.ok((await check()).scripts.includes('tools/canvas_story.gd'));
+  await write('player.gd', 'extends Node\nconst CanvasStory = preload("res://tools/canvas_story.gd")\n');
+  await assert.rejects(check(), /player\.gd:2 → res:\/\/tools\/canvas_story\.gd/);
+});
+
 test('运行时字面量加载严格区分大小写和打包工具，跳过注释、普通字符串和动态路径', async context => {
   const { write, check } = await fixture(context);
   await write('part.gd', 'extends Node\n');

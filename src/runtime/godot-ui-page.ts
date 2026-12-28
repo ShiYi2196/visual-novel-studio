@@ -214,7 +214,9 @@ export function projectGodotPage(project: Project, pageId: string, purpose: UiPl
 
   function placement(row: UiHierarchyRow) {
     const chain = lineage(row);
-    const frame = visibleFrame(project, row, plan.ids.get(row.component.id));
+    // 重复行由 StageGamePage 复制并平移，运行时不再按模板 ID 布局，需保留原始裁剪。
+    const repeated = templates && templates.has(row.component.id);
+    const frame = visibleFrame(project, row, repeated ? undefined : plan.ids.get(row.component.id));
     if (!frame) return;
     const gates: GodotUiValue[] = [], opacity: OpacitySource[] = [];
     for (const part of chain) {

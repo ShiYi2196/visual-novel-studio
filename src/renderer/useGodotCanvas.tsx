@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasRequest } from '../core/godot-canvas';
+import { supportsCanvasPage, type GodotCanvasFrame, type GodotCanvasPageFrame, type GodotCanvasPageRequest } from '../core/godot-canvas';
 import type { Project, UiButtonState } from '../core/model';
 import type { UiHierarchyRow } from '../core/ui-hierarchy';
 import type { UiRectChange } from '../core/ui-arrange';
+import { resolveUiPageOpening } from '../core/ui-page-opening';
 
 interface Sample {
   pageId: string;
@@ -12,10 +13,15 @@ interface Sample {
 }
 
 /** 在途帧只保留一份；持续拖动时允许显示本页刚完成的帧，随后立即绘制最新位置。 */
-export function canvasQueue(session: Promise<string>, render: (request: GodotCanvasRequest) => Promise<GodotCanvasFrame>,
-  paint: (frame: GodotCanvasFrame) => void, fail: (error: unknown) => void) {
+export function canvasQueue(session: Promise<string>, render: (request: GodotCanvasPageRequest) => Promise<GodotCanvasFrame>,
+  paint: (frame: GodotCanvasPageFrame) => void, fail: (error: unknown) => void) {
   let closed = false, busy = false, revision = 0, pageVersion = 0;
   let latest: Sample | undefined, pending: Sample | undefined, sent: Project | undefined;
+  let animation: ReturnType<typeof setTimeout> | undefined;
+  function stopAnimation() {
+    clearTimeout(animation);
+    animation = undefined;
+  }
   async function flush() {
     busy = true;
     try {
@@ -28,8 +34,18 @@ export function canvasQueue(session: Promise<string>, render: (request: GodotCan
           project: sample.project === sent ? undefined : sample.project });
         sent = sample.project;
         if (closed || version !== pageVersion) continue;
-        if (frame.sessionId !== sessionId || frame.pageId !== sample.pageId || frame.revision !== revision) throw new Error('Godot 画布帧与当前页面不匹配。');
+        if (frame.kind === 'story' || frame.sessionId !== sessionId || frame.pageId !== sample.pageId || frame.revision !== revision) {
+          throw new Error('Godot 画布帧与当前页面不匹配。');
+        }
         paint(frame);
+        // 实时编辑优先。没有新的编辑样本时，以最多 24 帧每秒拉取下一张媒体画面。
+        if (frame.animated && !pending) {
+          animation = setTimeout(() => {
+            animation = undefined;
+            pending = latest;
+            void flush();
+          }, 1000 / 24);
+        }
       }
     } catch (error) {
       if (!closed) fail(error);
@@ -40,10 +56,11 @@ export function canvasQueue(session: Promise<string>, render: (request: GodotCan
       if (latest?.pageId !== sample.pageId) pageVersion++;
       else if (latest.project === sample.project && latest.changes === sample.changes
         && JSON.stringify(latest.states) === JSON.stringify(sample.states)) return;
+      stopAnimation();
       latest = pending = sample;
       if (!busy) void flush();
     },
-    close() { closed = true; pending = latest = sent = undefined; },
+    close() { closed = true; stopAnimation(); pending = latest = sent = undefined; },
   };
 }
 
@@ -54,7 +71,8 @@ export function useGodotCanvas(project: Project, pageId: string | undefined, row
   const surface = useRef<HTMLCanvasElement>(null);
   const queue = useRef<ReturnType<typeof canvasQueue> | undefined>(undefined);
   const page = pageId && project.ui.customPages.find(item => item.id === pageId);
-  const available = !!(page && window.studio?.startGodotCanvas && project.gameRuntime?.pageId !== page.id && supportsCanvasPage(page.components));
+  const available = !!(page && window.studio?.startGodotCanvas && project.gameRuntime?.pageId !== page.id
+    && resolveUiPageOpening(project, page.id).presentation !== 'overlay' && supportsCanvasPage(page.components));
   const active = available && enabled;
   const ready = active && painted === pageId;
   useLayoutEffect(() => {
@@ -75,6 +93,7 @@ export function useGodotCanvas(project: Project, pageId: string | undefined, row
       canvas.dataset.pageId = frame.pageId;
       canvas.dataset.mounted = String(frame.mounted);
       canvas.dataset.updated = String(frame.updated);
+      canvas.dataset.animated = String(frame.animated === true);
       setPainted(frame.pageId);
     }, reason => {
       setError(reason instanceof Error ? reason.message : 'Godot 画布启动失败。');

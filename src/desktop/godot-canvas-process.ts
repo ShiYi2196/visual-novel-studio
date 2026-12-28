@@ -36,13 +36,14 @@ export async function startCanvasProcess(resources: string, development: boolean
   const close = async () => {
     server.close();
     connection?.destroy();
-    await child?.stop();
-    await host.dispose();
+    try { await child?.stop(); }
+    finally { await host.dispose(); }
   };
   try {
     await host.preparePlayer(resources);
-    const tool = 'godot/tools/canvas.gd';
-    await fs.copyFile(path.join(resources, tool), path.join(host.player, 'canvas.gd'));
+    for (const script of ['canvas.gd', 'canvas_story.gd']) {
+      await fs.copyFile(path.join(resources, 'godot/tools', script), path.join(host.player, script));
+    }
     signal.throwIfAborted();
     const startup = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
     server.on('error', disconnect);
@@ -73,22 +74,62 @@ export async function startCanvasProcess(resources: string, development: boolean
     async function draw(stamp: GodotCanvasStamp, payload: object, width: number, height: number): Promise<GodotCanvasFrame> {
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
       deadline.throwIfAborted();
-      const request = Buffer.from(JSON.stringify({ ...payload, ...stamp, sessionId }));
+      const target = stamp.kind === 'story'
+        ? { kind: stamp.kind, targetId: stamp.targetId, lineId: stamp.lineId, time: stamp.time }
+        : { pageId: stamp.pageId };
+      const request = Buffer.from(JSON.stringify({ ...payload, ...target, sessionId, revision: stamp.revision }));
       const size = Buffer.alloc(4);
       size.writeUInt32LE(request.length);
-      socket.write(Buffer.concat([size, request]));
-      // Godot 的 put_utf8_string 使用小端字节长度。像素保持 RGBA，避免逐帧文件与 PNG 编码。
-      const headerSize = (await readBytes(socket, 4, deadline)).readUInt32LE();
-      if (!headerSize || headerSize > 4096) throw new Error('Godot 画布帧头无效。');
-      const header = JSON.parse((await readBytes(socket, headerSize, deadline)).toString());
-      if (header.sessionId !== sessionId || header.revision !== stamp.revision || header.pageId !== stamp.pageId
-        || header.width !== width || header.height !== height) throw new Error('Godot 画布返回了过期或尺寸不符的画面。');
-      const pixels = await readBytes(socket, width * height * 4, deadline);
-      return { ...stamp, width, height, processId, pixels, mounted: header.mounted, updated: header.updated };
+      try {
+        socket.write(Buffer.concat([size, request]));
+        return await readCanvasFrame(socket, sessionId, stamp, width, height, processId, deadline);
+      } catch (error) {
+        if (error instanceof GodotCanvasStoryError) throw error;
+        // 帧头或像素读取失败后，当前 TCP 流无法确定下一帧的边界。
+        const reason = error instanceof Error ? error : new Error(String(error));
+        disconnect(reason);
+        socket.destroy();
+        throw reason;
+      }
     }
-    return { root: host.root, draw, close };
+    return { root: host.root, host, draw, close, get disconnected() { return disconnected.signal.aborted; } };
   } catch (error) {
     await close();
     throw signal.reason ?? error;
   }
+}
+
+export class GodotCanvasStoryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GodotCanvasStoryError';
+  }
+}
+
+export async function readCanvasFrame(socket: Socket, sessionId: string, stamp: GodotCanvasStamp, width: number, height: number,
+  processId: number, signal: AbortSignal): Promise<GodotCanvasFrame> {
+  // Godot 的 put_utf8_string 使用小端字节长度。像素保持 RGBA，避免逐帧文件与 PNG 编码。
+  const headerSize = (await readBytes(socket, 4, signal)).readUInt32LE();
+  if (!headerSize || headerSize > 4096) throw new Error('Godot 画布帧头无效。');
+  const header: Record<string, unknown> | null = JSON.parse((await readBytes(socket, headerSize, signal)).toString());
+  const matches = stamp.kind === 'story'
+    ? header?.kind === 'story' && header.targetId === stamp.targetId && header.lineId === stamp.lineId
+    : (header?.kind === undefined || header.kind === 'page') && header?.pageId === stamp.pageId;
+  if (!header || !matches || header.sessionId !== sessionId || header.revision !== stamp.revision) {
+    throw new Error('Godot 画布返回了过期或尺寸不符的画面。');
+  }
+  if (stamp.kind === 'story') {
+    if (typeof header.time !== 'number' || !Number.isFinite(header.time) || Math.abs(header.time - stamp.time) > 0.001) {
+      throw new Error('Godot 剧情画布返回了不匹配的时间。');
+    }
+    if (typeof header.error === 'string' && header.error.length) throw new GodotCanvasStoryError(header.error);
+    if (header.reachedNode !== stamp.targetId || stamp.lineId !== undefined && header.reachedLine !== stamp.lineId) {
+      throw new Error('Godot 剧情画布未到达请求的节点或台词。');
+    }
+  }
+  if (header.width !== width || header.height !== height) throw new Error('Godot 画布返回了过期或尺寸不符的画面。');
+  const pixels = await readBytes(socket, width * height * 4, signal);
+  return { ...stamp, width, height, processId, pixels, mounted: header.mounted === true,
+    updated: typeof header.updated === 'number' && Number.isSafeInteger(header.updated) ? Math.max(0, header.updated) : 0,
+    animated: header.animated === true };
 }

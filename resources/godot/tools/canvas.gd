@@ -1,9 +1,11 @@
 extends SceneTree
 
-# 仅随编辑器分发。独立的离屏画布不启动剧情、不派发页面事件。
+# 仅随编辑器分发。页面和剧情共用离屏视口及帧传输，分别持有各自的运行状态。
+const CanvasStory = preload("canvas_story.gd")
 const StageAssets = preload("res://stage_assets.gd")
 const Style = preload("res://stage_style.gd")
 const PageInstance = preload("res://ui_page_instance.gd")
+const StoryState = preload("res://story_state.gd")
 
 class CanvasPage extends "res://stage_game_page.gd":
 	var by_id := {}
@@ -25,18 +27,37 @@ class CanvasPage extends "res://stage_game_page.gd":
 				if item.has("label"):
 					item.label.text = layer.get("text", "")
 		_hovered = ""
-		for id: String in packet.states:
-			if packet.states[id] == "hover" and _inputs.has(id):
+		var states: Dictionary = packet.states
+		# 重复行的每个按钮实例都沿用设计器中该模板按钮的状态。
+		for id: String in _inputs:
+			var template: String = _inputs[id].layer.get("templateId", id)
+			if states.get(template) == "hover":
 				_hovered = id
+				break
 		_update_bindings()
-		for id: String in packet.states:
+		for id: String in _faces:
 			for item: Dictionary in _faces.get(id, []):
-				_paint(item, packet.states[id])
+				var owner: Dictionary = _inputs.get(id, {})
+				var template: String = owner.get("layer", {}).get("templateId", id)
+				if states.has(template):
+					_paint(item, states[template])
+
+	func animated() -> bool:
+		for video in _videos:
+			if video.is_visible_in_tree() and video.can_process() and video.is_processing():
+				return true
+		for spine in _spines:
+			if spine.is_visible_in_tree() and spine.can_process() and spine.is_processing():
+				return true
+		return false
 
 
 var _peer := StreamPeerTCP.new()
 var _surface := SubViewport.new()
 var _page: CanvasPage
+var _story: CanvasStory
+var _book_path := ""
+var _book := {}
 var _revision := 0
 var _session := ""
 
@@ -73,14 +94,24 @@ func _serve() -> void:
 			quit(1)
 			return
 		_revision = int(packet.revision)
-		if packet.has("scene"):
-			_mount(packet)
-		if _page == null or packet.pageId != _page.panel_instance.id:
-			quit(1)
-			return
-		_page.revise(packet)
+		var header := {"sessionId": _session, "revision": _revision}
+		if packet.get("kind") == "story":
+			header.merge(_sample(packet))
+			if header.has("error"):
+				_peer.put_utf8_string(JSON.stringify(header))
+				continue
+		else:
+			if packet.has("scene"):
+				_mount(packet)
+			if _page == null or packet.pageId != _page.panel_instance.id:
+				quit(1)
+				return
+			_page.revise(packet)
+			header.merge({"pageId": packet.pageId, "mounted": packet.has("scene"), "updated": packet.layers.size()})
 		# 等待 Control 的最小尺寸与标签自动换行完成，再单次绘制。
 		await process_frame
+		if _page != null:
+			header.animated = _page.animated()
 		_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 		RenderingServer.force_draw(false)
 		var image := _surface.get_texture().get_image()
@@ -90,22 +121,57 @@ func _serve() -> void:
 		if image.get_format() != Image.FORMAT_RGBA8:
 			image.convert(Image.FORMAT_RGBA8)
 		var pixels := image.get_data()
-		_peer.put_utf8_string(JSON.stringify({"sessionId": _session, "pageId": packet.pageId, "revision": _revision,
-			"width": image.get_width(), "height": image.get_height(), "mounted": packet.has("scene"), "updated": packet.layers.size()}))
+		header.width = image.get_width()
+		header.height = image.get_height()
+		_peer.put_utf8_string(JSON.stringify(header, "", false, true))
 		if _peer.put_data(pixels) != OK:
 			break
 	quit()
 
 
-func _mount(packet: Dictionary) -> void:
+func _unmount() -> void:
 	if _page != null:
 		_page.free()
+		_page = null
+	if _story != null:
+		_story.dispose()
+		_story = null
+
+
+func _sample(packet: Dictionary) -> Dictionary:
+	var header := {"kind": "story", "targetId": packet.targetId, "time": packet.time, "mounted": packet.book != _book_path}
+	if packet.has("lineId"):
+		header.lineId = packet.lineId
+	if _story != null and _story.can_advance(packet):
+		header.merge(_story.advance_to(packet.time), true)
+		return header
+	_unmount()
+	if packet.book != _book_path:
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(packet.book))
+		if not data is Dictionary or data.get("version") != 1 or data.get("release", false) or data.has("quickSave"):
+			header.error = "无法读取本次设计画布的剧情。"
+			return header
+		_book_path = packet.book
+		_book = data
+	_story = CanvasStory.new()
+	header.merge(_story.sample(_surface, _book, packet), true)
+	return header
+
+
+func _mount(packet: Dictionary) -> void:
+	_unmount()
+	_book_path = ""
+	_book = {}
 	var scene: Dictionary = packet.scene
 	_surface.size = Vector2i(scene.width, scene.height)
-	var assets := StageAssets.new(packet.assets)
+	var assets := StageAssets.new(packet.assets, {}, packet.get("pageSpines", []))
 	var style := Style.new(scene.ui, assets)
 	style.resize(_surface.size, 1.0)
-	CanvasPage.context_for(style).configure(scene)
+	var context := CanvasPage.context_for(style)
+	context.configure(scene)
+	var state := StoryState.new()
+	state.setup(scene.merged({"assets": packet.assets}))
+	context.bind_state(state, Callable())
 	var data: Dictionary = scene.page
 	data.layers = packet.layers
 	if packet.has("layout"):
