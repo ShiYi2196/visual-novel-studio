@@ -118,6 +118,11 @@ func _serve() -> void:
 		await process_frame
 		if _page != null:
 			header.animated = _page.animated()
+		# 文字粒子的字形在首次绘制之后才能取样，再绘制一次得到实际粒子。
+		if _story != null and _story.rasterizing_text:
+			_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
+			RenderingServer.force_draw(false)
+			await process_frame
 		_surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 		RenderingServer.force_draw(false)
 		var image := _surface.get_texture().get_image()
@@ -149,7 +154,7 @@ func _sample(packet: Dictionary) -> Dictionary:
 	if packet.has("lineId"):
 		header.lineId = packet.lineId
 	if _story != null and _story.can_advance(packet):
-		header.merge(_story.advance_to(packet.time), true)
+		header.merge(_story.advance_to(packet), true)
 		return header
 	_unmount()
 	if packet.book != _book_path:

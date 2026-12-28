@@ -10,6 +10,7 @@ import { effectiveCharacter, type ActorMotionDefinition, type LinePerformanceTra
 import { characterDisplayPresets, characterFramingPresets } from '../core/character-presets';
 import { portraitGeometry } from '../core/portrait';
 import { previewPortrait, useActorMotionCanvas } from './actor-motion-canvas';
+import { StoryCanvasDraftContext, useStoryCanvasDraft } from './useStoryCanvasDraft';
 import { CompositionEditingContext } from './CompositionEditingContext';
 import LinePerformanceEditor, { type LineStageWrite } from './LinePerformanceEditor';
 import type { LineVisualWrite } from './LineVisualPoseFields';
@@ -55,6 +56,7 @@ export function CharacterAnimationComposition({ project, characterId, motion, as
   const duration = Math.max(motion.duration, preview.plan.until / 1000);
   const player = useAnimationPreviewPlayer(duration, preview.audio, assetUrl, motion);
   const godot = useActorMotionCanvas(project, expressionId ? preview.canvasActions : undefined, player.time, player.playing);
+  useStoryCanvasDraft(draft && { kind: 'actor', ...draft }, godot.preview);
   const sample = useMemo(() => sampleLinePlaybackFrame(preview.before, preview.plan, player.time * 1000), [preview, player.time]);
   const shown = useMemo(() => {
     if (!draft) return sample;
@@ -85,10 +87,12 @@ export function CharacterAnimationComposition({ project, characterId, motion, as
     <div className="character-animation-top">
       <section className="character-animation-monitor">
         <header><strong>实时预览</strong>{godot.retry}<label>站位<select aria-label="预览站位" value={slot} onChange={event => { player.seek(player.time); setSlot(event.target.value); }}><option value="default">角色默认</option>{characterDisplayPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>构图<select aria-label="预览构图" value={framing} onChange={event => { player.seek(player.time); setFraming(event.target.value); }}><option value="default">角色默认</option>{characterFramingPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></header>
-        <div className="character-animation-stage-surround"><div className="character-animation-stage" onGotPointerCapture={godot.onGotPointerCapture} aria-label="角色动画实时画面" style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, calc(100cqh * ${project.width / project.height}))` }}>
+        <div className="character-animation-stage-surround"><div className="character-animation-stage" aria-label="角色动画实时画面" style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, calc(100cqh * ${project.width / project.height}))` }}>
           {godot.surface}
           <CompositionEditingContext.Provider value={editing}>
-            <PlaybackStage project={project} sample={shown} assetUrl={assetUrl} playing={player.playing} mapStage={false} editCurrent interactionOnly={godot.ready} />
+            <StoryCanvasDraftContext.Provider value={godot.preview}>
+              <PlaybackStage project={project} sample={shown} assetUrl={assetUrl} playing={player.playing} mapStage={false} editCurrent interactionOnly={godot.ready} />
+            </StoryCanvasDraftContext.Provider>
           </CompositionEditingContext.Provider>
           {!player.playing && [...shown.state.actors.values()].map(actor => {
             const target = effectiveCharacter(project, actor.characterId), expression = target?.expressions.find(item => item.id === actor.expressionId);

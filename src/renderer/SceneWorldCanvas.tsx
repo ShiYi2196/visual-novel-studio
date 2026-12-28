@@ -7,6 +7,7 @@ import { sceneWorldSample } from './scene-world-canvas';
 import { dragTransform, sceneGripPositions, sceneTransformPreview, stepTransform, type SceneAdjustment, type SceneGrip } from './scene-transform-gesture';
 import type { AssetUrl } from './StageEditor';
 import { useGodotStoryCanvas } from './useGodotStoryCanvas';
+import { useStoryCanvasDraft } from './useStoryCanvasDraft';
 import { releaseTimelinePointer, useTimelineGestureCancellation, type TimelinePointerCapture } from './useTimelineGestureCancellation';
 
 export type SceneWorldRow = { object: ResolvedSceneEntity; label: string; ancestors: string[]; order: number };
@@ -57,6 +58,12 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
   const godot = useGodotStoryCanvas(sample);
   const colliders = ordered.filter(({ object }) => object.speed > 0 || object.collision !== 'none');
   const selected = rows.find(row => row.object.id === selectedId);
+  const moving = offset ? rows.find(row => row.object.id === offset.id)?.object : selectedId && preview?.get(selectedId);
+  useStoryCanvasDraft(moving ? {
+    kind: 'scene', id: moving.id, rotation: moving.worldRotation, scale: moving.worldScale,
+    x: moving.worldX + (offset?.dx ?? 0), y: moving.worldY + (offset?.dy ?? 0),
+    children: rows.filter(row => row.ancestors.includes(moving.id)).map(row => row.object.id),
+  } : undefined, godot.preview);
   const grips = selected && viewport && !offset && sceneGripPositions(preview?.get(selected.object.id) ?? selected.object, project, viewport);
   const cancel = () => {
     const drag = gesture.current;
@@ -122,7 +129,7 @@ export function SceneWorldCanvas({ project, rows, selectedId, backgroundId, asse
   return <section className="scene-world-stage" aria-label="场景画布">
     <div className="scene-world-viewport">
       <div className="scene-world-canvas" ref={canvas} style={{ '--scene-aspect': project.width / project.height } as CSSProperties}
-        onGotPointerCapture={godot.onGotPointerCapture} data-godot-active={godot.ready || undefined}
+        data-godot-active={godot.ready || undefined}
         onPointerMove={dragObject} onPointerUp={event => dragObject(event, true)}
         onDoubleClick={event => {
           if (disabled || event.target !== event.currentTarget) return;

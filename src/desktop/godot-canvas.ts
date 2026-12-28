@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { GodotCanvasFrame } from '../core/godot-canvas';
 import { uiComponentLimit, uiRelativeRectSchema, type Project } from '../core/model';
+import { sceneWorldLimits } from '../core/scene-world';
 import { CanvasPageMedia } from './godot-canvas-media';
 import { startCanvasProcess } from './godot-canvas-process';
 import { CanvasStoryMedia } from './godot-canvas-story';
@@ -19,10 +20,21 @@ const pageRequest = z.object({
   changes: z.array(z.object({ id, rect: uiRelativeRectSchema })).max(uiComponentLimit),
   states: z.record(id, z.enum(['idle', 'hover', 'pressed', 'selected', 'disabled'])),
 });
+const position = { x: z.number().finite(), y: z.number().finite() };
+const clip = { rootId: id, instanceId: id, ...position };
+const storyDraft = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('actor'), id: actorKey, ...position, scale: z.number().positive().optional() }),
+  z.object({ kind: z.literal('scene'), id, ...position, children: z.array(id).max(sceneWorldLimits.objects),
+    rotation: z.number().finite(), scale: z.number().positive() }),
+  z.object({ kind: z.literal('visual'), ...clip, rotation: z.number().finite(), scaleX: z.number().finite(), scaleY: z.number().finite() }),
+  z.object({ kind: z.literal('emission'), ...clip, width: z.number().positive(), height: z.number().positive() }),
+  z.object({ kind: z.literal('text'), ...position, width: z.number().positive() }),
+]);
 const storyRequest = z.object({
   ...shared, kind: z.literal('story'), targetId: id, lineId: id.optional(),
   time: z.number().finite().nonnegative(), actionCount: z.number().int().nonnegative().optional(),
   routeChoices: z.record(routeDecision, routeChoice),
+  referenceId: id.or(z.literal('')).optional(), draft: storyDraft.optional(),
   completed: z.boolean().optional(),
   transitionAt: z.number().finite().nonnegative().optional(),
   visibility: z.object({

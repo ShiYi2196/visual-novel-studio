@@ -203,9 +203,15 @@ async function run(context: DesktopAcceptanceContext) {
     const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + 26, y, { steps: 4 });
-    await page.mouse.up();
-    const edited = await frame(panel, before.time, before.revision);
+    let dragging = before;
+    try {
+      await page.mouse.move(x + 26, y, { steps: 4 });
+      await expect.poll(async () => {
+        dragging = await frame(panel, before.time, before.revision);
+        return dragging.x;
+      }).toBeGreaterThan(before.x + 10);
+    } finally { await page.mouse.up(); }
+    const edited = await frame(panel, before.time, dragging.revision);
     assert.ok(edited.x > before.x + 10);
     await button(page, '撤销').click();
     const restored = await frame(panel, before.time, edited.revision);
@@ -213,7 +219,7 @@ async function run(context: DesktopAcceptanceContext) {
     await button(page, '重做').click();
     const redone = await frame(panel, before.time, restored.revision);
     assert.equal(redone.rgba, edited.rgba);
-    evidence.drag = { before, edited, restored, redone };
+    evidence.drag = { before, dragging, edited, restored, redone };
     savedHash = redone.rgba;
     await page.keyboard.press('Control+s');
     await expect(page.locator('.dirty-dot')).toHaveCount(0);
@@ -225,7 +231,19 @@ async function run(context: DesktopAcceptanceContext) {
     await button(preview.getByRole('list', { name: '角色站位列表' }), '右').click();
     const right = await frame(preview, 0, center.revision);
     assert.ok(Math.abs(right.x - 600) <= 2);
-    await expect(button(preview, '拖动立绘底部')).toBeInViewport();
+    const handle = button(preview, '拖动立绘底部');
+    await expect(handle).toBeInViewport();
+    const rect = await handle.boundingBox();
+    assert.ok(rect);
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(x, y - 24);
+      await expect.poll(async () => (await frame(preview, 0, right.revision)).rgba).not.toBe(right.rgba);
+      await page.keyboard.press('Escape');
+    } finally { await page.mouse.up(); }
+    await expect.poll(async () => (await frame(preview, 0)).rgba).toBe(right.rgba);
     await capture('04-framing');
   });
   await check('关闭重开后动画重现，浅色界面实测手动动作片段拖帧和播放', async () => {

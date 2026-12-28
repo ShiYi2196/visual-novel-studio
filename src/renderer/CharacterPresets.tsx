@@ -3,6 +3,7 @@ import { Check, Frame, ImageOff, MapPin, Plus, Star } from 'lucide-react';
 import { effectiveCharacter, makeId, type Character, type CharacterFramingPreset, type Project } from '../core/model';
 import { characterDisplayPreset, characterDisplayPresets, characterFramingPreset, characterFramingPresets, displayPresetPlacement } from '../core/character-presets';
 import { previewPortrait, useActorMotionCanvas } from './actor-motion-canvas';
+import { useStoryCanvasDraft } from './useStoryCanvasDraft';
 import { portraitGeometry } from '../core/portrait';
 import { NumberInput } from './NumberInput';
 import type { AssetUrl } from './StageEditor';
@@ -124,6 +125,7 @@ export function CharacterPresets({ project, character, assetUrl, onChange }: { p
   const local = draft ?? frame, zoom = project.height * (local.bottom - local.top) / image.bounds.height;
   const previewX = position.x + (image.width / 2 - image.bounds.x - image.bounds.width / 2) * zoom / project.width;
   const previewY = local.top + offsetY + (image.height - image.bounds.y) * zoom / project.height;
+  useStoryCanvasDraft(draft && { kind: 'actor', id: character.id, x: previewX, y: previewY, scale: zoom }, godot.preview);
   const nextFrame = (event: PointerEvent<HTMLButtonElement>) => {
     const current = drag.current;
     if (!current || event.pointerId !== current.pointerId) return;
@@ -157,7 +159,7 @@ export function CharacterPresets({ project, character, assetUrl, onChange }: { p
             {effective.expressions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>
         </header>
-        <div ref={preview} className="portrait-preview" onGotPointerCapture={godot.onGotPointerCapture} role="group" aria-label="站位与构图组合预览" data-position={position.id} data-framing={frame.id} style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, ${project.width / project.height * 49}vh, ${project.width / project.height * 410}px)` }}>
+        <div ref={preview} className="portrait-preview" role="group" aria-label="站位与构图组合预览" data-position={position.id} data-framing={frame.id} style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, ${project.width / project.height * 49}vh, ${project.width / project.height * 410}px)` }}>
           <div className="portrait-preview-screen" style={{ width: `${100 / span}%`, height: `${100 / span}%`, top: `${-viewMin / span * 100}%` }}>
             <span className="portrait-screen-caption">画面范围</span>
             {imageSource ? <img alt={effective.name} src={imageSource} draggable={false} style={{ width: `${image.width * zoom / project.width * 100}%`, height: `${image.height * zoom / project.height * 100}%`, left: `${previewX * 100}%`, top: `${previewY * 100}%` }} /> : <span className="portrait-preview-empty"><ImageOff size={18} />无立绘</span>}

@@ -152,18 +152,25 @@ async function dragPlayer(page: Page, initial: Project) {
   const dx = 63, dy = 29;
   const movedX = 250 + Math.round(dx * initial.width / canvas.width);
   const movedY = 245 + Math.round(dy * initial.height / canvas.height);
+  const original = await canvasFrame(dialog);
+  const lantern = pixel(original.image, 358, 223);
   for (const cancel of [true, false]) {
     await page.mouse.move(startX, startY);
     await page.mouse.down();
     try {
       await page.mouse.move(startX + dx, startY + dy, { steps: 6 });
       await expect.poll(async () => Math.abs((await box(child)).x - before.x - dx)).toBeLessThan(1);
+      await expect.poll(async () => {
+        const { image, pid } = await canvasFrame(dialog);
+        return [pid, pixel(image, movedX, movedY), pixel(image, movedX + 108, movedY - 22)];
+      }).toEqual([original.pid, 'f7b74e', lantern]);
       if (cancel) await page.keyboard.press('Escape');
     } finally {
       await page.mouse.up();
     }
     await expect(field(dialog, '横坐标 X')).toHaveValue(String(cancel ? 250 : movedX));
     await expect(field(dialog, '纵坐标 Y')).toHaveValue(String(cancel ? 245 : movedY));
+    if (cancel) await expect.poll(async () => pixel((await canvasFrame(dialog)).image, 250, 245)).toBe('f7b74e');
   }
   const shortcut = button(dialog, '关闭场景布置');
   await shortcut.press('Control+z');

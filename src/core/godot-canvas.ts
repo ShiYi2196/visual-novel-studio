@@ -35,8 +35,20 @@ export interface GodotCanvasPageRequest extends GodotCanvasPageStamp {
   states: Record<string, UiButtonState>;
 }
 
+/** 指针拖动预览，位置相对于所属画布，旋转用度。只改变这一帧的绘制。 */
+export type GodotStoryDraft = { x: number; y: number } & (
+  | { kind: 'actor'; id: string; scale?: number }
+  | { kind: 'scene'; id: string; children: string[]; rotation: number; scale: number }
+  | { kind: 'visual'; rootId: string; instanceId: string; rotation: number; scaleX: number; scaleY: number }
+  | { kind: 'emission'; rootId: string; instanceId: string; width: number; height: number }
+  | { kind: 'text'; width: number }
+);
+
 export interface GodotCanvasStoryRequest extends GodotCanvasStoryStamp {
   project?: Project;
+  /** 仅供互动预览。未指定时沿剧情路线，空字符串为无参考演出。 */
+  referenceId?: string;
+  draft?: GodotStoryDraft;
   /** 目标作者行中要执行的指令数。 */
   actionCount?: number;
   routeChoices: Record<string, string>;
