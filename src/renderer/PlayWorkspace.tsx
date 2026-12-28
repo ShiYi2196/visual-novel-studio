@@ -222,16 +222,16 @@ export function PlayWorkspace({ play, blocked, onLocate, onLocateChange, onDebug
                 <span>按 Alt+Tab 切换到游戏，可保留当前进度。</span>
                 {embeddedRetry}
               </details>}
-              {location ? <ScriptPosition project={project} location={location} onLocate={onLocate} position={position} onLocateInteraction={onLocateInteraction} /> : <div className="play-no-position">
-                <strong>{origin.kind === 'story' ? '等待剧情位置' : '尚未进入剧情'}</strong>
-                <p>{origin.kind === 'story' ? '游戏上报位置后，这里会显示正在演出的对白。' : '开始游戏后，这里会跟随剧情显示台词，可以直接定位到剧本。'}</p>
+              {!menu && location ? <ScriptPosition project={project} location={location} onLocate={onLocate} position={position} onLocateInteraction={onLocateInteraction} /> : <div className="play-no-position">
+                <strong>{menu ? readingMenuNames[menu] : origin.kind === 'story' ? '等待剧情位置' : '尚未进入剧情'}</strong>
+                {!menu && <p>{origin.kind === 'story' ? '游戏上报位置后，这里会显示正在演出的对白。' : '开始游戏后，这里会跟随剧情显示台词，可以直接定位到剧本。'}</p>}
               </div>}
-              <p className="play-session-tip">{phase === 'paused' ? '进度已保留。按 F6 继续，或返回编辑修改剧本。'
-                : '在游戏画面顶边停留可显示试玩工具栏，按 Shift+F8 固定或收起。返回编辑会暂停游戏并保留进度。'}</p>
+              <p className="play-session-tip">{play.state.reading?.reviewing ? '在游戏窗口按 L 或 Esc 返回剧情。'
+                : phase === 'paused' ? '进度已保留。按 F6 继续，或返回编辑修改剧本。' : '返回编辑会暂停游戏并保留进度。'}</p>
             </section>
           </div>}
         </div>
-        {embedded && !blocked && bridge.controlPreviewReading && <PreviewReadingControls state={play.state} onRequest={play.controlReading} />}
+        {!blocked && bridge.controlPreviewReading && <PreviewReadingControls state={play.state} onRequest={play.controlReading} />}
         <div className="play-hint"><span>Godot 4 · {project.width} × {project.height} · {display.name}</span>
           <span className="play-line-origin" title={originLabel}>{originLabel}</span>
           {embedded && running && !beforeFirstFrame && <span className="play-input-hint">{debug?.phase === 'paused' ? '蓝图暂停 · 可单步或按 F6 继续' : play.state.reading?.reviewing ? 'L 或 Esc 返回剧情' : phase === 'paused' ? '按 F6 继续试玩' : '点击画面操作 · Shift+F1 返回编辑器控制'}</span>}

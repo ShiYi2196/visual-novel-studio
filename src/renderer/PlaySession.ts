@@ -52,8 +52,8 @@ export function previewActive(phase: PreviewPhase) {
 }
 
 function liveGameScreen(state: PlaySessionState) {
-  return state.options.mode === 'embedded' && state.open && !!state.viewportVisible && !!state.sessionId && !state.editRequested
-    && previewRunning(state.phase) && !state.firstFramePending;
+  return state.open && !!state.sessionId && !state.editRequested && previewRunning(state.phase) && !state.firstFramePending
+    && (state.options.mode === 'window' || !!state.viewportVisible);
 }
 
 export function previewReading(state: PlaySessionState) {
@@ -146,7 +146,7 @@ export class PlaySession {
 
   takeRestartRequest(sessionId: string) {
     const state = this.state;
-    if (state.sessionId !== sessionId || state.restartRequested !== sessionId) return false;
+    if (state.options.mode !== 'embedded' || state.sessionId !== sessionId || state.restartRequested !== sessionId) return false;
     this.publish({ ...state, restartRequested: undefined });
     return liveGameScreen(state);
   }
@@ -174,9 +174,8 @@ export class PlaySession {
   receive(event: RuntimeEvent) {
     const state = this.state;
     if (event.engine !== undefined && !isPreviewEngine(event.engine)) return false;
-    if (event.mode !== undefined && event.mode !== state.options.mode) return false;
     if (event.reading !== undefined || event.restartRequested !== undefined) {
-      if (event.kind !== 'preview' || event.phase !== undefined || event.returnToEditor || state.options.mode !== 'embedded'
+      if (event.kind !== 'preview' || event.phase !== undefined || event.returnToEditor || (event.mode ?? 'embedded') !== state.options.mode
         || !event.sessionId || event.sessionId !== state.sessionId || !previewActive(state.phase)) return false;
       if (event.reading !== undefined) {
         if (event.restartRequested !== undefined) return false;
@@ -184,11 +183,12 @@ export class PlaySession {
         if (!reading.success) return false;
         this.publish({ ...state, reading: reading.data });
       } else {
-        if (event.restartRequested !== true || !liveGameScreen(state) || state.restartRequested) return false;
+        if (state.options.mode !== 'embedded' || event.restartRequested !== true || !liveGameScreen(state) || state.restartRequested) return false;
         this.publish({ ...state, restartRequested: event.sessionId });
       }
       return true;
     }
+    if (event.mode !== undefined && event.mode !== state.options.mode) return false;
     const output = event.kind === 'diagnostics' || event.kind === 'log';
     if (!event.sessionId) return output && !event.engine && !state.sessionId;
     if (!state.sessionId) {

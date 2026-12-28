@@ -373,10 +373,13 @@ test('阅读操作仅交给当前适配器，拒绝错类型、额外参数和�
   assert.deepEqual(godot.commands, []);
   await service.stop();
   await assert.rejects(service.readingControl(request), /不支持阅读/);
-  player.readingControl = undefined;
   await start({ mode: 'window' });
+  const slots = { ...request, action: 'slots' };
+  await service.readingControl(slots);
+  assert.deepEqual(received.at(-1), slots);
+  player.readingControl = undefined;
   await assert.rejects(service.readingControl(request), /不支持阅读/);
-  assert.equal(received.length, 7);
+  assert.equal(received.length, 8);
 });
 
 test('两种窗口模式保留调试应答与错误，停止后拒绝调试', async () => {
