@@ -12,6 +12,7 @@ import { validateProject } from '../src/core/validate';
 import { parseProject, saveProject } from '../src/desktop/project-store';
 import { readSavedProjectSource } from './lib/saved-project-data';
 import { expectWorkbenchSaved, saveWorkbenchProject, workbenchSaveState } from './lib/ui-design-controls';
+import { uiGodotCanvas } from './lib/ui-godot-canvas';
 import { launchDesktopFixture } from './lib/desktop-fixture';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 import { openDisclosureAncestors } from './lib/ui-disclosures';
@@ -160,7 +161,9 @@ async function selectMap(mapId: string) {
   await expect(inspector()).toHaveAttribute('data-ui-object-root', 'true');
   const member = inspectorView().locator(`[data-ui-object-components="${ownerId}"] [data-ui-object-component="${mapId}"]`);
   await expect(member).toBeVisible();
-  await surface(mapId).dblclick();
+  await uiGodotCanvas(page!).expectPage('ui:flowchart');
+  await expect(surface(mapId)).toHaveCount(0);
+  await component(mapId).dblclick();
   await expect(member).toHaveAttribute('data-ui-member-focused', 'true');
   await rootView(mapId);
   await expect(flowNode(mapId, ids.a)).toHaveAttribute('role', 'button');
