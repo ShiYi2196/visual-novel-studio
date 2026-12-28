@@ -53,3 +53,31 @@ test('临时姿态以本地动画值为基准，整棵子树实时重排，不�
   assert.notDeepEqual(empty.sample(0, pose), empty.sample(0));
   assert.deepEqual({ components, track }, before);
 });
+
+test('Godot 动画姿态只含轨道与手势的局部值，回拖复现同帧且不改正在发送的前一帧', () => {
+  const track = (componentId: string, property: UiAnimationTrack['property'], value: number): UiAnimationTrack => ({
+    id: componentId + property, componentId, property, keys: [{ id: 'end', time: 1, easing: 'linear', value }],
+  });
+  const plan = prepareUiPageMotion(components, [
+    track(root.id, 'opacity', 0), track(child.id, 'opacity', .4), track(root.id, 'scaleX', -2),
+    track(child.id, 'layoutRotation', 45), track('removed', 'width', .5),
+  ], { viewport, design: true }, child.id);
+  const middle = plan.sampleFrame(.5), snapshot = structuredClone(middle);
+  assert.deepEqual(middle.motion.map(item => item.componentId), [root.id, child.id]);
+  assert.deepEqual(middle.motion[0].values, { opacity: .25, scaleX: -1.75 });
+  near(middle.motion[1].values.opacity!, .6);
+  near(middle.rows.find(item => item.component.id === text.id)!.component.style!.opacity!, .15);
+  const override = { componentId: child.id, values: { x: 0, opacity: .8, y: NaN } };
+  const held = plan.sampleFrame(1, override);
+  assert.deepEqual(held.motion, [
+    { componentId: root.id, values: { opacity: 0, scaleX: -2 } },
+    { componentId: child.id, values: { layoutRotation: 45, opacity: .8, x: 0 } },
+  ]);
+  assert.equal(plan.sampleFrame(1.5, override), held);
+  assert.equal(plan.sample(1, override), held.rows);
+  assert.deepEqual(plan.sampleFrame(.5), snapshot);
+  assert.deepEqual(middle, snapshot);
+  const empty = prepareUiPageMotion(components, [], { viewport }, child.id);
+  assert.deepEqual(empty.sampleFrame(0, override).motion, [{ componentId: child.id, values: { x: 0, opacity: .8 } }]);
+  assert.deepEqual(empty.sampleFrame(0).motion, []);
+});

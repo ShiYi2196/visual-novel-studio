@@ -60,10 +60,15 @@ test('相对曲线叠加在绑定后的局部底值，六属性、瞬切、留�
   ] };
   const before = structuredClone(preset), clip = uiPresetPreviewClip('preview', preset, target), options = { viewport: project, design: true };
   const page = prepareUiPageMotion(scene.components, clip.tracks, options);
-  for (const time of [0, .25, .5, .9999, 1, 1.75, 2]) {
+  for (const time of [0, .25, .5, .9999, 1, 1.75, 2, .9999, .25, 0]) {
     const expected = applyUiPresetSample(target, sampleUiAnimationPreset(preset, time)), pose = page.localPose(target.id, time);
-    for (const { property } of preset.tracks) close(pose[property], uiAnimationInitial(expected, property));
-    const display = page.sample(time), reference = resolveUiHierarchy(scene.components.map(item => item.id === target.id ? expected : item), options);
+    const { rows: display, motion } = page.sampleFrame(time);
+    assert.deepEqual(motion.map(item => item.componentId), [target.id]);
+    for (const { property } of preset.tracks) {
+      close(pose[property], uiAnimationInitial(expected, property));
+      close(motion[0].values[property], uiAnimationInitial(expected, property));
+    }
+    const reference = resolveUiHierarchy(scene.components.map(item => item.id === target.id ? expected : item), options);
     for (const component of [child, other]) {
       const actual = display.find(row => row.component.id === component.id)!, wanted = reference.find(row => row.component.id === component.id)!;
       actual.geometry!.matrix.forEach((value, index) => close(value, wanted.geometry!.matrix[index])); close(actual.component.style?.opacity, wanted.component.style!.opacity!);

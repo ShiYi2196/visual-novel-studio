@@ -33,28 +33,39 @@ export function prepareUiPageMotion(components: readonly UiComponent[], tracks: 
     for (const curve of curves) if (curve.componentId === id) pose[curve.property] = curve.sample(time);
     return pose;
   };
-  let lastValues: number[] | undefined, lastTarget: string | undefined, lastRows = baseline;
-  const sample = (time: number, override?: UiMotionPoseOverride) => {
+  const resting = { rows: baseline, motion: [] as UiMotionPoseOverride[] };
+  let lastValues: number[] | undefined, lastTarget: string | undefined, lastFrame = resting;
+  const sampleFrame = (time: number, override?: UiMotionPoseOverride) => {
     const entries = override && affected.has(override.componentId) ? uiAnimationProperties.flatMap(property => {
       const value = override.values[property];
       return value !== undefined && Number.isFinite(value) ? [{ property, value }] : [];
     }) : [];
-    if (!curves.length && !entries.length) return baseline;
+    if (!curves.length && !entries.length) return resting;
     const values = curves.map(curve => curve.sample(time));
     const signature = entries.length ? values.concat(uiAnimationProperties.map(property => override!.values[property] ?? NaN)) : values;
-    if (lastValues && lastTarget === override?.componentId && lastValues.length === signature.length && signature.every((value, index) => Object.is(value, lastValues![index]))) return lastRows;
-    const changes = new Map<string, UiComponent>();
+    if (lastValues && lastTarget === override?.componentId && lastValues.length === signature.length && signature.every((value, index) => Object.is(value, lastValues![index]))) return lastFrame;
+    // Godot 自行解析层级，传入局部属性，避免对子对象重复应用父级变换和透明度。
+    const changes = new Map<string, { component: UiComponent; values: UiMotionPose }>();
+    const motion: UiMotionPoseOverride[] = [];
     function write(id: string, property: UiAnimationProperty, value: number) {
-      const original = source.get(id)!;
-      const target = changes.get(original.id) ?? { ...original, ...(original.style && { style: { ...original.style } }), ...(original.layout && { layout: { ...original.layout } }) };
-      applyUiPropertySnapshot(target, property, value); changes.set(original.id, target);
+      let change = changes.get(id);
+      if (!change) {
+        const original = source.get(id)!;
+        const component = { ...original, ...(original.style && { style: { ...original.style } }), ...(original.layout && { layout: { ...original.layout } }) };
+        change = { component, values: {} };
+        changes.set(id, change);
+        motion.push({ componentId: id, values: change.values });
+      }
+      change.values[property] = value;
+      applyUiPropertySnapshot(change.component, property, value);
     }
     curves.forEach((curve, index) => write(curve.componentId, curve.property, values[index]));
     for (const entry of entries) write(override!.componentId, entry.property, entry.value);
-    const rows = new Map(resolveUiHierarchy(trees.map(component => changes.get(component.id) ?? component), options).map(row => [row.component.id, row]));
+    const rows = new Map(resolveUiHierarchy(trees.map(component => changes.get(component.id)?.component ?? component), options).map(row => [row.component.id, row]));
     lastValues = signature; lastTarget = override?.componentId;
-    lastRows = baseline.map(row => rows.get(row.component.id) ?? row);
-    return lastRows;
+    lastFrame = { rows: baseline.map(row => rows.get(row.component.id) ?? row), motion };
+    return lastFrame;
   };
-  return { baseline: new Map(baseline.map(({ component }) => [component.id, component])), localPose, sample };
+  const sample = (time: number, override?: UiMotionPoseOverride) => sampleFrame(time, override).rows;
+  return { baseline: new Map(baseline.map(({ component }) => [component.id, component])), localPose, sample, sampleFrame };
 }
