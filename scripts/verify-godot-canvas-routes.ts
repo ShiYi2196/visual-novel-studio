@@ -141,7 +141,8 @@ async function simultaneousSessions(project: Project) {
   canvas.warmUp();
   await canvas.stop();
   canvas.warmUp();
-  canvas.warmUp();
+  canvas.openProject();
+  await canvas.release(canvas.start());
   const left = canvas.start(), right = canvas.start();
   const request = (sessionId: string, bank: 'west' | 'east', revision = 1) => ({
     kind: 'story', targetId: 'join', lineId: 'merged', sessionId, revision, time: 0,
@@ -172,7 +173,20 @@ async function simultaneousSessions(project: Project) {
     assert.notDeepEqual(references.blank, colors.green);
     assert.notDeepEqual(references.blank, references.east_bank);
     expectColor(references.auto, colors.red);
-    return { left: west.processId, right: east.processId, afterClose: changed.processId, references };
+    await canvas.release(right);
+    await assert.rejects(canvas.render(request(right, 'east', revision + 1)), /已关闭/);
+    const next = canvas.start();
+    const reused = await canvas.render(request(next, 'east'));
+    assert.equal(reused.processId, east.processId);
+    assert.equal(reused.revision, 1);
+    assert.deepEqual(reused.pixels, east.pixels);
+    await canvas.release(next);
+    canvas.openProject();
+    const fresh = await canvas.render(request(canvas.start(), 'west'));
+    assert.notEqual(fresh.processId, reused.processId);
+    assert.deepEqual(fresh.pixels, west.pixels);
+    return { left: west.processId, right: east.processId, afterClose: changed.processId, references,
+      nextView: reused.processId, nextProject: fresh.processId };
   } finally {
     await canvas.stop();
   }

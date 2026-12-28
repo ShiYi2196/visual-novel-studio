@@ -840,7 +840,7 @@ function registerHandlers() {
   registerPreviewHandlers(previewController, () => window, captureWorkingProject);
   ipcMain.handle('studio:canvas-start', () => canvas.start());
   ipcMain.handle('studio:canvas-render', (_event, request) => canvas.render(request));
-  ipcMain.handle('studio:canvas-stop', (_event, id) => typeof id === 'string' && canvas.stop(id));
+  ipcMain.handle('studio:canvas-stop', (_event, id) => typeof id === 'string' && canvas.release(id));
   registerGameExportHandlers({ window: () => window, resources, testRoot, projectDirectory, captureWorkingProject, emit });
   contentWindow.registerHandlers();
   extensionWindow.registerHandlers();

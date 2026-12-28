@@ -73,18 +73,22 @@ export async function startCanvasProcess(resources: string, development: boolean
     const handshake = await readBytes(socket, sessionId.length, startup);
     if (handshake.toString() !== sessionId) throw new Error('Godot 画布会话校验失败。');
     const processId = child.pid!;
+    // 同一进程可先后服务不同视图。连接序号始终递增，视图的修订号各自从头开始。
+    let sequence = 0;
     async function draw(stamp: GodotCanvasStamp, payload: object, width: number, height: number): Promise<GodotCanvasFrame> {
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
       deadline.throwIfAborted();
       const target = stamp.kind === 'story'
         ? { kind: stamp.kind, targetId: stamp.targetId, lineId: stamp.lineId, time: stamp.time }
         : { pageId: stamp.pageId };
-      const request = Buffer.from(JSON.stringify({ ...payload, ...target, sessionId, revision: stamp.revision }));
+      const wireStamp = { ...stamp, revision: ++sequence };
+      const request = Buffer.from(JSON.stringify({ ...payload, ...target, sessionId, revision: wireStamp.revision }));
       const size = Buffer.alloc(4);
       size.writeUInt32LE(request.length);
       try {
         socket.write(Buffer.concat([size, request]));
-        return await readCanvasFrame(socket, sessionId, stamp, width, height, processId, deadline);
+        const frame = await readCanvasFrame(socket, sessionId, wireStamp, width, height, processId, deadline);
+        return { ...frame, revision: stamp.revision };
       } catch (error) {
         if (error instanceof GodotCanvasStoryError) throw error;
         // 帧头或像素读取失败后，当前 TCP 流无法确定下一帧的边界。
