@@ -26,7 +26,7 @@ async function readBytes(socket: Socket, length: number, signal: AbortSignal): P
 export async function startCanvasProcess(resources: string, development: boolean, cancelled: AbortSignal) {
   const executable = await godotExecutable(resources, development);
   cancelled.throwIfAborted();
-  const host = await createGodotPlayer();
+  const host = await createGodotPlayer('canvas');
   const server = createServer();
   const disconnected = new AbortController();
   const signal = AbortSignal.any([cancelled, disconnected.signal]);

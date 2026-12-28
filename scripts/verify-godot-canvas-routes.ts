@@ -238,6 +238,7 @@ async function run(project: Project) {
   const processStartupMs = Math.round(performance.now() - started);
   try {
     assert.equal(path.dirname(await fs.realpath(canvas.root)), scratch);
+    assert.match(path.basename(canvas.root), /^vns-canvas-[0-9a-zA-Z]{6}$/);
     const session = await createGodotSession(undefined, undefined, { host: canvas.host, id });
     try {
       assert.equal(path.dirname(await fs.realpath(session.root)), canvas.root);

@@ -51,13 +51,14 @@ async function forPlayerFiles(names: string[], visit: (name: string) => Promise<
   }
 }
 
-export async function createGodotPlayer() {
+export async function createGodotPlayer(kind: 'preview' | 'canvas' = 'preview') {
   const parent = await fs.realpath(os.tmpdir());
-  const root = await fs.mkdtemp(path.join(parent, 'vns-godot-'));
+  const prefix = kind === 'canvas' ? 'vns-canvas-' : 'vns-godot-';
+  const root = await fs.mkdtemp(path.join(parent, prefix));
   const player = path.join(root, 'player');
   async function dispose() {
     const actual = await fs.realpath(root).catch(() => undefined);
-    if (actual && actual === root && path.dirname(actual) === parent && /^vns-godot-[\da-zA-Z]{6}$/.test(path.basename(actual))) {
+    if (actual === root && path.dirname(actual) === parent && new RegExp('^' + prefix + '[0-9a-zA-Z]{6}$').test(path.basename(actual))) {
       await fs.rm(actual, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
     }
   }
