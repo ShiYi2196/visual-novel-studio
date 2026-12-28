@@ -72,8 +72,9 @@ async function openFromLine(page: Page, lineId: string) {
   const dialog = world(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.dialog-header')).toContainText(sceneName);
-  await expect.poll(() => dialog.locator('.scene-world-background').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(8);
-  await expect(dialog.locator('canvas.story-godot-canvas')).toBeVisible({ timeout: 30_000 });
+  const { image } = await canvasFrame(dialog);
+  assert.match(pixel(image, 8, 320), /^28..aa$/);
+  await expect(dialog.locator('.scene-world-canvas img')).toHaveCount(0);
   return dialog;
 }
 
@@ -187,7 +188,7 @@ async function checkSceneFrame(context: DesktopAcceptanceContext, saved: Project
   const stage = world(context.page).locator('.scene-world-canvas');
   const { image, pid, revision } = await canvasFrame(stage);
   assert.deepEqual([image.width, image.height], [saved.width, saved.height]);
-  await expect(stage.locator('.scene-world-background')).toBeHidden();
+  await expect(stage.locator('.scene-world-background')).toHaveCount(0);
   const tiles = stage.locator('[data-scene-canvas-object]');
   await expect(tiles).toHaveCount(objects.length);
   const colors: Record<string, string> = {};
@@ -198,7 +199,7 @@ async function checkSceneFrame(context: DesktopAcceptanceContext, saved: Project
     const color = pixel(image, object.worldX, object.worldY);
     colors[object.name] = color;
     if (object.assetId) {
-      await expect(tile.locator('img')).toBeHidden();
+      await expect(tile.locator('img')).toHaveCount(0);
       // 同一张渐变图在这里以对象中心取样，与画布右下角的背景颜色不同。
       assert.ok(/^4[345]6[123]aa$/.test(color), '对象图片中心取色异常 #' + color);
     } else assert.equal(color, object.color.slice(1).toLowerCase(), object.name + ' 中心颜色');
@@ -385,10 +386,10 @@ const acceptance: DesktopAcceptanceModule = {
         (await fetch(image.src, { cache: 'no-store' })).status);
       await fs.rename(file, held);
       try {
-        assert.equal(await backgroundStatus(), 404);
         await edit(dialog, '宽度', 52);
         await expect(retry).toBeVisible({ timeout: 15_000 });
         await expect(dialog.locator('.scene-world-background')).toBeVisible();
+        assert.equal(await backgroundStatus(), 404);
         await expect(button(dialog, '移动巡逻员')).toHaveCSS('background-color', 'rgb(247, 183, 78)');
         await context.capture('01a-离线编辑');
       } finally {
@@ -397,6 +398,7 @@ const acceptance: DesktopAcceptanceModule = {
       assert.equal(await backgroundStatus(), 200);
       await retry.click();
       await canvasFrame(dialog);
+      await expect(dialog.locator('.scene-world-canvas img')).toHaveCount(0);
       await expect(retry).toHaveCount(0);
       await close.press('Control+z');
       await expect(field(dialog, '宽度')).toHaveValue('48');

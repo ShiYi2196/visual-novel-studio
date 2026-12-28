@@ -18,7 +18,7 @@ import type { LineStageWrite } from './LinePerformanceEditor';
 import type { TimelinePreviewClock } from '../core/timeline-preview-clock';
 import { CompositionEditingContext } from './CompositionEditingContext';
 import { Clapperboard, GitBranch, Image, Music2, Play, Pause, Square, Volume2 } from 'lucide-react';
-import { effectiveCharacter, type Project, type StageAction, type StoryLine } from '../core/model';
+import { effectiveCharacter, type Asset, type Project, type StageAction, type StoryLine } from '../core/model';
 import type { TextSourceLocation } from '../core/text-script';
 import { initialPreviewStage, linePlaybackAudio, sampleLinePlaybackFrame, linePlaybackPlan, type PreviewCamera, type PreviewSelection } from '../core/line-preview';
 import { createLinePreviewReader } from '../core/line-preview-cache';
@@ -45,6 +45,7 @@ import { StageViewportPreview } from './StageViewportPreview';
 import { StoryHudPreview } from './StoryHudPreview';
 import { usePreviewPerformanceSplit } from './usePreviewPerformanceSplit';
 import { CharacterActorImage } from './CharacterActorImage';
+import { useUiImageDimensions } from './UiImageFrames';
 import { findLine } from './editor';
 import { effectiveTextStyle, textExitPlan, textRevealPlan } from '../core/text-presentation';
 import { lineMarks } from '../core/text-spans';
@@ -76,6 +77,14 @@ interface ActiveLine { selected?: LocatedLine; nodeId?: string; sourceLine?: num
 const cameraTransform = (camera: PreviewCamera) => `translate(${camera.x * 100}%, ${camera.y * 100}%) scale(${camera.zoom}) rotate(${camera.rotation}deg)`;
 const actorTransform = (actor: { scale: number; rotation: number }) => `translate(-50%, -100%) scale(${actor.scale}) rotate(${actor.rotation}deg)`;
 const easing = (value: string) => ({ linear: 'linear', ease: 'ease-in-out', easein: 'ease-in', easeout: 'ease-out' })[value] ?? 'ease-in-out';
+
+function StoryActorBox({ project, asset, measure, style, ...props }: ComponentProps<'div'> & { project: Project; asset?: Asset; measure?: string }) {
+  // 旧素材可能没有尺寸。仅在需要命中框时读取原图尺寸，和 Godot 的立绘矩形对齐。
+  const decoded = useUiImageDimensions(measure ?? '');
+  const width = asset?.width ?? decoded?.width;
+  const height = asset?.height ?? decoded?.height ?? project.height * .88;
+  return <div {...props} style={{ ...style, height: height / project.height * 100 + '%', width: width ? width / project.width * 100 + '%' : undefined }} />;
+}
 
 function PreviewAudioPlayer({ gain = 1, ...props }: ComponentProps<'audio'> & { gain?: number }) {
   const player = useRef<HTMLAudioElement>(null);
@@ -202,8 +211,12 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
   const chapter = activeNode?.kind === 'chapterTitle' ? activeNode : undefined;
   const playbackBefore = useMemo(() => chapter ? initialPreviewStage() : full.before, [full.before, chapter]);
   const plan = useMemo(() => linePlaybackPlan(playbackBefore, chapter ? [{ ...chapter, kind: 'chapter', wait: true }] : full.actions, project), [playbackBefore, full.actions, chapter, project]);
-  const videoSpans = useMemo(() => persistentVideoSpans(playbackBefore, plan), [playbackBefore, plan]);
-  const videoSources = useMemo(() => JSON.stringify([...new Set(videoSpans.map(span => span.object.assetId).filter((id): id is string => !!id))].map(id => ({ id, url: assetUrl(id) }))), [videoSpans, assetUrl]);
+  const performanceSettings = useMemo(() => full.line?.silent ? performancePlayback(project, full.line) : chapter ? performancePlayback(project, { actions: [{ ...chapter, kind: 'chapter' }], playback: chapter.playback }) : undefined, [project, full.line, chapter]);
+  const videoSpans = useMemo(() => performanceSettings ? [] : persistentVideoSpans(playbackBefore, plan), [performanceSettings, playbackBefore, plan]);
+  const videoSources = useMemo(() => {
+    const missing = videoSpans.filter(span => span.object.sourceDuration === undefined).map(span => span.object.assetId).filter((id): id is string => !!id);
+    return JSON.stringify([...new Set(missing)].map(id => ({ id, url: assetUrl(id) })));
+  }, [videoSpans, assetUrl]);
   const [videoDurations, setVideoDurations] = useState<{ key: string; values: Record<string, number> }>({ key: '', values: {} });
   useEffect(() => {
     const controller = new AbortController();
@@ -217,11 +230,6 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
     });
     return () => controller.abort();
   }, [videoSources]);
-  const performanceSettings = useMemo(() => full.line?.silent ? performancePlayback(project, full.line) : chapter ? performancePlayback(project, { actions: [{ ...chapter, kind: 'chapter' }], playback: chapter.playback }) : undefined, [project, full.line, chapter]);
-  const following = useMemo(() => performanceSettings && previewSelection ? followingPerformancePreview(project, previewSelection, performanceSettings, full) : undefined, [project, previewSelection, performanceSettings, full]);
-  const nextNode = following && !('line' in following) && !('title' in following) && activeNode?.kind === 'passage' && activeNode.next ? nodesById.get(activeNode.next) : undefined;
-  const nextChoice = nextNode?.kind === 'choice' ? nextNode : undefined;
-  const nextChoicePreview = useMemo(() => nextChoice && readPreview(project, { nodeId: nextChoice.id, routeChoices }), [nextChoice, readPreview, project, routeChoices]);
   const transitionDuration = performanceTransitionDuration(performanceSettings);
   const completedTime = Math.max(plan.until, plan.dialogueAt);
   const storySteps = useMemo(() => plan.steps.filter(step => step.action.kind === 'storyCue'), [plan]);
@@ -234,7 +242,6 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
   }, [objectPreview, objectStep, project, storySteps, storyStepAt, snapshot.context.variables]);
   const settings = useMemo(() => gameRuntimePreviewSettings(project), [project]);
   const story = useMemo(() => settings.story(shownVariables, snapshot.context), [settings, shownVariables, snapshot.context]);
-  const followingProject = useMemo(() => following?.values ? settings.story(following.values, following).project : story.project, [settings, following, story.project]);
   const currentMix = useRef(story); currentMix.current = story;
   const speed = Number(story.project.playerDefaults?.textSpeed ?? 35);
   // The line's own reveal speed (duration, characters per second or instant) decides how long its words take.
@@ -439,19 +446,6 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
     cancel.current?.(); cancel.current = undefined; setElapsed(performanceEnd); setPhase('finished');
   };
   const ghost = sampled?.transition;
-  const followingState = nextChoicePreview?.after ?? following?.sample.state;
-  const followingLine = following && 'line' in following ? following.line : undefined;
-  const performanceRevealed = performanceSample && (elapsed ?? 0) >= performanceSample.end + performanceSample.duration;
-  const transitionDialogue = performanceRevealed && !followingLine?.silent ? followingLine : previousDialogue;
-  const cursorStage = elapsed === undefined && active.actionCount !== undefined ? snapshot.after : undefined;
-  const outgoingStage = useMemo(() => performanceSample?.outgoing ? sampleLinePlaybackFrame(playbackBefore, plan, completedTime).state : undefined, [performanceSample?.outgoing, playbackBefore, plan, completedTime]);
-  const interfaceStage = performanceRevealed && followingState ? followingState : cursorStage ?? outgoingStage ?? state;
-  const interfaceVisible = interfaceStage.interfaceVisible !== false && !compositionEditing?.isolate && !(performanceSample?.showingNext && following && 'title' in following);
-  const interfaceValues = performanceRevealed ? nextChoicePreview?.context.variables ?? following?.values ?? shownVariables : shownVariables;
-  const showHud = !!project.gameRuntime?.pageId && !chapter && (interfaceVisible || !!quickLine);
-  const hud = useMemo(() => showHud ? resolveStoryHudPreview(project, interfaceValues) : undefined, [project, interfaceValues, showHud]);
-  const visibleChoice = performanceRevealed ? nextChoice : choice;
-  const options = useMemo(() => visibleChoice && uiChoicePreviewRecords(project, interfaceValues, visibleChoice.id), [visibleChoice, project, interfaceValues]);
   const canvasVisibility = useMemo(() => storyCanvasVisibility(compositionEditing, state, ghost?.before), [compositionEditing, state, ghost?.before]);
   const canvasTarget = !suspended && (active.selected || decision || chapter) ? activeNodeId : undefined;
   const reference = interactionPreview.reference;
@@ -467,6 +461,25 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
     visibility: interaction && commit ? { ...canvasVisibility, interactionHints: false } : canvasVisibility, referenceId,
   } : undefined);
   useStoryCanvasDraft(stageEdit.point && { kind: 'actor', ...stageEdit.point }, godot.preview);
+  const localTransition = !godot.ready && !!performanceSample?.outgoing;
+  const following = useMemo(() => localTransition && performanceSettings && previewSelection ? followingPerformancePreview(project, previewSelection, performanceSettings, full) : undefined, [localTransition, project, previewSelection, performanceSettings, full]);
+  const nextNode = following && !('line' in following) && !('title' in following) && activeNode?.kind === 'passage' && activeNode.next ? nodesById.get(activeNode.next) : undefined;
+  const nextChoice = nextNode?.kind === 'choice' ? nextNode : undefined;
+  const nextChoicePreview = useMemo(() => nextChoice && readPreview(project, { nodeId: nextChoice.id, routeChoices }), [nextChoice, readPreview, project, routeChoices]);
+  const followingProject = useMemo(() => following?.values ? settings.story(following.values, following).project : story.project, [settings, following, story.project]);
+  const followingState = nextChoicePreview?.after ?? following?.sample.state;
+  const followingLine = following && 'line' in following ? following.line : undefined;
+  const performanceRevealed = performanceSample && (elapsed ?? 0) >= performanceSample.end + performanceSample.duration;
+  const transitionDialogue = performanceRevealed && !followingLine?.silent ? followingLine : previousDialogue;
+  const cursorStage = elapsed === undefined && active.actionCount !== undefined ? snapshot.after : undefined;
+  const outgoingStage = useMemo(() => localTransition ? sampleLinePlaybackFrame(playbackBefore, plan, completedTime).state : undefined, [localTransition, playbackBefore, plan, completedTime]);
+  const interfaceStage = performanceRevealed && followingState ? followingState : cursorStage ?? outgoingStage ?? state;
+  const interfaceVisible = interfaceStage.interfaceVisible !== false && !compositionEditing?.isolate && !(performanceSample?.showingNext && following && 'title' in following);
+  const interfaceValues = performanceRevealed ? nextChoicePreview?.context.variables ?? following?.values ?? shownVariables : shownVariables;
+  const showHud = !!project.gameRuntime?.pageId && !chapter && (!godot.ready && interfaceVisible || !!quickLine);
+  const hud = useMemo(() => showHud ? resolveStoryHudPreview(project, interfaceValues) : undefined, [project, interfaceValues, showHud]);
+  const visibleChoice = godot.ready ? undefined : performanceRevealed ? nextChoice : choice;
+  const options = useMemo(() => visibleChoice && uiChoicePreviewRecords(project, interfaceValues, visibleChoice.id), [visibleChoice, project, interfaceValues]);
   const renderStage = (routed: boolean) => {
     const chapterLayer = !godot.ready && stageChapter && !compositionEditing?.isolate && <ChapterStageLayer project={project} chapter={stageChapter} assetUrl={assetUrl} playing={playing} values={snapshot.context.variables} />;
     const scene = <VisualEditingSurface><div className="preview-scene-layers"><div className="text-stage-shake" style={{ opacity: ghost ? ghost.type === 'fade' ? ghost.progress < .5 ? 0 : 1 : ghost.progress : 1, mixBlendMode: ghost?.type === 'dissolve' ? 'plus-lighter' : undefined, transform: 'translate(' + (sampled?.shake.x ?? 0) / project.width * 100 + '%, ' + (sampled?.shake.y ?? 0) / project.height * 100 + '%)' }}><div className="text-stage-world" style={{ transform: cameraTransform(state.camera) }}>
@@ -480,10 +493,21 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
             move: stageEdit.moveVisualTarget,
             transform: stageEdit.moveVisualTarget,
           } : undefined} />)}
-          {renderActorLayers([...(state.actorGhosts ?? []), ...state.actors.values()].filter(actor => compositionEditing?.actorVisible?.(actor.characterId, actor.instanceId) !== false), actor => { const look = previewActorLook(actor, state.lineActorAppearance), character = effectiveCharacter(project, actor.characterId), expression = character?.expressions.find(item => item.id === look.expressionId), asset = project.assets.find(item => item.id === expression?.assetId);
+          {renderActorLayers([...(godot.ready ? [] : state.actorGhosts ?? []), ...state.actors.values()].filter(actor => compositionEditing?.actorVisible?.(actor.characterId, actor.instanceId) !== false), actor => {
+            const look = previewActorLook(actor, state.lineActorAppearance);
+            const character = effectiveCharacter(project, actor.characterId);
+            const expression = character?.expressions.find(item => item.id === look.expressionId);
+            const asset = project.assets.find(item => item.id === expression?.assetId);
             const point = stageEdit.point?.id === actorKey(actor) ? stageEdit.point : actor;
             const selected = !!stageEdit.actor && actorKey(stageEdit.actor) === actorKey(actor);
-            return <div key={actorKey(actor)} className={`text-stage-actor ${actorEdit && selected ? 'selected' : ''}`} data-character-id={actor.characterId} data-instance-id={actor.instanceId ?? ''} role={actorEdit ? 'button' : undefined} tabIndex={actorEdit ? 0 : undefined} aria-label={actorEdit ? `选择角色 ${character?.name ?? ''} · ${actorInstanceLabel(actor.instanceId)}` : undefined} aria-pressed={actorEdit ? selected : undefined} {...stageEdit.actorEvents(actor)} style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%`, height: `${((asset?.height ?? project.height * .88) / project.height) * 100}%`, width: asset?.width ? `${asset.width / project.width * 100}%` : undefined, transform: actorTransform(actor), opacity: look.opacity, zIndex: actor.layer }}>{expression && <CharacterActorImage src={assetUrl(expression.assetId)} alt={`${character?.name ?? '角色'}：${expression.name}`} tint={look.tint} />}</div>;
+            return <StoryActorBox key={actorKey(actor)} project={project} asset={asset}
+              measure={godot.ready && actorEdit && expression && (!asset?.width || !asset.height) ? assetUrl(expression.assetId) : undefined}
+              className={actorEdit && selected ? 'text-stage-actor selected' : 'text-stage-actor'} data-character-id={actor.characterId} data-instance-id={actor.instanceId ?? ''}
+              role={actorEdit ? 'button' : 'img'} tabIndex={actorEdit ? 0 : undefined} aria-pressed={actorEdit ? selected : undefined}
+              aria-label={actorEdit ? `选择角色 ${character?.name ?? ''} · ${actorInstanceLabel(actor.instanceId)}` : character?.name} aria-description={expression?.name}
+              {...actorEdit && stageEdit.actorEvents(actor)} style={{ left: point.x * 100 + '%', top: point.y * 100 + '%', transform: actorTransform(actor), opacity: look.opacity, zIndex: actor.layer }}>
+              {!godot.ready && expression && <CharacterActorImage src={assetUrl(expression.assetId)} alt={(character?.name ?? '角色') + '：' + expression.name} tint={look.tint} />}
+            </StoryActorBox>;
           })}
         </div></div>
         {!godot.ready && ghost && <div className="preview-transition-ghost" aria-hidden="true" style={{ opacity: ghost.type === 'fade' ? ghost.progress < .5 ? 1 : 0 : 1 - ghost.progress, mixBlendMode: ghost.type === 'dissolve' ? 'plus-lighter' : undefined, transform: cameraTransform(ghost.before.camera) }}>
@@ -514,10 +538,10 @@ function LiveTextPreview({ project, source, sourceMap, cursorOffset, selection, 
       {!(interaction && commit) && godot.surface}
       {performanceSample?.outgoing ? !godot.ready && <div className="preview-performance-transition" data-performance-transition={performanceSettings?.transition?.mode ?? 'none'} style={{ position: 'absolute', inset: 0, zIndex: 100, pointerEvents: 'none', background: '#000000' }}>
         {interfaceVisible && transitionDialogue ? <DialoguePreview project={performanceRevealed && followingLine ? followingProject : story.project} assetUrl={assetUrl} nodeId={performanceRevealed && followingLine ? following?.selection?.nodeId : activeNodeId} speaker={project.characters.find(character => character.id === transitionDialogue.speakerId)?.name} text={transitionDialogue.text} values={performanceRevealed && followingLine ? following?.values ?? shownVariables : shownVariables} look={effectiveTextStyle(project, transitionDialogue)} marks={lineMarks(transitionDialogue)} stagePageActive={!!performanceRevealed && !!followingLine && !followingLine.silent} renderStage={renderTransitionStage} /> : renderTransitionStage(false)}
-      </div> : chapter ? !godot.ready && <StageViewportPreview project={project}><ChapterStage project={project} node={chapter} assetUrl={assetUrl} playing={playing} elapsed={chapterTime} values={snapshot.context.variables} /></StageViewportPreview> : interaction && commit ? <InteractionStage key={interaction.id} project={project} node={interaction} preview={interactionPreview} canvas={godot} commit={commit} assetUrl={assetUrl} moduleStage={moduleStage} editable={editing && canEdit} /> : <div data-godot-active={godot.ready || undefined} className={`text-stage ${actorEdit ? 'editing' : ''}`} style={{ aspectRatio: `${project.width} / ${project.height}`, backgroundColor: godot.ready ? 'transparent' : '#000000' }} onDragOver={event => { if (editing && (event.dataTransfer.types.includes('application/vns-asset') || event.dataTransfer.types.includes('application/vns-character'))) event.preventDefault(); }} onDrop={sheetActive ? undefined : stageEdit.drop}>
+      </div> : chapter ? !godot.ready && <StageViewportPreview project={project}><ChapterStage project={project} node={chapter} assetUrl={assetUrl} playing={playing} elapsed={chapterTime} values={snapshot.context.variables} /></StageViewportPreview> : interaction && commit ? <InteractionStage key={interaction.id} project={project} node={interaction} preview={interactionPreview} canvas={godot} commit={commit} assetUrl={assetUrl} moduleStage={moduleStage} editable={editing && canEdit} /> : <div className={`text-stage ${actorEdit ? 'editing' : ''}`} style={{ aspectRatio: `${project.width} / ${project.height}`, backgroundColor: godot.ready ? 'transparent' : '#000000' }} onDragOver={event => { if (editing && (event.dataTransfer.types.includes('application/vns-asset') || event.dataTransfer.types.includes('application/vns-character'))) event.preventDefault(); }} onDrop={sheetActive ? undefined : stageEdit.drop}>
         {interfaceVisible && !leftLine && line && ((!line.silent && !waitingForText) || previousDialogue) ? <DialoguePreview interactionOnly={godot.ready} project={story.project} assetUrl={assetUrl} nodeId={activeNodeId} speaker={speaker?.name} text={text} values={shownVariables} revealing={playing && reveal !== undefined && reveal < revealPlan.seconds} look={textLook} marks={shownMarks} exit={lineExit && reveal !== undefined && reveal >= revealPlan.seconds + readingHold ? reveal - revealPlan.seconds - readingHold : undefined} reveal={reveal !== undefined && reveal < revealPlan.seconds ? reveal : undefined} stagePageActive={!line.silent} renderStage={renderStage} onPlaceText={canEdit && !playing && !waitingForText && !previousDialogue && active.selected ? placement => { const { nodeId, lineId } = active.selected!; commit!('画面文字位置', draft => { const target = findLine(draft, nodeId, lineId); if (target) target.textPresentation = { ...target.textPresentation, ...placement }; }); } : undefined} /> : renderStage(false)}
       </div>}
-      {!godot.ready && visibleChoice && options && !compositionEditing?.isolate && <div className="ui-choice-native story-choice-preview" role="group" aria-label="玩家选择">
+      {visibleChoice && options && !compositionEditing?.isolate && <div className="ui-choice-native story-choice-preview" role="group" aria-label="玩家选择">
         {visibleChoice.prompt && <strong>{visibleChoice.prompt}</strong>}
         <ChoicePreview project={story.project} records={options} />
       </div>}

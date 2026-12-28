@@ -80,7 +80,7 @@ try {
   await preview.getByLabel('角色表情', { exact: true }).selectOption('smile');
   await preview.getByLabel('角色图层', { exact: true }).fill('25');
   await preview.getByLabel('角色缩放 %', { exact: true }).fill('85');
-  await expect(actor.locator('img')).toHaveAttribute('alt', '苏怜烟：微笑');
+  await expect(actor).toHaveAttribute('aria-description', '微笑');
   await expect(actor).toHaveCSS('z-index', '25');
   await preview.locator('summary').filter({ hasText: '镜头' }).click();
   await preview.getByLabel('镜头缩放 %', { exact: true }).fill('135');

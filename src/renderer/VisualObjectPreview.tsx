@@ -41,15 +41,22 @@ export function VisualEditingSurface({ children }: { children: ReactNode }) {
 type VisualPreviewProps = { object: VisualObject; elapsed: number; project: Project; assetUrl: AssetUrl; editing?: VisualEditing; playing?: boolean; rootId?: string; skipEnter?: boolean; mediaAdvance?: number; timedImage?: boolean; interactionOnly?: boolean };
 export function VisualObjectPreview({ frame, ...props }: VisualPreviewProps & { frame?: import('../core/preview-visuals').PreviewVisual }) {
   const blend = frame?.blend;
-  const timedImage = useMemo(() => props.object.content === 'image' && /\.gif$/i.test(props.project.assets.find(asset => asset.id === props.object.assetId)?.path ?? ''), [props.object.content, props.object.assetId, props.project.assets]);
-  const elapsed = props.playing && !timedImage && isStaticVisualLeaf(props.object) ? 0 : props.elapsed;
-  if (!blend) return <BaseVisualObjectPreview {...props} timedImage={timedImage} elapsed={elapsed} skipEnter={frame?.skipEnter ?? props.skipEnter} />;
+  const { object, editing, interactionOnly, playing, rootId = object.instanceId } = props;
+  const timedImage = useMemo(() => !interactionOnly && object.content === 'image' && /\.gif$/i.test(props.project.assets.find(asset => asset.id === object.assetId)?.path ?? ''), [interactionOnly, object.content, object.assetId, props.project.assets]);
+  // Godot 只传画面。保留正在发声的视频、可编辑的命中框，以及承载它们的组。
+  const renderVideo = object.content === 'video' && (!interactionOnly || !!playing && !object.muted && object.volume !== 0);
+  const needsLayer = !interactionOnly || renderVideo || object.content === 'group' && (!!editing || playing)
+    || editing && (editing.selected(rootId, object.instanceId) || (editing.canSelect?.(rootId, object.instanceId) ?? true));
+  if (!needsLayer && (!blend || !playing)) return null;
+  const elapsed = playing && !timedImage && isStaticVisualLeaf(object) ? 0 : props.elapsed;
+  const layer = needsLayer && <BaseVisualObjectPreview {...props} renderVideo={renderVideo} timedImage={timedImage} elapsed={elapsed} skipEnter={blend ? true : frame?.skipEnter ?? props.skipEnter} />;
+  if (!blend) return layer;
   const progress = Math.min(1, blend.elapsed / blend.rule.duration), split = blend.rule.mode === 'fade' && !blend.exiting;
   const incoming = split ? Math.max(0, progress * 2 - 1) : progress, outgoing = split ? Math.max(0, 1 - progress * 2) : 1 - progress;
   const position = { position: 'absolute' as const, inset: 0, pointerEvents: 'none' as const };
   return <div data-visual-transition={props.object.instanceId} style={{ ...position, isolation: 'isolate', zIndex: props.object.layer }}>
     <div style={{ ...position, opacity: outgoing, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${progress * 15}%)` : undefined }}><VisualObjectPreview {...props} object={blend.previous.object} elapsed={blend.previous.elapsed} mediaAdvance={(props.mediaAdvance ?? 0) + blend.elapsed} frame={blend.previous} editing={undefined} /></div>
-    {!blend.exiting && <div style={{ ...position, opacity: incoming, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${(progress - 1) * 15}%)` : undefined }}><BaseVisualObjectPreview {...props} timedImage={timedImage} elapsed={elapsed} skipEnter /></div>}
+    {!blend.exiting && layer && <div style={{ ...position, opacity: incoming, mixBlendMode: blend.rule.mode === 'dissolve' ? 'plus-lighter' : undefined, transform: blend.rule.mode === 'move' ? `translateX(${(progress - 1) * 15}%)` : undefined }}>{layer}</div>}
   </div>;
 }
 /** A timeline text clip's words on the same animator as dialogue, clocked by the clip. */
@@ -60,7 +67,7 @@ function ClipText({ motion, text, elapsed, clipEnd, playerCps }: { motion: TextM
   return <StyledText style={motion} text={text} plan={plan} scale={1} clipElapsed={elapsed} exit={exitAt !== undefined && elapsed >= exitAt ? elapsed - exitAt : undefined} />;
 }
 
-const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, playing = false, rootId = object.instanceId, skipEnter = false, mediaAdvance = 0, timedImage = false, interactionOnly = false }: VisualPreviewProps) {
+const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, elapsed, project, assetUrl, editing, playing = false, rootId = object.instanceId, skipEnter = false, mediaAdvance = 0, timedImage = false, interactionOnly = false, renderVideo }: VisualPreviewProps & { renderVideo: boolean }) {
   const sampledPose = visualPose(object, elapsed);
   const visible = editing?.visible?.(rootId, object.instanceId) !== false;
   const selected = editing?.selected(rootId, object.instanceId);
@@ -90,11 +97,11 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
   };
   useEffect(() => { if (drag.current) cancel(); }, [object, elapsed, !!editing, !!regionEditing]);
   useEffect(() => () => { const current = drag.current; if (current?.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId); }, []);
-  useEffect(() => { const video = videoRef.current; return () => video?.pause(); }, [object.assetId, visible]);
+  useEffect(() => { const video = videoRef.current; return () => video?.pause(); }, [renderVideo, object.assetId, visible]);
   useEffect(() => { window.addEventListener('blur', cancel); return () => window.removeEventListener('blur', cancel); }, []);
   useEffect(() => {
     const video = videoRef.current;
-    if (object.content !== 'video' || !video) return;
+    if (!renderVideo || !video) return;
     const sync = () => {
       const { position: target, active } = videoPlaybackState(object, elapsed + mediaAdvance, video.duration);
       if (video.readyState >= 1 && Number.isFinite(target) && Math.abs(video.currentTime - target) > .04) video.currentTime = target;
@@ -109,7 +116,7 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
     sync();
     video.addEventListener('loadedmetadata', sync);
     return () => video.removeEventListener('loadedmetadata', sync);
-  }, [object.content, object.assetId, object.mediaOffset, object.muted, object.volume, object.duration, object.persistent, object.loop, object.fadeIn, object.fadeOut, elapsed, mediaAdvance, editing, playing]);
+  }, [renderVideo, visible, object.content, object.assetId, object.mediaOffset, object.muted, object.volume, object.duration, object.persistent, object.loop, object.fadeIn, object.fadeOut, elapsed, mediaAdvance, editing, playing]);
   const phase = visualPhasePose(object, elapsed, skipEnter);
   const posePoint = regionEditing ? undefined : point;
   const pose = { ...sampledPose, ...posePoint, x: (posePoint?.x ?? sampledPose.x) + phase.x, opacity: sampledPose.opacity * phase.opacity };
@@ -133,15 +140,16 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
     return () => observer.disconnect();
   });
   const id = useId().replaceAll(':', '');
-  const hasDissolve = !!(object.dissolve || object.curves?.dissolveStrength);
+  const hasDissolve = !interactionOnly && !!(object.dissolve || object.curves?.dissolveStrength);
   const dissolve = hasDissolve ? visualDissolve(object, elapsed) : undefined;
   const boundedInk = playing && (object.content === 'image' || object.content === 'text');
   const drawInkFilter = dissolve !== undefined && (!boundedInk || dissolve > -1 && dissolve < 1);
-  const hasRipple = !!(object.ripple || object.curves?.rippleStrength || object.curves?.rippleSpeed);
-  const mediaSource = useMemo(() => object.content === 'image' || object.content === 'video' ? assetUrl(object.assetId) : undefined, [object.content, object.assetId, assetUrl]);
+  const hasRipple = !interactionOnly && !!(object.ripple || object.curves?.rippleStrength || object.curves?.rippleSpeed);
+  const needsMedia = renderVideo || !interactionOnly && object.content === 'image';
+  const mediaSource = useMemo(() => needsMedia ? assetUrl(object.assetId) : undefined, [needsMedia, object.assetId, assetUrl]);
   const imageAlignment = object.imageAlign === 'top' ? 'xMidYMin' : object.imageAlign === 'bottom' ? 'xMidYMax' : 'xMidYMid';
   const fontId = object.fontAssetId ?? project.ui.fontAssetId;
-  const usesFont = object.content === 'text' || object.glyphParticles?.source === 'text';
+  const usesFont = !interactionOnly && (object.content === 'text' || object.glyphParticles?.source === 'text');
   const fontSource = useMemo(() => usesFont && fontId ? assetUrl(fontId) : undefined, [usesFont, fontId, assetUrl]);
   const fontFamily = fontId ? `vns_${fontId}` : undefined;
   const childProject = useMemo(() => object.content === 'group' ? { ...project, width: object.width * project.width, height: object.height * project.height } : project, [project, object.content, object.width, object.height]);
@@ -227,7 +235,7 @@ const BaseVisualObjectPreview = memo(function BaseVisualObjectPreview({ object, 
       {!interactionOnly && timedImage && <TimedImage key={mediaSource} source={mediaSource} elapsed={elapsed} playing={playing} ripple={hasRipple} object={object} bounds={bounds} />}
       {!interactionOnly && object.content === 'image' && !timedImage && !hasRipple && <image href={mediaSource} {...bounds} preserveAspectRatio={object.imageFit === 'contain' ? imageAlignment + ' meet' : object.imageFit === 'cover' ? imageAlignment + ' slice' : 'none'} style={{ overflow: 'hidden' }} />}
       {!interactionOnly && object.content === 'image' && !timedImage && hasRipple && <foreignObject {...bounds}><ChapterRipple source={mediaSource ?? ''} seconds={elapsed} playing={playing} strength={visualCurve(object, 'rippleStrength', elapsed, object.ripple?.strength ?? .01)} speed={visualCurve(object, 'rippleSpeed', elapsed, object.ripple?.speed ?? 1)} fit={object.imageFit ?? 'stretch'} fitBeforeRipple alignY={object.imageAlign === 'top' ? 0 : object.imageAlign === 'bottom' ? 1 : .5} /></foreignObject>}
-      {object.content === 'video' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} style={{ overflow: 'hidden' }}><video ref={videoRef} loop={object.loop ?? false} src={mediaSource} preload="auto" playsInline controls={false} style={{ width: '100%', height: '100%', objectFit: object.imageFit === 'contain' ? 'contain' : object.imageFit === 'cover' ? 'cover' : 'fill', pointerEvents: 'none' }} /></foreignObject>}
+      {renderVideo && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height} style={{ overflow: 'hidden' }}><video ref={videoRef} loop={object.loop ?? false} src={mediaSource} preload="auto" playsInline controls={false} style={{ width: '100%', height: '100%', objectFit: object.imageFit === 'contain' ? 'contain' : object.imageFit === 'cover' ? 'cover' : 'fill', pointerEvents: 'none' }} /></foreignObject>}
       {!interactionOnly && object.content === 'text' && <foreignObject x={-object.width * project.width / 2} y={-object.height * project.height / 2} width={object.width * project.width} height={object.height * project.height}>
         {fontSource && <style>{`@font-face { font-family: ${JSON.stringify(fontFamily)}; src: url(${JSON.stringify(fontSource)}); }`}</style>}
         <div data-visual-text style={{ width: '100%', height: '100%', display: 'flex', alignItems: object.textVerticalAlign === 'top' ? 'flex-start' : object.textVerticalAlign === 'bottom' ? 'flex-end' : 'center', justifyContent: object.textAlign === 'left' ? 'flex-start' : object.textAlign === 'right' ? 'flex-end' : 'center', overflow: 'hidden', color: object.color, textShadow: uiTextShadow({ style: object.textEffects }, 1), clipPath: textClipCss(object.textClip), fontSize: object.fontSize, fontFamily: uiFontFamily(fontId), fontStyle: object.textItalic ? 'italic' : 'normal', fontSynthesis: 'style', lineHeight: 'normal', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: object.textAlign ?? 'center' }}><span>{object.textMotion ? <ClipText motion={object.textMotion} text={object.text} elapsed={elapsed} clipEnd={object.persistent ? undefined : object.duration} playerCps={playerTextSpeed(project)} /> : object.text}</span></div>

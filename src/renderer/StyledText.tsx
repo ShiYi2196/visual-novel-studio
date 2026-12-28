@@ -103,15 +103,16 @@ function loopCss(loop: Loop | undefined, glyphIndex: number, scale: number, clip
 /** Dialogue words drawn one character at a time like the game's text shaders.
  * `reveal` is seconds since the words started; undefined shows them complete.
  * Part-line effects replace the line's loop on their own words, as in the game. */
-export function StyledText({ style, text, reveal, clipElapsed, scale, plan, marks, exit }: { style: TextPresentationStyle; text: string; reveal?: number; clipElapsed?: number; scale: number; plan: TextRevealPlan; marks?: TextMarks; /** Seconds into the exit, once it has begun. */ exit?: number }) {
-  const lineLoop = textLoopSettings(style);
-  const leaving = useMemo(() => exit === undefined ? undefined : textExitPlan(style, text), [exit === undefined, style, text]);
+export function StyledText({ style, text, reveal, clipElapsed, scale, plan, marks, exit, layoutOnly }: { style: TextPresentationStyle; text: string; reveal?: number; clipElapsed?: number; scale: number; plan: TextRevealPlan; marks?: TextMarks; layoutOnly?: boolean; /** Seconds into the exit, once it has begun. */ exit?: number }) {
+  const lineLoop = layoutOnly ? undefined : textLoopSettings(style);
+  const leaving = useMemo(() => layoutOnly || exit === undefined ? undefined : textExitPlan(style, text), [layoutOnly, exit === undefined, style, text]);
   const slots = useMemo(() => textCharacterMarks(text, marks).characters, [text, marks]);
   let index = 0;
   const parts = Array.from(text).map((character, position) => {
     if (character === '\n') return <br key={position} />;
     const glyphIndex = index++;
     const span = slots[glyphIndex]?.style;
+    if (layoutOnly) return <span key={position} className="styled-char" style={spanCss(span)}>{character}</span>;
     const loop = span?.loop !== undefined ? textLoopSettings(span) : lineLoop;
     const frame = leaving ? textExitFrame(leaving, glyphIndex, exit!, scale) : textCharacterFrame(style, plan, glyphIndex, clipElapsed ?? reveal, scale);
     return <span key={position} className="styled-char-loop" data-text-loop={loop?.kind} data-text-span={span ? '' : undefined} style={{ ...loopCss(loop, glyphIndex, scale, clipElapsed), ...spanCss(span) }}>
