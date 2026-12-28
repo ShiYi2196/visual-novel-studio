@@ -1,0 +1,48 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.growth",
+  "name": "角色养成",
+  "version": "1.0.0",
+  "author": "叙事工坊",
+  "license": "CC0-1.0；原创头像、页面与文案，可使用、改写和分享。",
+  "description": "训练角色、提升能力，体力不足时可休息恢复。添加后打开顶部「＋ → 角色养成」，点「在剧本使用」。在数据表「角色属性」中增减角色、替换头像和设置初始数值。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "gamePreset",
+      "id": "growth_preset",
+      "name": "角色养成"
+    },
+    {
+      "kind": "dataTable",
+      "id": "growth_members",
+      "name": "角色属性"
+    },
+    {
+      "kind": "editorPage",
+      "id": "growth_editor",
+      "name": "角色养成"
+    }
+  ],
+  "project": "3cd2d9864ce96360d62e893667a699fb8a34756bd06fc82db9f755d2a7cdd855",
+  "files": [
+    {
+      "path": "assets/lin.png",
+      "sha256": "27ed8c93a872032b4e579b06287e69c57d8a19abce4d351f4e8b0b5dd1ab48a3"
+    },
+    {
+      "path": "assets/xia.png",
+      "sha256": "78a1e45d5fe602455814e98c0634ef6b1cfccde72eb20071c54256e0952327bf"
+    },
+    {
+      "path": "assets/yu.png",
+      "sha256": "3d37feacebc27d16b4f33069a690c75ba5a659f46ba67110f4f3244cc33d5cde"
+    },
+    {
+      "path": "preview/cover.png",
+      "sha256": "b0049dececd4591d68b1d7c4a596a3a49dee92636ab7ab0289d9be44155afabb"
+    }
+  ]
+}

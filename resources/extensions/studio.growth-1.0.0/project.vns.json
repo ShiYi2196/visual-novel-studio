@@ -1,0 +1,1856 @@
+{
+  "dataTables": [
+    {
+      "id": "growth_members",
+      "name": "角色属性",
+      "description": "每行一名角色。体力和体力上限请填非负整数，体力不超过上限。能力、体力与状态随存档保存。",
+      "version": 1,
+      "structure": {
+        "id": "growth_member",
+        "name": "养成角色",
+        "columns": [
+          {
+            "id": "title",
+            "name": "姓名",
+            "type": "string",
+            "state": false,
+            "defaultValue": "新角色"
+          },
+          {
+            "id": "avatar",
+            "name": "头像",
+            "type": "asset",
+            "state": false,
+            "defaultValue": ""
+          },
+          {
+            "id": "skill",
+            "name": "能力",
+            "type": "number",
+            "state": true,
+            "defaultValue": 1
+          },
+          {
+            "id": "energy",
+            "name": "体力",
+            "type": "number",
+            "state": true,
+            "defaultValue": 2
+          },
+          {
+            "id": "limit",
+            "name": "体力上限",
+            "type": "number",
+            "state": false,
+            "defaultValue": 2
+          },
+          {
+            "id": "hint",
+            "name": "状态",
+            "type": "string",
+            "state": true,
+            "defaultValue": "准备就绪"
+          }
+        ]
+      },
+      "rows": [
+        {
+          "id": "lin",
+          "enabled": true,
+          "cells": {
+            "title": "林岚",
+            "avatar": "avatar_lin",
+            "skill": 10,
+            "energy": 2,
+            "limit": 2,
+            "hint": "准备就绪"
+          }
+        },
+        {
+          "id": "yu",
+          "enabled": true,
+          "cells": {
+            "title": "余舟",
+            "avatar": "avatar_yu",
+            "skill": 8,
+            "energy": 3,
+            "limit": 3,
+            "hint": "准备就绪"
+          }
+        },
+        {
+          "id": "xia",
+          "enabled": true,
+          "cells": {
+            "title": "夏禾",
+            "avatar": "avatar_xia",
+            "skill": 12,
+            "energy": 1,
+            "limit": 1,
+            "hint": "准备就绪"
+          }
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 63,
+  "id": "pkg_1r9pg54",
+  "name": "角色养成",
+  "version": "1.0.0",
+  "extensions": {
+    "formatVersion": 2,
+    "installed": [],
+    "adoptions": [],
+    "credits": [
+      {
+        "id": "studio.growth",
+        "name": "角色养成",
+        "version": "1.0.0",
+        "author": "叙事工坊",
+        "license": "CC0-1.0；原创头像、页面与文案，可使用、改写和分享。",
+        "resourceIds": [
+          "growth_preset",
+          "growth_page",
+          "growth_members",
+          "growth_editor",
+          "avatar_lin",
+          "avatar_yu",
+          "avatar_xia"
+        ]
+      }
+    ]
+  },
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [
+    {
+      "id": "avatar_lin",
+      "name": "林岚头像",
+      "kind": "image",
+      "path": "assets/lin.png",
+      "width": 160,
+      "height": 160
+    },
+    {
+      "id": "avatar_yu",
+      "name": "余舟头像",
+      "kind": "image",
+      "path": "assets/yu.png",
+      "width": 160,
+      "height": 160
+    },
+    {
+      "id": "avatar_xia",
+      "name": "夏禾头像",
+      "kind": "image",
+      "path": "assets/xia.png",
+      "width": 160,
+      "height": 160
+    }
+  ],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [
+    {
+      "id": "growth_events",
+      "name": "角色养成 · 事件图",
+      "uiPageId": "growth_page",
+      "kind": "ui",
+      "nodes": [
+        {
+          "id": "growth_node_0",
+          "type": "event",
+          "name": "页面显示时",
+          "x": 60,
+          "y": 60,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_1",
+          "type": "eventClick",
+          "name": "关闭按钮 · 点击时",
+          "x": 60,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "growth_part_5",
+            "uiInstanceId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_2",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 500,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "growth_page"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "growth_page",
+            "result": "完成",
+            "reason": "completed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_3",
+          "type": "eventClick",
+          "name": "训练 · 点击时",
+          "x": 60,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "growth_part_32",
+            "uiInstanceId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_4",
+          "type": "tableRow",
+          "name": "读取数据行",
+          "x": 60,
+          "y": 1250,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "output",
+              "dataType": "tableRow",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "mode": "current",
+            "rowId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_5",
+          "type": "tableField",
+          "name": "读取行字段",
+          "x": 500,
+          "y": 1060,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "字段值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "energy",
+            "columnType": "number"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_6",
+          "type": "compare",
+          "name": "比较",
+          "x": 940,
+          "y": 1020,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "gte",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_7",
+          "type": "branch",
+          "name": "条件分支",
+          "x": 1380,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "condition",
+              "name": "条件",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false,
+              "defaultValue": true
+            },
+            {
+              "id": "true",
+              "name": "满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "false",
+              "name": "不满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_8",
+          "type": "setTableField",
+          "name": "写入行状态",
+          "x": 1820,
+          "y": 1120,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "hint",
+            "columnType": "string",
+            "value": "体力不足，请休息"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_9",
+          "type": "math",
+          "name": "数学运算",
+          "x": 1380,
+          "y": 1420,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "subtract",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_10",
+          "type": "setTableField",
+          "name": "写入行状态",
+          "x": 1820,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "energy",
+            "columnType": "number",
+            "value": 2
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_11",
+          "type": "tableField",
+          "name": "读取行字段",
+          "x": 500,
+          "y": 1750,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "字段值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "skill",
+            "columnType": "number"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_12",
+          "type": "math",
+          "name": "数学运算",
+          "x": 1820,
+          "y": 1750,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "add",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_13",
+          "type": "setTableField",
+          "name": "写入行状态",
+          "x": 2260,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "skill",
+            "columnType": "number",
+            "value": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_14",
+          "type": "setTableField",
+          "name": "写入行状态",
+          "x": 2700,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "hint",
+            "columnType": "string",
+            "value": "训练完成"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_15",
+          "type": "eventClick",
+          "name": "休息 · 点击时",
+          "x": 60,
+          "y": 2300,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "growth_part_34",
+            "uiInstanceId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_16",
+          "type": "tableRow",
+          "name": "读取数据行",
+          "x": 60,
+          "y": 2650,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "output",
+              "dataType": "tableRow",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "mode": "current",
+            "rowId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_17",
+          "type": "tableField",
+          "name": "读取行字段",
+          "x": 500,
+          "y": 2650,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "字段值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "limit",
+            "columnType": "number"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_18",
+          "type": "setTableField",
+          "name": "写入行状态",
+          "x": 940,
+          "y": 2300,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "energy",
+            "columnType": "number",
+            "value": 2
+          },
+          "collapsed": false
+        },
+        {
+          "id": "growth_node_19",
+          "type": "setTableField",
+          "name": "写入行状态",
+          "x": 1380,
+          "y": 2300,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "growth_members",
+            "columnId": "hint",
+            "columnType": "string",
+            "value": "体力已恢复"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "growth_link_0",
+          "fromNodeId": "growth_node_1",
+          "fromPinId": "exec",
+          "toNodeId": "growth_node_2",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "growth_link_1",
+          "fromNodeId": "growth_node_4",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_5",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_2",
+          "fromNodeId": "growth_node_5",
+          "fromPinId": "value",
+          "toNodeId": "growth_node_6",
+          "toPinId": "a"
+        },
+        {
+          "id": "growth_link_3",
+          "fromNodeId": "growth_node_3",
+          "fromPinId": "exec",
+          "toNodeId": "growth_node_7",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "growth_link_4",
+          "fromNodeId": "growth_node_6",
+          "fromPinId": "result",
+          "toNodeId": "growth_node_7",
+          "toPinId": "condition"
+        },
+        {
+          "id": "growth_link_5",
+          "fromNodeId": "growth_node_4",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_8",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_6",
+          "fromNodeId": "growth_node_7",
+          "fromPinId": "false",
+          "toNodeId": "growth_node_8",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "growth_link_7",
+          "fromNodeId": "growth_node_5",
+          "fromPinId": "value",
+          "toNodeId": "growth_node_9",
+          "toPinId": "a"
+        },
+        {
+          "id": "growth_link_8",
+          "fromNodeId": "growth_node_4",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_10",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_9",
+          "fromNodeId": "growth_node_7",
+          "fromPinId": "true",
+          "toNodeId": "growth_node_10",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "growth_link_10",
+          "fromNodeId": "growth_node_9",
+          "fromPinId": "result",
+          "toNodeId": "growth_node_10",
+          "toPinId": "value"
+        },
+        {
+          "id": "growth_link_11",
+          "fromNodeId": "growth_node_4",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_11",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_12",
+          "fromNodeId": "growth_node_11",
+          "fromPinId": "value",
+          "toNodeId": "growth_node_12",
+          "toPinId": "a"
+        },
+        {
+          "id": "growth_link_13",
+          "fromNodeId": "growth_node_4",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_13",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_14",
+          "fromNodeId": "growth_node_10",
+          "fromPinId": "exec_out",
+          "toNodeId": "growth_node_13",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "growth_link_15",
+          "fromNodeId": "growth_node_12",
+          "fromPinId": "result",
+          "toNodeId": "growth_node_13",
+          "toPinId": "value"
+        },
+        {
+          "id": "growth_link_16",
+          "fromNodeId": "growth_node_4",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_14",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_17",
+          "fromNodeId": "growth_node_13",
+          "fromPinId": "exec_out",
+          "toNodeId": "growth_node_14",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "growth_link_18",
+          "fromNodeId": "growth_node_16",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_17",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_19",
+          "fromNodeId": "growth_node_16",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_18",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_20",
+          "fromNodeId": "growth_node_15",
+          "fromPinId": "exec",
+          "toNodeId": "growth_node_18",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "growth_link_21",
+          "fromNodeId": "growth_node_17",
+          "fromPinId": "value",
+          "toNodeId": "growth_node_18",
+          "toPinId": "value"
+        },
+        {
+          "id": "growth_link_22",
+          "fromNodeId": "growth_node_16",
+          "fromPinId": "row",
+          "toNodeId": "growth_node_19",
+          "toPinId": "row"
+        },
+        {
+          "id": "growth_link_23",
+          "fromNodeId": "growth_node_18",
+          "fromPinId": "exec_out",
+          "toNodeId": "growth_node_19",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [],
+      "exposedOutputs": []
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "gamePresets": [
+    {
+      "id": "growth_preset",
+      "name": "角色养成",
+      "description": "在数据表「角色属性」中编辑角色与初始数值。使用同一页面的预设共享各角色的养成进度。",
+      "pageId": "growth_page"
+    }
+  ],
+  "editorPages": [
+    {
+      "id": "growth_editor",
+      "name": "角色养成",
+      "kind": "gamePresets",
+      "presetIds": [
+        "growth_preset"
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "pkg_chapter_1r9pg54",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_1r9pg54",
+      "name": "开场",
+      "chapterId": "pkg_chapter_1r9pg54"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_1r9pg54",
+      "name": "开始",
+      "sceneId": "pkg_scene_1r9pg54",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_1r9pg54"
+    },
+    {
+      "id": "pkg_passage_1r9pg54",
+      "name": "第一段",
+      "sceneId": "pkg_scene_1r9pg54",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_1r9pg54",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_1r9pg54"
+    },
+    {
+      "id": "pkg_end_1r9pg54",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_1r9pg54",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_1r9pg54",
+  "ui": {
+    "pageInterfaces": {
+      "growth_page": {
+        "version": 1,
+        "inputs": [
+          {
+            "id": "heading",
+            "name": "养成标题",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "角色养成"
+          },
+          {
+            "id": "exit",
+            "name": "返回按钮文字",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "返回剧情"
+          }
+        ],
+        "outputs": []
+      }
+    },
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "components": [],
+    "customPages": [
+      {
+        "id": "growth_page",
+        "name": "角色养成",
+        "components": [
+          {
+            "id": "growth_part_0",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "页面标题",
+            "kind": "panel",
+            "text": "",
+            "x": 0.07,
+            "y": 0.052,
+            "width": 0.33,
+            "height": 0.115
+          },
+          {
+            "id": "growth_part_1",
+            "page": "custom",
+            "objectId": "growth_part_0",
+            "name": "页面标题",
+            "kind": "text",
+            "text": "角色养成",
+            "propertyControls": {
+              "text": {
+                "mode": "follow",
+                "stack": {
+                  "version": 1,
+                  "type": "string",
+                  "base": {
+                    "kind": "pageInput",
+                    "pageId": "growth_page",
+                    "parameterId": "heading"
+                  }
+                }
+              }
+            },
+            "style": {
+              "fontSize": 38,
+              "textColor": "#ffe2a2",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_2",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "关闭按钮",
+            "kind": "panel",
+            "text": "",
+            "x": 0.775,
+            "y": 0.84,
+            "width": 0.155,
+            "height": 0.085
+          },
+          {
+            "id": "growth_part_3",
+            "page": "custom",
+            "objectId": "growth_part_2",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#ffe2a2",
+              "radius": 10
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_4",
+            "page": "custom",
+            "objectId": "growth_part_2",
+            "name": "文字",
+            "kind": "text",
+            "text": "关闭",
+            "propertyControls": {
+              "text": {
+                "mode": "follow",
+                "stack": {
+                  "version": 1,
+                  "type": "string",
+                  "base": {
+                    "kind": "pageInput",
+                    "pageId": "growth_page",
+                    "parameterId": "exit"
+                  }
+                }
+              }
+            },
+            "style": {
+              "fontSize": 21,
+              "textColor": "#163838",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_5",
+            "page": "custom",
+            "objectId": "growth_part_2",
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "textColor": "#f5f7f7",
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_6",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "页面背景",
+            "kind": "panel",
+            "text": "",
+            "layer": -1,
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_7",
+            "page": "custom",
+            "objectId": "growth_part_6",
+            "name": "页面背景",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#102e32"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_8",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "训练规则",
+            "kind": "panel",
+            "text": "",
+            "x": 0.4,
+            "y": 0.052,
+            "width": 0.53,
+            "height": 0.115
+          },
+          {
+            "id": "growth_part_9",
+            "page": "custom",
+            "objectId": "growth_part_8",
+            "name": "训练规则",
+            "kind": "text",
+            "text": "训练消耗 1 点体力，能力提升 1 点。休息可恢复全部体力。",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#c2e2db",
+              "align": "right"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_10",
+            "page": "custom",
+            "objectRoot": true,
+            "tableRepeat": {
+              "tableId": "growth_members",
+              "gap": 13,
+              "pageSize": 3
+            },
+            "name": "角色行",
+            "kind": "panel",
+            "text": "",
+            "x": 0.07,
+            "y": 0.207,
+            "width": 0.86,
+            "height": 0.176
+          },
+          {
+            "id": "growth_part_11",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "行底色",
+            "kind": "panel",
+            "text": "",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_12",
+            "page": "custom",
+            "objectId": "growth_part_11",
+            "name": "行底色",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#1d4246",
+              "radius": 14
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_13",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "头像",
+            "kind": "panel",
+            "text": "",
+            "x": 0.018,
+            "y": 0.11,
+            "width": 0.09,
+            "height": 0.78
+          },
+          {
+            "id": "growth_part_14",
+            "page": "custom",
+            "objectId": "growth_part_13",
+            "tableFieldId": "avatar",
+            "name": "头像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "image",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_15",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "姓名",
+            "kind": "panel",
+            "text": "",
+            "x": 0.129,
+            "y": 0.105,
+            "width": 0.225,
+            "height": 0.44
+          },
+          {
+            "id": "growth_part_16",
+            "page": "custom",
+            "objectId": "growth_part_15",
+            "tableFieldId": "title",
+            "name": "姓名",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 27,
+              "textColor": "#fff6df",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_17",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "状态",
+            "kind": "panel",
+            "text": "",
+            "x": 0.129,
+            "y": 0.545,
+            "width": 0.225,
+            "height": 0.34
+          },
+          {
+            "id": "growth_part_18",
+            "page": "custom",
+            "objectId": "growth_part_17",
+            "tableFieldId": "hint",
+            "name": "状态",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#95e1c6",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_19",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "能力",
+            "kind": "panel",
+            "text": "",
+            "x": 0.345,
+            "y": 0.1,
+            "width": 0.125,
+            "height": 0.445
+          },
+          {
+            "id": "growth_part_20",
+            "page": "custom",
+            "objectId": "growth_part_19",
+            "tableFieldId": "skill",
+            "name": "能力",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 30,
+              "textColor": "#ffe2a2",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_21",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "体力",
+            "kind": "panel",
+            "text": "",
+            "x": 0.477,
+            "y": 0.1,
+            "width": 0.078,
+            "height": 0.445
+          },
+          {
+            "id": "growth_part_22",
+            "page": "custom",
+            "objectId": "growth_part_21",
+            "tableFieldId": "energy",
+            "name": "体力",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 30,
+              "textColor": "#ffe2a2",
+              "align": "right"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_23",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "体力分隔",
+            "kind": "panel",
+            "text": "",
+            "x": 0.555,
+            "y": 0.1,
+            "width": 0.028,
+            "height": 0.445
+          },
+          {
+            "id": "growth_part_24",
+            "page": "custom",
+            "objectId": "growth_part_23",
+            "name": "体力分隔",
+            "kind": "text",
+            "text": "/",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#c2e2db",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_25",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "体力上限",
+            "kind": "panel",
+            "text": "",
+            "x": 0.583,
+            "y": 0.1,
+            "width": 0.078,
+            "height": 0.445
+          },
+          {
+            "id": "growth_part_26",
+            "page": "custom",
+            "objectId": "growth_part_25",
+            "tableFieldId": "limit",
+            "name": "体力上限",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 30,
+              "textColor": "#ffe2a2",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_27",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "能力标签",
+            "kind": "panel",
+            "text": "",
+            "x": 0.345,
+            "y": 0.545,
+            "width": 0.125,
+            "height": 0.34
+          },
+          {
+            "id": "growth_part_28",
+            "page": "custom",
+            "objectId": "growth_part_27",
+            "name": "能力标签",
+            "kind": "text",
+            "text": "能力",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#c2e2db",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_29",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "体力标签",
+            "kind": "panel",
+            "text": "",
+            "x": 0.5065,
+            "y": 0.545,
+            "width": 0.125,
+            "height": 0.34
+          },
+          {
+            "id": "growth_part_30",
+            "page": "custom",
+            "objectId": "growth_part_29",
+            "name": "体力标签",
+            "kind": "text",
+            "text": "体力",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#c2e2db",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_31",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "训练",
+            "kind": "panel",
+            "text": "",
+            "x": 0.68,
+            "y": 0.225,
+            "width": 0.14,
+            "height": 0.55
+          },
+          {
+            "id": "growth_part_32",
+            "page": "custom",
+            "objectId": "growth_part_31",
+            "name": "训练",
+            "kind": "button",
+            "text": "训练",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 23,
+              "textColor": "#0c3430",
+              "background": "#89e4bf",
+              "hoverBackground": "#b2f3d7",
+              "radius": 10,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_33",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "growth_part_10",
+            "name": "休息",
+            "kind": "panel",
+            "text": "",
+            "x": 0.838,
+            "y": 0.225,
+            "width": 0.14,
+            "height": 0.55
+          },
+          {
+            "id": "growth_part_34",
+            "page": "custom",
+            "objectId": "growth_part_33",
+            "name": "休息",
+            "kind": "button",
+            "text": "休息",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 23,
+              "textColor": "#effcf6",
+              "disabledTextColor": "#90aeaa",
+              "background": "#345c61",
+              "hoverBackground": "#45777c",
+              "disabledBackground": "#1c3b3e",
+              "radius": 10,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_35",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "上一页",
+            "kind": "panel",
+            "text": "",
+            "x": 0.07,
+            "y": 0.84,
+            "width": 0.11,
+            "height": 0.085
+          },
+          {
+            "id": "growth_part_36",
+            "page": "custom",
+            "objectId": "growth_part_35",
+            "tableControl": {
+              "ownerId": "growth_part_10",
+              "role": "previous"
+            },
+            "name": "上一页",
+            "kind": "button",
+            "text": "上一页",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 20,
+              "textColor": "#effcf6",
+              "disabledTextColor": "#90aeaa",
+              "background": "#345c61",
+              "hoverBackground": "#45777c",
+              "disabledBackground": "#1c3b3e",
+              "radius": 10,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_37",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "下一页",
+            "kind": "panel",
+            "text": "",
+            "x": 0.35,
+            "y": 0.84,
+            "width": 0.11,
+            "height": 0.085
+          },
+          {
+            "id": "growth_part_38",
+            "page": "custom",
+            "objectId": "growth_part_37",
+            "tableControl": {
+              "ownerId": "growth_part_10",
+              "role": "next"
+            },
+            "name": "下一页",
+            "kind": "button",
+            "text": "下一页",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 20,
+              "textColor": "#effcf6",
+              "disabledTextColor": "#90aeaa",
+              "background": "#345c61",
+              "hoverBackground": "#45777c",
+              "disabledBackground": "#1c3b3e",
+              "radius": 10,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_39",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "角色范围",
+            "kind": "panel",
+            "text": "",
+            "x": 0.18,
+            "y": 0.84,
+            "width": 0.17,
+            "height": 0.085
+          },
+          {
+            "id": "growth_part_40",
+            "page": "custom",
+            "objectId": "growth_part_39",
+            "tableControl": {
+              "ownerId": "growth_part_10",
+              "role": "range"
+            },
+            "name": "角色范围",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#c2e2db",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "growth_part_41",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "空列表提示",
+            "kind": "panel",
+            "text": "",
+            "x": 0.07,
+            "y": 0.435,
+            "width": 0.86,
+            "height": 0.1
+          },
+          {
+            "id": "growth_part_42",
+            "page": "custom",
+            "objectId": "growth_part_41",
+            "tableControl": {
+              "ownerId": "growth_part_10",
+              "role": "empty"
+            },
+            "name": "空列表提示",
+            "kind": "text",
+            "text": "暂无可训练的角色",
+            "style": {
+              "fontSize": 20,
+              "textColor": "#c2e2db",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          }
+        ],
+        "background": "#102e32",
+        "modal": true
+      }
+    ]
+  }
+}
