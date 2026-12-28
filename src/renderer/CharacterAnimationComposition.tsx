@@ -9,6 +9,7 @@ import { expandPreviewActions, previewActionContext } from '../core/preview-acti
 import { effectiveCharacter, type ActorMotionDefinition, type LinePerformanceTrack, type Project, type StageAction, type StoryLine } from '../core/model';
 import { characterDisplayPresets, characterFramingPresets } from '../core/character-presets';
 import { portraitGeometry } from '../core/portrait';
+import { previewPortrait, useActorMotionCanvas } from './actor-motion-canvas';
 import { CompositionEditingContext } from './CompositionEditingContext';
 import LinePerformanceEditor, { type LineStageWrite } from './LinePerformanceEditor';
 import type { LineVisualWrite } from './LineVisualPoseFields';
@@ -39,12 +40,13 @@ export function CharacterAnimationComposition({ project, characterId, motion, as
   const expressionId = character?.defaultExpressionId ?? character?.expressions[0]?.id ?? '';
   const preview = useMemo(() => {
     const before = initialPreviewStage();
-    const seed: StageAction = { kind: 'show', characterId, expressionId, ...displayPresetPlacement(project, characterId, expressionId, slot, framing), layer: 10, transition: 'none', lifetime: 'persistent', actorMotion: false, wait: false };
+    const seed = previewPortrait(characterId, expressionId, displayPresetPlacement(project, characterId, expressionId, slot, framing));
     const context = previewActionContext(project);
     try {
-      const actions = expandPreviewActions(project, [seed, characterMotionPreviewSheet(project, motion, sheet)], context);
+      const canvasActions: StageAction[] = [seed, characterMotionPreviewSheet(project, motion, sheet)];
+      const actions = expandPreviewActions(project, canvasActions, context);
       const plan = linePlaybackPlan(before, actions, project);
-      return { before, plan, audio: linePlaybackAudio(before, plan), incomplete: context.incomplete, error: '' };
+      return { before, plan, audio: linePlaybackAudio(before, plan), canvasActions, incomplete: context.incomplete, error: '' };
     } catch (failure) {
       const plan = linePlaybackPlan(before, [seed], project);
       return { before, plan, audio: [], incomplete: true, error: failure instanceof Error ? failure.message : String(failure) };
@@ -52,6 +54,7 @@ export function CharacterAnimationComposition({ project, characterId, motion, as
   }, [project, sheet, motion, characterId, expressionId, slot, framing]);
   const duration = Math.max(motion.duration, preview.plan.until / 1000);
   const player = useAnimationPreviewPlayer(duration, preview.audio, assetUrl, motion);
+  const godot = useActorMotionCanvas(project, expressionId ? preview.canvasActions : undefined, player.time, player.playing);
   const sample = useMemo(() => sampleLinePlaybackFrame(preview.before, preview.plan, player.time * 1000), [preview, player.time]);
   const shown = useMemo(() => {
     if (!draft) return sample;
@@ -81,9 +84,12 @@ export function CharacterAnimationComposition({ project, characterId, motion, as
   return <div className="character-animation-composition" aria-label="角色动画编排">
     <div className="character-animation-top">
       <section className="character-animation-monitor">
-        <header><strong>实时预览</strong><label>站位<select aria-label="预览站位" value={slot} onChange={event => { player.seek(player.time); setSlot(event.target.value); }}><option value="default">角色默认</option>{characterDisplayPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>构图<select aria-label="预览构图" value={framing} onChange={event => { player.seek(player.time); setFraming(event.target.value); }}><option value="default">角色默认</option>{characterFramingPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></header>
-        <div className="character-animation-stage-surround"><div className="character-animation-stage" aria-label="角色动画实时画面" style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, calc(100cqh * ${project.width / project.height}))` }}>
-          <CompositionEditingContext.Provider value={editing}><PlaybackStage project={project} sample={shown} assetUrl={assetUrl} playing={player.playing} mapStage={false} editCurrent/></CompositionEditingContext.Provider>
+        <header><strong>实时预览</strong>{godot.retry}<label>站位<select aria-label="预览站位" value={slot} onChange={event => { player.seek(player.time); setSlot(event.target.value); }}><option value="default">角色默认</option>{characterDisplayPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>构图<select aria-label="预览构图" value={framing} onChange={event => { player.seek(player.time); setFraming(event.target.value); }}><option value="default">角色默认</option>{characterFramingPresets(project, characterId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></header>
+        <div className="character-animation-stage-surround"><div className="character-animation-stage" onGotPointerCapture={godot.onGotPointerCapture} aria-label="角色动画实时画面" style={{ aspectRatio: `${project.width}/${project.height}`, width: `min(100%, calc(100cqh * ${project.width / project.height}))` }}>
+          {godot.surface}
+          <CompositionEditingContext.Provider value={editing}>
+            <PlaybackStage project={project} sample={shown} assetUrl={assetUrl} playing={player.playing} mapStage={false} editCurrent interactionOnly={godot.ready} />
+          </CompositionEditingContext.Provider>
           {!player.playing && [...shown.state.actors.values()].map(actor => {
             const target = effectiveCharacter(project, actor.characterId), expression = target?.expressions.find(item => item.id === actor.expressionId);
             const image = portraitGeometry(project.assets.find(asset => asset.id === expression?.assetId), project.width, project.height);
