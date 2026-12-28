@@ -1,5 +1,5 @@
 import { actorKey } from '../core/actor-instance';
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Image, Plus, MousePointer2, Expand, SquareDashedMousePointer, Trash2, Scan } from "lucide-react";
 import { effectiveCharacter, makeId, type InteractionHotspot, type Project } from "../core/model";
 import { interactionReferencePassage } from '../core/interaction-entrances';
@@ -48,9 +48,10 @@ export function useInteractionReference(project: Project, node: InteractionNode 
   return { stage, reference, referenceId, setReferenceId, autoLabel, automatic: referenceId === automaticReference, variables };
 }
 
-export function InteractionStage({ project, node, preview, commit, assetUrl, moduleStage, editable = true }: {
+export function InteractionStage({ project, node, preview, commit, assetUrl, moduleStage, canvas, editable = true }: {
   project: Project; node: InteractionNode; preview: ReturnType<typeof useInteractionReference>; commit: Commit; assetUrl: AssetUrl; editable?: boolean;
   moduleStage?: ModuleStageOptions;
+  canvas?: { ready: boolean; surface: ReactNode };
 }) {
   const hintId = useId();
   const areaSelect = useRef<HTMLSelectElement>(null);
@@ -143,8 +144,9 @@ export function InteractionStage({ project, node, preview, commit, assetUrl, mod
     </p>}
     <div className="stage-scroll">
       <div className="stage-canvas" style={{ aspectRatio: `${project.width} / ${project.height}`, background: project.ui.background }}>
+        {canvas?.surface}
         <StageViewportPreview project={project}>
-        <div className="stage-master" style={{ position: "absolute", inset: 0, transform: cameraTransform(stage.camera), transformOrigin: "center", pointerEvents: "none" }}>
+        {!canvas?.ready && <div className="stage-master" style={{ position: "absolute", inset: 0, transform: cameraTransform(stage.camera), transformOrigin: "center", pointerEvents: "none" }}>
         {stage.backgroundId && <img className="stage-background" src={assetUrl(stage.backgroundId)} alt="互动场景背景" draggable={false} />}
         <SceneObjectPreview project={project} sceneId={node.sceneId} assetUrl={assetUrl} />
         {[...stage.visuals.values()].map(frame => <VisualObjectPreview key={frame.object.instanceId} object={frame.object} elapsed={frame.elapsed} frame={frame} project={project} assetUrl={assetUrl} />)}
@@ -155,7 +157,7 @@ export function InteractionStage({ project, node, preview, commit, assetUrl, mod
           const asset = project.assets.find(asset => asset.id === expression?.assetId);
           return expression ? <div className="text-stage-actor" key={actorKey(actor)} style={{ left: `${actor.x * 100}%`, top: `${actor.y * 100}%`, height: `${((asset?.height ?? project.height * .88) / project.height) * 100}%`, width: asset?.width ? `${asset.width / project.width * 100}%` : undefined, transform: `translate(-50%, -100%) scale(${actor.scale}) rotate(${actor.rotation}deg)`, transformOrigin: "50% 100%", opacity: look.opacity, zIndex: actor.layer, pointerEvents: "none" }}><CharacterActorImage src={assetUrl(expression.assetId)} alt={character?.name ?? ''} tint={look.tint} /></div> : null;
         })}
-        </div>
+        </div>}
         {picking && editable ? <div className="interaction-surface" role="group" aria-label="点选场景对象">
           {objects.map(object => object.rect && <button type="button" className="interaction-object" key={object.id} aria-label={`跟随 ${object.label}`} data-caption-above={object.rect.y >= .12} onClick={() => bind(object)} style={rectStyle(object.rect)}>
             <span className="interaction-caption">{object.label}</span>
