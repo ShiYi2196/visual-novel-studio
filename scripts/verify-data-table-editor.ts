@@ -11,6 +11,7 @@ import { compileGodotStory } from '../src/runtime/godot-story';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { closeReviewChild } from './lib/review-child-close';
 import { createUiDesignObject, expectWorkbenchSaved, workbenchSaveState } from './lib/ui-design-controls';
+import { uiGodotCanvas } from './lib/ui-godot-canvas';
 import { addRewardLookup } from './lib/data-table-reference-fixture';
 
 const rowGap = 12;
@@ -86,15 +87,14 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await context.save();
         await context.capture('04-shop-controls');
       });
-      await context.check('重开商店，在 Godot 画布上绘制三行不同的商品名称、类别和范围', async () => {
+      await context.check('重开商店默认绘制三行商品、类别和范围，点击后续行选中模板', async () => {
         await context.reopen();
-        const shop = (await context.read()).ui.customPages[0];
+        const { page } = context;
+        const project = await context.read();
+        const shop = project.ui.customPages[0];
         await context.design(shop.id);
-        const toggle = context.page.getByRole('button', { name: 'Godot 画布', exact: true });
-        await toggle.click();
-        const surface = context.page.locator('canvas.ui-godot-canvas');
-        await expect(surface).toBeVisible({ timeout: 25_000 });
-        await expect(surface).toHaveAttribute('data-page-id', shop.id);
+        const { surface, expectPage } = uiGodotCanvas(page);
+        await expectPage(shop.id);
         await context.capture('05-shop-canvas');
         const counts = await surface.evaluate((canvas: HTMLCanvasElement) => {
           const { width, height } = canvas;
@@ -116,7 +116,24 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         context.evidence.shopCanvas = counts;
         assert.ok([...counts.names, counts.category, counts.range].every(count => count > 40));
         assert.equal(new Set(counts.names).size, 3);
-        await toggle.click();
+        const row = shop.components.find(item => item.tableRepeat)!;
+        assert.equal(row.tableRepeat?.gap, 10);
+        const stride = row.height + row.tableRepeat.gap / project.height;
+        for (const [index, fieldId] of [[1, 'title'], [2, 'price']] as const) {
+          const member = shop.components.find(item => item.tableFieldId === fieldId)!;
+          const template = shop.components.find(item => item.id === member.objectId)!;
+          assert.equal(template.parentId, row.id);
+          const box = (await surface.boundingBox())!;
+          const x = row.x + row.width * (template.x + template.width / 2);
+          const y = row.y + row.height / 2 + index * stride;
+          await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+          await expect(page.locator('[data-hierarchy-id="' + template.id + '"]')).toHaveAttribute('aria-selected', 'true');
+          await expect(page.locator('[data-transform-id="' + template.id + '"]')).toBeVisible();
+          await expectPage(shop.id);
+          await context.capture('06-shop-' + fieldId);
+        }
+        await expectWorkbenchSaved(page);
+        await resources();
         await expect(surface).toHaveCount(0);
       });
     },
