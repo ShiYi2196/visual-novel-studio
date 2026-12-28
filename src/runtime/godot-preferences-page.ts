@@ -2,7 +2,7 @@ import { gameRuntimeSlotId } from '../core/game-runtime';
 import type { Diagnostic, Project, UiComponent, VariableValue } from '../core/model';
 import { parametersResetWithSettings } from '../core/parameter-sets';
 import { parameterPreferenceSource, preferenceInfo, replacesStandardPreferences } from '../core/preferences';
-import { uiControlDefinition, uiControlRangeProblem, uiControlTravel } from '../core/ui-control-properties';
+import { uiControlDefinition, uiControlRangeProblem, uiControlTravel, type UiControlDefinition } from '../core/ui-control-properties';
 import { uiPageControllerProjection } from '../core/ui-logic';
 import { uiPageTheme } from '../core/ui-page-settings';
 import { presentedUiPageId, uiPage } from '../core/ui-pages';
@@ -27,6 +27,11 @@ function settingControl(project: Project, component: UiComponent, menu: Readonly
   const identity = target && gameRuntimeSlotId(target.preference, target.characterId);
   const slot = identity ? menu.get(identity) : undefined;
   if (!variable && !slot) throw new Error('关联的玩家设置未开放或尚未支持，请检查参数绑定');
+  const caption = component.text || variable?.name || slot?.name || component.name || component.id;
+  return { identity, parameterId: info.parameterId, ...godotSettingAppearance(component, info, caption, requireMedia) };
+}
+
+export function godotSettingAppearance(component: UiComponent, info: UiControlDefinition, caption: string, requireMedia: GodotMediaRequest) {
   if (info.slider && (!info.range || uiControlRangeProblem(info, info.range))) throw new Error('的滑条范围或步长无效');
   const slider = info.slider && component.slider;
   const selector = info.choice && component.selector;
@@ -38,8 +43,7 @@ function settingControl(project: Project, component: UiComponent, menu: Readonly
     for (const asset of [selector.arrowId, selector.popupBackgroundId]) if (asset) requireMedia(asset, 'image');
     godotUiSkin(selector.itemSkin, requireMedia, {});
   }
-  return { identity, parameterId: info.parameterId, readOnly: !!component.readOnly, disabled: !!component.disabled,
-    caption: component.text || variable?.name || slot?.name || component.name || component.id,
+  return { readOnly: !!component.readOnly, disabled: !!component.disabled, caption,
     ...(info.choice ? { options: info.options, selector: component.selector } : info.slider
       ? { range: info.range, travel: uiControlTravel(info), slider: component.slider ?? {} } : {}) };
 }

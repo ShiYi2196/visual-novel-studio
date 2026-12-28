@@ -9,6 +9,15 @@ const StoryState = preload("res://story_state.gd")
 const SampleList = preload("res://stage_choice.gd")
 const SampleRecords = preload("res://stage_record_page.gd")
 const SampleAudio = preload("res://stage_audio_record_page.gd")
+const StaffPage = preload("res://stage_staff_page.gd")
+const FlowMap = preload("res://stage_flow_map.gd")
+const FlowCanvas = preload("res://stage_flow_canvas.gd")
+
+class SamplePreferences extends "res://stage_preferences_page.gd":
+	func _update_control(item: Dictionary) -> void:
+		# 取设计参数和页面输入的快照，沿用播放器对滑条行程、开关和选项值的解释。
+		var slot: Dictionary = item.slot
+		_display_control(item, slot.value, not slot.disabled and not slot.readOnly and item.bound.get("enabled", true))
 
 class SampleChapters extends "res://stage_chapter_select.gd":
 	func _focus_entry(_index: int, _preferred: int) -> void:
@@ -24,6 +33,20 @@ class CanvasPage extends "res://stage_game_page.gd":
 	func populate(data: Dictionary) -> void:
 		for item: Dictionary in _items:
 			by_id[item.layer.id] = item
+			if item.layer.kind == "staffRoll":
+				StaffPage.add_roll(self, item)
+		var controls: Dictionary = data.get("controls", {})
+		if not controls.is_empty():
+			# 控件挂在原图层，保留与普通文字、图片交错的层级和裁切。
+			var settings := SamplePreferences.new(_style, _assets, _context._state, {}, null, {
+				"width": size.x, "height": size.y, "backgroundOpacity": 0.0, "layers": [],
+				"pageId": data.pageId, "inputs": data.inputs, "pageDefaults": data.pageDefaults})
+			settings.mouse_filter = MOUSE_FILTER_IGNORE
+			for id: String in controls:
+				settings._add_control(by_id[id], controls[id])
+			add_child(settings)
+		for sample: Dictionary in data.get("flows", []):
+			_add_flow(by_id[sample.id], sample.graph)
 		for sample: Dictionary in data.get("repeats", []) + data.get("collections", []):
 			var definition := {"width": size.x, "height": size.y, "layout": data.layout,
 				"before": [], "after": [], "list": sample.list, "pageId": data.pageId,
@@ -44,6 +67,56 @@ class CanvasPage extends "res://stage_game_page.gd":
 			if not next.is_empty():
 				move_child(list, next.origin.get_index())
 			lists.append(list)
+
+	func _add_flow(item: Dictionary, graph: Dictionary) -> void:
+		# 默认设计态展示所有条目。进入节点编辑后，选中、锁定和浏览状态由编辑器管理。
+		var reached := {}
+		for view: Dictionary in graph.views:
+			for entry: Dictionary in view.nodes:
+				for identity: String in entry.get("memberIds", [entry.id]):
+					reached[identity] = true
+				if entry.has("captionId"):
+					reached[entry.captionId] = true
+		var progress := {"reached": reached, "current": "", "active": ""}
+		var tile: Panel = item.node
+		tile.clip_contents = true
+		if not graph.get("directory", false):
+			item.content = FlowMap.new(_style, _assets, self, item.layer.merged({"graph": graph}), progress)
+			item.content.size = tile.size
+			tile.add_child(item.content)
+			return
+		var directory := FlowCanvas.new(self, _assets, graph, progress)
+		directory.show_view(graph.views[0])
+		directory.visible_area = Rect2(Vector2.ZERO, directory.size)
+		directory.clip_contents = true
+		tile.add_child(directory)
+		if graph.has("pagination"):
+			_add_pagination(tile, graph.pagination)
+
+	func _add_pagination(tile: Panel, nav: Dictionary) -> void:
+		var bar := Control.new()
+		bar.position = Vector2(nav.x, nav.y)
+		bar.size = Vector2(nav.width, nav.height)
+		bar.clip_contents = true
+		tile.add_child(bar)
+		var pixels := roundi(nav.fontSize)
+		if not nav.numbers:
+			var label := _label(bar, "上一页    1 / %d    下一页" % int(nav.pages), Rect2(Vector2.ZERO, bar.size), {}, true)
+			_label_style(label, {"align": "center", "textColor": nav.textColor}, pixels, "idle")
+			return
+		var width := clampf(bar.size.x / nav.pages - 8.0, 20.0, 64.0)
+		var count := mini(int(nav.pages), ceili(bar.size.x / (width + 8.0)))
+		var left := maxf(0.0, (bar.size.x - count * (width + 8.0) + 8.0) * 0.5)
+		for index in count:
+			var face := Panel.new()
+			face.position.x = left + index * (width + 8.0)
+			face.size = Vector2(width, bar.size.y)
+			face.add_theme_stylebox_override("panel", _image_surface(nav, {}, "selected" if index == 0 else "idle", face.size))
+			bar.add_child(face)
+			if not nav.get("skin", {}).get("hideText", false):
+				var ink: String = nav.selectedColor if index == 0 else nav.textColor
+				var number := _label(face, str(index + 1), Rect2(Vector2.ZERO, face.size), {}, true)
+				_label_style(number, {"align": "center", "textColor": ink}, pixels, "idle")
 
 	func _sample_list(definition: Dictionary, sample: Dictionary) -> SampleList:
 		if not sample.has("row"):

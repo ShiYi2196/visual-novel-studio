@@ -16,6 +16,7 @@ import { uiTablePage } from '../core/ui-table-repeat';
 import { uiPageInputValues, uiPageInterface, uiPageParameterDefault } from '../core/ui-page-interface';
 import { resolveUiPageOpening } from '../core/ui-page-opening';
 import { canvasCollection, sampleRecords } from './godot-canvas-lists';
+import { canvasSystemWidgets } from './godot-canvas-system';
 import { projectDataTables } from './godot-data-tables';
 import { godotHudProjection } from './godot-hud';
 import { projectGodotPage, type GodotUiAction } from './godot-ui-page';
@@ -88,7 +89,7 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
   const omitted = mode && uiSubtreeIds(controller.components, controller.components.filter(item => item.saveMode && item.saveMode !== mode).map(item => item.id));
   const story = uiPreviewStorySample(project);
   const display = controller.components.find(isUiStageDisplayActive);
-  const components = controller.components.filter(item => !omitted || !omitted.has(item.id)).map(item => {
+  const samples = controller.components.filter(item => !omitted || !omitted.has(item.id)).map(item => {
     if (item === display) return { ...item, stageDisplay: undefined };
     const sample = managed.get(item.id);
     if (sample) {
@@ -102,6 +103,8 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
       : item.binding === 'dialogue' ? story.dialogue : undefined;
     return text === undefined ? item : { ...item, binding: undefined, text };
   });
+  const widgets = canvasSystemWidgets(project, samples, inputs, preview.editingFlowId);
+  const { components } = widgets;
   let projection = { ...controller, components };
   if (hud) projection = godotHudProjection(project, projection);
   const rows = components.filter(item => item.repeat).map(row => {
@@ -110,10 +113,11 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
     return { row, parts: split.parts };
   });
   const view = projectGodotPage(project, pageId, hud ? 'hud' : 'gamePage', requireMedia, [], variables, undefined, projection,
-    { inputs, messageId, pageDefaults, forceLayout: true });
+    { inputs, messageId, pageDefaults, forceLayout: true, designControls: true });
   const indices = new Map(view.rows.map((item, index) => [item.component.id, index]));
   const templates = new Set(rows.map(({ row }) => row.id));
   const layers = view.layers(view.rows.filter(({ component }) => !templates.has(component.id) && !canvasCollections.has(component.kind)), actions);
+  const { controls, flows } = widgets.compile(layers, requireMedia);
   if (preview.message !== undefined) {
     const messages = new Set(controller.components.filter(item =>
       confirmationMessageReceiver(item, pageId, project.ui.pageInterfaces?.[pageId])).map(item => item.id));
@@ -147,7 +151,7 @@ export function compileCanvasPage(source: Project, { pageId, changes, preview = 
     scene: {
       name: project.name, width: project.width, height: project.height, variables, preferences: project.playerDefaults, dataTables,
       ui: { background, textColor, accent, fontSize, dialogueHeight, dialogueOpacity, fontAssetId },
-      page: { pageId, inputs, pageDefaults, opening, background: backgroundId, backgroundColor: page?.background, repeats, collections, stage },
+      page: { pageId, inputs, pageDefaults, opening, background: backgroundId, backgroundColor: page?.background, repeats, collections, stage, controls, flows },
     },
   };
 }
@@ -160,6 +164,8 @@ export function canvasPageUpdate(next: CanvasPage, previous?: CanvasPage) {
     // 重复行的运行实例使用带行号的 ID，模板变更时需重新展开。
     if (item.tableRepeat) return item;
     const { frame, text, value, style, button, ...layer } = item;
+    // 滑条标题、百分比和下拉箭头按挂载尺寸生成，平移仍走增量布局。
+    if (scene.page.controls[item.id]) return [layer, frame.layoutId, frame.width, frame.height, style];
     return [layer, frame.layoutId, style.fontAssetId, button?.hideText, layer.kind === 'video' && style.imageFit];
   })]);
   if (!previous || shape(previous) !== shape(next)) {
