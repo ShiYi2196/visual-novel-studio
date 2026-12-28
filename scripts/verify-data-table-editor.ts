@@ -296,7 +296,7 @@ await runDesktopAcceptance({ label: '数据表编辑与绑定', artifactFolder: 
         await editor().getByRole('button', { name: '添加行' }).click();
         const row = editor().getByLabel('第 1 行 · 物品名称');
         await row.fill('清心露');
-        await row.press('Control+s');
+        await saveTable(row);
         await expect.poll(async () => (await context.read()).dataTables?.[1]?.rows[0]?.cells.title).toBe('清心露');
         const [first, second] = (await context.read()).dataTables!;
         created = second.id;

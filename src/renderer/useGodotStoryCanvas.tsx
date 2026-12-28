@@ -110,7 +110,8 @@ export function storyCanvasQueue(session: Promise<string>, render: (request: God
       const sameTarget = previous !== undefined && key === nextKey && previous.project === sample.project;
       if (sameTarget && previous.time === sample.time && previous.playing === sample.playing) return;
       if (!sameTarget || sample.playing !== previous.playing) stops.clear();
-      const finishingDrag = (restoring || !!gesture) && key === nextKey && previous?.project.id === sample.project.id
+      const wasDragging = restoring || !!gesture;
+      const finishingDrag = wasDragging && key === nextKey && previous?.project.id === sample.project.id
         && previous.time === sample.time;
       gesture = undefined;
       restoring = false;
@@ -118,7 +119,7 @@ export function storyCanvasQueue(session: Promise<string>, render: (request: God
       if (!sameTarget || previous.playing !== sample.playing || sample.playing && direction < 0) {
         generation++;
         if (!finishingDrag) invalidate();
-      } else if (!sample.playing && seekDirection !== direction) {
+      } else if (wasDragging || !sample.playing && seekDirection !== direction) {
         // 换向时保留上一张已绘制的画面，避免拖动期间来回切换渲染器。
         generation++;
       }
@@ -171,7 +172,8 @@ export function useGodotStoryCanvas(sample?: StorySample) {
   useLayoutEffect(() => {
     setPainted(false);
     if (!active) return;
-    const session = Promise.resolve().then(() => bridge!.startGodotCanvas!());
+    // 同一次布局中被替换的视图不会领走已经预热的会话。
+    const session: Promise<string> = Promise.resolve().then(() => queue.current === current ? bridge!.startGodotCanvas!() : '');
     const current = storyCanvasQueue(session, request => bridge!.renderGodotCanvas!(request), frame => {
       const canvas = surface.current;
       const context = canvas?.getContext('2d', { alpha: false });
@@ -191,7 +193,7 @@ export function useGodotStoryCanvas(sample?: StorySample) {
     return () => {
       current.close();
       queue.current = undefined;
-      void session.then(id => bridge!.stopGodotCanvas!(id)).catch(() => undefined);
+      void session.then(id => id ? bridge!.stopGodotCanvas!(id) : undefined).catch(() => undefined);
     };
   }, [active, sample?.project.id]);
   useLayoutEffect(() => { if (active && sample) queue.current?.push(sample); }, [active, sample]);

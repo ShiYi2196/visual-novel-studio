@@ -82,7 +82,7 @@ test('反复定位只复用当前目标最近八帧，跨编辑和分支重新�
   assert.equal(painted.at(-1), 10);
   for (const next of [{ ...sample, time: 0 }, { ...sample, project: { ...sample.project } },
     { ...sample, routeChoices: { 'choice:0': 'right' } }]) {
-    const before = requests.length;
+    const before: number = requests.length;
     queue.push(next); await tick();
     assert.equal(requests.length, before + 1);
     finish(); await tick();
@@ -118,6 +118,20 @@ test('拖动同一时刻只传临时姿势，取消丢弃迟到回包，松手�
   assert.equal(requests[5].draft, undefined);
   finish(); await tick();
   assert.deepEqual(painted, [1, 2, 4, 6]);
+  queue.close();
+});
+
+test('同向继续拖帧会丢弃上一时刻尚未返回的临时姿态', async () => {
+  const { queue, sample, requests, painted, finish } = fixture();
+  queue.push({ ...sample, time: 0 }); await tick(); finish(); await tick();
+  queue.push(sample); await tick(); finish(); await tick();
+  queue.preview({}, { kind: 'actor', id: 'hero', x: .3, y: .5 }); await tick();
+  queue.push({ ...sample, time: 2 });
+  finish(); await tick();
+  assert.deepEqual(painted, [1, 2]);
+  assert.equal(requests.at(-1)?.draft, undefined);
+  finish(); await tick();
+  assert.deepEqual(painted, [1, 2, 4]);
   queue.close();
 });
 

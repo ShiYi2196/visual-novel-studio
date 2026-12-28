@@ -35,7 +35,7 @@ export interface GodotCanvasPageRequest extends GodotCanvasPageStamp {
   states: Record<string, UiButtonState>;
 }
 
-/** 指针拖动预览，位置相对于所属画布，旋转用度。只改变这一帧的绘制。 */
+/** 指针拖动只改变当前帧。场景实体使用作品像素，其他坐标相对于所属画布，旋转用度。 */
 export type GodotStoryDraft = { x: number; y: number } & (
   | { kind: 'actor'; id: string; scale?: number }
   | { kind: 'scene'; id: string; children: string[]; rotation: number; scale: number }
