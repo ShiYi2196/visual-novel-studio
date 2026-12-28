@@ -1,0 +1,60 @@
+{
+  "format": "vns-extension",
+  "formatVersion": 2,
+  "id": "studio.inventory",
+  "name": "背包与物品",
+  "version": "1.0.0",
+  "author": "叙事工坊",
+  "license": "CC0-1.0；原创像素画、页面与文案，可使用、改写和分享。",
+  "description": "按类别翻找物品，每次使用一件，剩余数量随游戏存档。添加后从顶部「＋ → 背包与物品」打开，点「在剧本使用」插入背包。在数据表「背包物品」中增减物品、设置初始数量。",
+  "dependencies": [],
+  "bindings": [],
+  "provides": [
+    {
+      "kind": "gamePreset",
+      "id": "inventory_preset",
+      "name": "背包与物品"
+    },
+    {
+      "kind": "dataTable",
+      "id": "inventory_items",
+      "name": "背包物品"
+    },
+    {
+      "kind": "editorPage",
+      "id": "inventory_editor",
+      "name": "背包与物品"
+    }
+  ],
+  "project": "06c901f66c8c636a106f48d07f7f0419db926c4a92b4f23fdfecbf344ca9d83e",
+  "files": [
+    {
+      "path": "assets/bandage.png",
+      "sha256": "4752376a8d83c4247dd2a34f2ee732e078ce919018528fd452216fb94e75a7ab"
+    },
+    {
+      "path": "assets/biscuit.png",
+      "sha256": "d449e67f5396d32c988de441b37fbed8b2cdef976262b9e8aafa53ed5c78a1d8"
+    },
+    {
+      "path": "assets/bread.png",
+      "sha256": "fabb43f53195b24f9b39c5103edd95c8c95aefd72b72c3abab6a5bdd1c023cf7"
+    },
+    {
+      "path": "assets/juice.png",
+      "sha256": "7c200e28d30f17c06b19ead8e128592b3e675bb63c0aec4df41be51f5344deed"
+    },
+    {
+      "path": "assets/salve.png",
+      "sha256": "3aae59ba7dbefab46777d4ac7f43e6312b88d8a8e05c535c578de4e9d1d4d9cf"
+    },
+    {
+      "path": "assets/tea.png",
+      "sha256": "8ccddd3c472dd9e998b30e7c90a346f51544cdae629bfa082bed9c9814a97fe2"
+    },
+    {
+      "path": "preview/cover.png",
+      "sha256": "554dd32bb52ad63d404bdef1b0592fb2db264c1c4bdda27b15fb5948d69218ff"
+    }
+  ]
+}

@@ -1,0 +1,1647 @@
+{
+  "dataTables": [
+    {
+      "id": "inventory_items",
+      "name": "背包物品",
+      "description": "每行一种物品。数量是新游戏开始时的件数，使用后随存档保存。停用行可隐藏物品。",
+      "version": 1,
+      "structure": {
+        "id": "inventory_item",
+        "name": "物品",
+        "columns": [
+          {
+            "id": "title",
+            "name": "名称",
+            "type": "string",
+            "state": false,
+            "defaultValue": "新物品"
+          },
+          {
+            "id": "category",
+            "name": "类别",
+            "type": "enum",
+            "state": false,
+            "defaultValue": "drink",
+            "enumeration": {
+              "id": "inventory_category",
+              "name": "物品类别",
+              "options": [
+                {
+                  "id": "drink",
+                  "name": "饮品"
+                },
+                {
+                  "id": "food",
+                  "name": "点心"
+                },
+                {
+                  "id": "aid",
+                  "name": "药品"
+                }
+              ]
+            }
+          },
+          {
+            "id": "description",
+            "name": "说明",
+            "type": "string",
+            "state": false,
+            "defaultValue": ""
+          },
+          {
+            "id": "quantity",
+            "name": "数量",
+            "type": "number",
+            "state": true,
+            "defaultValue": 1
+          },
+          {
+            "id": "art",
+            "name": "图标",
+            "type": "asset",
+            "state": false,
+            "defaultValue": ""
+          }
+        ]
+      },
+      "rows": [
+        {
+          "id": "tea",
+          "enabled": true,
+          "cells": {
+            "title": "薄荷茶",
+            "category": "drink",
+            "description": "新摘的薄荷叶，入口微凉。",
+            "quantity": 1,
+            "art": "icon_tea"
+          }
+        },
+        {
+          "id": "bread",
+          "enabled": true,
+          "cells": {
+            "title": "蜂蜜面包",
+            "category": "food",
+            "description": "外皮烤得金黄，掰开还冒着热气。",
+            "quantity": 3,
+            "art": "icon_bread"
+          }
+        },
+        {
+          "id": "bandage",
+          "enabled": true,
+          "cells": {
+            "title": "绷带",
+            "category": "aid",
+            "description": "柔软的棉布卷，用来包扎伤口。",
+            "quantity": 2,
+            "art": "icon_bandage"
+          }
+        },
+        {
+          "id": "juice",
+          "enabled": true,
+          "cells": {
+            "title": "苹果汁",
+            "category": "drink",
+            "description": "山谷里酿出的秋日甜香。",
+            "quantity": 2,
+            "art": "icon_juice"
+          }
+        },
+        {
+          "id": "biscuit",
+          "enabled": true,
+          "cells": {
+            "title": "燕麦饼干",
+            "category": "food",
+            "description": "裹着坚果碎，适合在路上充饥。",
+            "quantity": 1,
+            "art": "icon_biscuit"
+          }
+        },
+        {
+          "id": "salve",
+          "enabled": true,
+          "cells": {
+            "title": "草药膏",
+            "category": "aid",
+            "description": "散发松木气息的外用药膏。",
+            "quantity": 0,
+            "art": "icon_salve"
+          }
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 63,
+  "id": "pkg_1hpbg6x",
+  "name": "背包与物品",
+  "version": "1.0.0",
+  "extensions": {
+    "formatVersion": 2,
+    "installed": [],
+    "adoptions": [],
+    "credits": [
+      {
+        "id": "studio.inventory",
+        "name": "背包与物品",
+        "version": "1.0.0",
+        "author": "叙事工坊",
+        "license": "CC0-1.0；原创像素画、页面与文案，可使用、改写和分享。",
+        "resourceIds": [
+          "inventory_preset",
+          "inventory_page",
+          "inventory_items",
+          "inventory_editor",
+          "icon_tea",
+          "icon_bread",
+          "icon_bandage",
+          "icon_juice",
+          "icon_biscuit",
+          "icon_salve"
+        ]
+      }
+    ]
+  },
+  "resourceSettings": {
+    "importMode": "copy",
+    "syncFolders": true,
+    "directory": "assets"
+  },
+  "width": 1280,
+  "height": 720,
+  "assets": [
+    {
+      "id": "icon_tea",
+      "name": "薄荷茶",
+      "kind": "image",
+      "path": "assets/tea.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_bread",
+      "name": "蜂蜜面包",
+      "kind": "image",
+      "path": "assets/bread.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_bandage",
+      "name": "绷带",
+      "kind": "image",
+      "path": "assets/bandage.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_juice",
+      "name": "苹果汁",
+      "kind": "image",
+      "path": "assets/juice.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_biscuit",
+      "name": "燕麦饼干",
+      "kind": "image",
+      "path": "assets/biscuit.png",
+      "width": 128,
+      "height": 128
+    },
+    {
+      "id": "icon_salve",
+      "name": "草药膏",
+      "kind": "image",
+      "path": "assets/salve.png",
+      "width": 128,
+      "height": 128
+    }
+  ],
+  "characters": [],
+  "variables": [],
+  "effects": [],
+  "blueprints": [
+    {
+      "id": "inventory_events",
+      "name": "背包与物品 · 事件图",
+      "uiPageId": "inventory_page",
+      "kind": "ui",
+      "nodes": [
+        {
+          "id": "inventory_node_0",
+          "type": "event",
+          "name": "页面显示时",
+          "x": 60,
+          "y": 60,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "开始",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_1",
+          "type": "eventClick",
+          "name": "关闭按钮 · 点击时",
+          "x": 60,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "inventory_part_5",
+            "uiInstanceId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_2",
+          "type": "closeUiPage",
+          "name": "关闭页面",
+          "x": 500,
+          "y": 380,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "pageId",
+              "name": "页面",
+              "direction": "input",
+              "dataType": "ui",
+              "required": false,
+              "defaultValue": "inventory_page"
+            },
+            {
+              "id": "result",
+              "name": "关闭文字（兼容）",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "完成"
+            },
+            {
+              "id": "reason",
+              "name": "关闭原因",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "completed"
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "pageId": "inventory_page",
+            "result": "完成",
+            "reason": "completed"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_3",
+          "type": "eventClick",
+          "name": "使用一件 · 点击时",
+          "x": 60,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec",
+              "name": "点击时",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "componentId": "inventory_part_24",
+            "uiInstanceId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_4",
+          "type": "tableRow",
+          "name": "当前物品",
+          "x": 60,
+          "y": 1120,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "output",
+              "dataType": "tableRow",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "inventory_items",
+            "mode": "current",
+            "rowId": ""
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_5",
+          "type": "tableField",
+          "name": "持有数量",
+          "x": 490,
+          "y": 1120,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "字段值",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "inventory_items",
+            "columnId": "quantity",
+            "columnType": "number"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_6",
+          "type": "tableField",
+          "name": "物品名称",
+          "x": 490,
+          "y": 1550,
+          "pins": [
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "字段值",
+              "direction": "output",
+              "dataType": "string",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "inventory_items",
+            "columnId": "title",
+            "columnType": "string"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_7",
+          "type": "compare",
+          "name": "至少有一件",
+          "x": 920,
+          "y": 1020,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "是否满足",
+              "direction": "output",
+              "dataType": "boolean",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operator": "gte",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_8",
+          "type": "branch",
+          "name": "条件分支",
+          "x": 1320,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "condition",
+              "name": "条件",
+              "direction": "input",
+              "dataType": "boolean",
+              "required": false,
+              "defaultValue": true
+            },
+            {
+              "id": "true",
+              "name": "满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "false",
+              "name": "不满足",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {},
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_9",
+          "type": "math",
+          "name": "扣除一件",
+          "x": 1320,
+          "y": 1130,
+          "pins": [
+            {
+              "id": "a",
+              "name": "第一个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "b",
+              "name": "第二个数",
+              "direction": "input",
+              "dataType": "number",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "result",
+              "name": "结果",
+              "direction": "output",
+              "dataType": "number",
+              "required": false
+            }
+          ],
+          "properties": {
+            "operation": "subtract",
+            "b": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_10",
+          "type": "setTableField",
+          "name": "保存剩余数量",
+          "x": 1760,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "row",
+              "name": "数据行",
+              "direction": "input",
+              "dataType": "tableRow",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "新值",
+              "direction": "input",
+              "dataType": "number",
+              "required": false
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "tableId": "inventory_items",
+            "columnId": "quantity",
+            "columnType": "number",
+            "value": 1
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_11",
+          "type": "formatText",
+          "name": "格式化文字",
+          "x": 2190,
+          "y": 920,
+          "pins": [
+            {
+              "id": "format",
+              "name": "格式",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "{value}"
+            },
+            {
+              "id": "value",
+              "name": "输入值",
+              "direction": "input",
+              "dataType": "any",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "text",
+              "name": "文字",
+              "direction": "output",
+              "dataType": "string",
+              "required": false
+            }
+          ],
+          "properties": {
+            "format": "{value} · 已使用 1 件"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_12",
+          "type": "setUiProperty",
+          "name": "已使用 1 件",
+          "x": 2610,
+          "y": 700,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": "已使用 1 件",
+            "writeMode": "override",
+            "componentId": "inventory_part_26"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_13",
+          "type": "formatText",
+          "name": "格式化文字",
+          "x": 2190,
+          "y": 1540,
+          "pins": [
+            {
+              "id": "format",
+              "name": "格式",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": "{value}"
+            },
+            {
+              "id": "value",
+              "name": "输入值",
+              "direction": "input",
+              "dataType": "any",
+              "required": false,
+              "defaultValue": 0
+            },
+            {
+              "id": "text",
+              "name": "文字",
+              "direction": "output",
+              "dataType": "string",
+              "required": false
+            }
+          ],
+          "properties": {
+            "format": "{value} · 数量不足"
+          },
+          "collapsed": false
+        },
+        {
+          "id": "inventory_node_14",
+          "type": "setUiProperty",
+          "name": "数量不足",
+          "x": 2610,
+          "y": 1320,
+          "pins": [
+            {
+              "id": "exec_in",
+              "name": "执行",
+              "direction": "input",
+              "dataType": "exec",
+              "required": false
+            },
+            {
+              "id": "componentId",
+              "name": "界面组件",
+              "direction": "input",
+              "dataType": "component",
+              "required": false
+            },
+            {
+              "id": "value",
+              "name": "属性值",
+              "direction": "input",
+              "dataType": "string",
+              "required": false,
+              "defaultValue": ""
+            },
+            {
+              "id": "exec_out",
+              "name": "完成",
+              "direction": "output",
+              "dataType": "exec",
+              "required": false
+            }
+          ],
+          "properties": {
+            "property": "text",
+            "value": "数量不足",
+            "writeMode": "override",
+            "componentId": "inventory_part_26"
+          },
+          "collapsed": false
+        }
+      ],
+      "links": [
+        {
+          "id": "inventory_link_0",
+          "fromNodeId": "inventory_node_1",
+          "fromPinId": "exec",
+          "toNodeId": "inventory_node_2",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "inventory_link_1",
+          "fromNodeId": "inventory_node_3",
+          "fromPinId": "exec",
+          "toNodeId": "inventory_node_8",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "inventory_link_2",
+          "fromNodeId": "inventory_node_4",
+          "fromPinId": "row",
+          "toNodeId": "inventory_node_5",
+          "toPinId": "row"
+        },
+        {
+          "id": "inventory_link_3",
+          "fromNodeId": "inventory_node_4",
+          "fromPinId": "row",
+          "toNodeId": "inventory_node_6",
+          "toPinId": "row"
+        },
+        {
+          "id": "inventory_link_4",
+          "fromNodeId": "inventory_node_4",
+          "fromPinId": "row",
+          "toNodeId": "inventory_node_10",
+          "toPinId": "row"
+        },
+        {
+          "id": "inventory_link_5",
+          "fromNodeId": "inventory_node_5",
+          "fromPinId": "value",
+          "toNodeId": "inventory_node_7",
+          "toPinId": "a"
+        },
+        {
+          "id": "inventory_link_6",
+          "fromNodeId": "inventory_node_7",
+          "fromPinId": "result",
+          "toNodeId": "inventory_node_8",
+          "toPinId": "condition"
+        },
+        {
+          "id": "inventory_link_7",
+          "fromNodeId": "inventory_node_8",
+          "fromPinId": "true",
+          "toNodeId": "inventory_node_10",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "inventory_link_8",
+          "fromNodeId": "inventory_node_5",
+          "fromPinId": "value",
+          "toNodeId": "inventory_node_9",
+          "toPinId": "a"
+        },
+        {
+          "id": "inventory_link_9",
+          "fromNodeId": "inventory_node_9",
+          "fromPinId": "result",
+          "toNodeId": "inventory_node_10",
+          "toPinId": "value"
+        },
+        {
+          "id": "inventory_link_10",
+          "fromNodeId": "inventory_node_6",
+          "fromPinId": "value",
+          "toNodeId": "inventory_node_11",
+          "toPinId": "value"
+        },
+        {
+          "id": "inventory_link_11",
+          "fromNodeId": "inventory_node_11",
+          "fromPinId": "text",
+          "toNodeId": "inventory_node_12",
+          "toPinId": "value"
+        },
+        {
+          "id": "inventory_link_12",
+          "fromNodeId": "inventory_node_10",
+          "fromPinId": "exec_out",
+          "toNodeId": "inventory_node_12",
+          "toPinId": "exec_in"
+        },
+        {
+          "id": "inventory_link_13",
+          "fromNodeId": "inventory_node_6",
+          "fromPinId": "value",
+          "toNodeId": "inventory_node_13",
+          "toPinId": "value"
+        },
+        {
+          "id": "inventory_link_14",
+          "fromNodeId": "inventory_node_13",
+          "fromPinId": "text",
+          "toNodeId": "inventory_node_14",
+          "toPinId": "value"
+        },
+        {
+          "id": "inventory_link_15",
+          "fromNodeId": "inventory_node_8",
+          "fromPinId": "false",
+          "toNodeId": "inventory_node_14",
+          "toPinId": "exec_in"
+        }
+      ],
+      "exposedInputs": [],
+      "exposedOutputs": []
+    }
+  ],
+  "timelinePresets": [],
+  "minigames": [],
+  "gamePresets": [
+    {
+      "id": "inventory_preset",
+      "name": "背包与物品",
+      "description": "所有背包预设共用「背包物品」表和存档中的持有数量。可在页面蓝图的「使用一件」成功分支继续添加物品效果。",
+      "pageId": "inventory_page"
+    }
+  ],
+  "editorPages": [
+    {
+      "id": "inventory_editor",
+      "name": "背包与物品",
+      "kind": "gamePresets",
+      "presetIds": [
+        "inventory_preset"
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "id": "pkg_chapter_1hpbg6x",
+      "name": "第一章"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "pkg_scene_1hpbg6x",
+      "name": "开场",
+      "chapterId": "pkg_chapter_1hpbg6x"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pkg_start_1hpbg6x",
+      "name": "开始",
+      "sceneId": "pkg_scene_1hpbg6x",
+      "x": 40,
+      "y": 120,
+      "kind": "start",
+      "next": "pkg_passage_1hpbg6x"
+    },
+    {
+      "id": "pkg_passage_1hpbg6x",
+      "name": "第一段",
+      "sceneId": "pkg_scene_1hpbg6x",
+      "x": 300,
+      "y": 120,
+      "kind": "passage",
+      "lines": [
+        {
+          "id": "pkg_line_1hpbg6x",
+          "text": "",
+          "actions": []
+        }
+      ],
+      "next": "pkg_end_1hpbg6x"
+    },
+    {
+      "id": "pkg_end_1hpbg6x",
+      "name": "返回标题界面",
+      "sceneId": "pkg_scene_1hpbg6x",
+      "x": 580,
+      "y": 120,
+      "kind": "end"
+    }
+  ],
+  "entryId": "pkg_start_1hpbg6x",
+  "ui": {
+    "pageInterfaces": {
+      "inventory_page": {
+        "version": 1,
+        "inputs": [
+          {
+            "id": "heading",
+            "name": "背包标题",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "背包与物品"
+          },
+          {
+            "id": "exit",
+            "name": "返回按钮文字",
+            "direction": "input",
+            "dataType": "string",
+            "required": false,
+            "defaultValue": "返回剧情"
+          }
+        ],
+        "outputs": []
+      }
+    },
+    "accent": "#1b8a78",
+    "background": "#141819",
+    "textColor": "#f5f7f7",
+    "fontSize": 28,
+    "dialogueHeight": 0.27,
+    "dialogueOpacity": 0.88,
+    "components": [],
+    "customPages": [
+      {
+        "id": "inventory_page",
+        "name": "背包与物品",
+        "components": [
+          {
+            "id": "inventory_part_0",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "页面标题",
+            "kind": "panel",
+            "text": "",
+            "x": 0.065,
+            "y": 0.052,
+            "width": 0.5,
+            "height": 0.11
+          },
+          {
+            "id": "inventory_part_1",
+            "page": "custom",
+            "objectId": "inventory_part_0",
+            "name": "页面标题",
+            "kind": "text",
+            "text": "背包与物品",
+            "propertyControls": {
+              "text": {
+                "mode": "follow",
+                "stack": {
+                  "version": 1,
+                  "type": "string",
+                  "base": {
+                    "kind": "pageInput",
+                    "pageId": "inventory_page",
+                    "parameterId": "heading"
+                  }
+                }
+              }
+            },
+            "style": {
+              "fontSize": 38,
+              "textColor": "#ffe3ab",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_2",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "关闭按钮",
+            "kind": "panel",
+            "text": "",
+            "x": 0.795,
+            "y": 0.84,
+            "width": 0.14,
+            "height": 0.085
+          },
+          {
+            "id": "inventory_part_3",
+            "page": "custom",
+            "objectId": "inventory_part_2",
+            "name": "图像",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#37616a",
+              "radius": 9
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_4",
+            "page": "custom",
+            "objectId": "inventory_part_2",
+            "name": "文字",
+            "kind": "text",
+            "text": "关闭",
+            "propertyControls": {
+              "text": {
+                "mode": "follow",
+                "stack": {
+                  "version": 1,
+                  "type": "string",
+                  "base": {
+                    "kind": "pageInput",
+                    "pageId": "inventory_page",
+                    "parameterId": "exit"
+                  }
+                }
+              }
+            },
+            "style": {
+              "fontSize": 21,
+              "textColor": "#e4fffc",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_5",
+            "page": "custom",
+            "objectId": "inventory_part_2",
+            "name": "点击交互",
+            "kind": "button",
+            "text": "",
+            "skin": {
+              "hideText": true
+            },
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "textColor": "#f5f7f7",
+              "background": "#00000000",
+              "hoverBackground": "#00000000",
+              "pressedBackground": "#00000000",
+              "selectedBackground": "#00000000",
+              "disabledBackground": "#00000000"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_6",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "页面背景",
+            "kind": "panel",
+            "text": "",
+            "layer": -1,
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_7",
+            "page": "custom",
+            "objectId": "inventory_part_6",
+            "name": "页面背景",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#10262c"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_8",
+            "page": "custom",
+            "objectRoot": true,
+            "tableRepeat": {
+              "tableId": "inventory_items",
+              "gap": 13,
+              "pageSize": 3,
+              "filterFieldId": "category"
+            },
+            "name": "物品行",
+            "kind": "panel",
+            "text": "",
+            "x": 0.065,
+            "y": 0.203,
+            "width": 0.87,
+            "height": 0.176
+          },
+          {
+            "id": "inventory_part_9",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "行底色",
+            "kind": "panel",
+            "text": "",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_10",
+            "page": "custom",
+            "objectId": "inventory_part_9",
+            "name": "行底色",
+            "kind": "image",
+            "text": "",
+            "imageMode": "color",
+            "style": {
+              "background": "#1e3b41",
+              "radius": 13
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_11",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "物品图标",
+            "kind": "panel",
+            "text": "",
+            "x": 0.016,
+            "y": 0.12,
+            "width": 0.086,
+            "height": 0.756
+          },
+          {
+            "id": "inventory_part_12",
+            "page": "custom",
+            "objectId": "inventory_part_11",
+            "tableFieldId": "art",
+            "name": "物品图标",
+            "kind": "image",
+            "text": "",
+            "imageMode": "image",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_13",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "名称",
+            "kind": "panel",
+            "text": "",
+            "x": 0.121,
+            "y": 0.1,
+            "width": 0.195,
+            "height": 0.45
+          },
+          {
+            "id": "inventory_part_14",
+            "page": "custom",
+            "objectId": "inventory_part_13",
+            "tableFieldId": "title",
+            "name": "名称",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 26,
+              "textColor": "#fff5db",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_15",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "类别",
+            "kind": "panel",
+            "text": "",
+            "x": 0.121,
+            "y": 0.54,
+            "width": 0.195,
+            "height": 0.36
+          },
+          {
+            "id": "inventory_part_16",
+            "page": "custom",
+            "objectId": "inventory_part_15",
+            "tableFieldId": "category",
+            "name": "类别",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 19,
+              "textColor": "#8adac0",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_17",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "说明",
+            "kind": "panel",
+            "text": "",
+            "x": 0.32,
+            "y": 0,
+            "width": 0.38,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_18",
+            "page": "custom",
+            "objectId": "inventory_part_17",
+            "tableFieldId": "description",
+            "name": "说明",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c5dcd8",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_19",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "数量",
+            "kind": "panel",
+            "text": "",
+            "x": 0.7,
+            "y": 0.09,
+            "width": 0.11,
+            "height": 0.46
+          },
+          {
+            "id": "inventory_part_20",
+            "page": "custom",
+            "objectId": "inventory_part_19",
+            "tableFieldId": "quantity",
+            "name": "数量",
+            "kind": "text",
+            "text": "新的文字",
+            "style": {
+              "fontSize": 29,
+              "textColor": "#ffe3ab",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_21",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "数量标签",
+            "kind": "panel",
+            "text": "",
+            "x": 0.7,
+            "y": 0.54,
+            "width": 0.11,
+            "height": 0.36
+          },
+          {
+            "id": "inventory_part_22",
+            "page": "custom",
+            "objectId": "inventory_part_21",
+            "name": "数量标签",
+            "kind": "text",
+            "text": "持有",
+            "style": {
+              "fontSize": 18,
+              "textColor": "#c5dcd8",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_23",
+            "page": "custom",
+            "objectRoot": true,
+            "parentId": "inventory_part_8",
+            "name": "使用一件",
+            "kind": "panel",
+            "text": "",
+            "x": 0.836,
+            "y": 0.25,
+            "width": 0.135,
+            "height": 0.5
+          },
+          {
+            "id": "inventory_part_24",
+            "page": "custom",
+            "objectId": "inventory_part_23",
+            "name": "使用一件",
+            "kind": "button",
+            "text": "使用",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 21,
+              "textColor": "#142f2f",
+              "background": "#96e1bd",
+              "hoverBackground": "#c3f7d9",
+              "radius": 9,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_25",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "使用提示",
+            "kind": "panel",
+            "text": "",
+            "x": 0.065,
+            "y": 0.825,
+            "width": 0.3,
+            "height": 0.115
+          },
+          {
+            "id": "inventory_part_26",
+            "page": "custom",
+            "objectId": "inventory_part_25",
+            "name": "使用提示",
+            "kind": "text",
+            "text": "每次使用 1 件",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#ffe3ab",
+              "align": "left"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_27",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "当前类别",
+            "kind": "panel",
+            "text": "",
+            "x": 0.635,
+            "y": 0.067,
+            "width": 0.16,
+            "height": 0.085
+          },
+          {
+            "id": "inventory_part_28",
+            "page": "custom",
+            "objectId": "inventory_part_27",
+            "tableControl": {
+              "ownerId": "inventory_part_8",
+              "role": "filterLabel"
+            },
+            "name": "当前类别",
+            "kind": "text",
+            "text": "当前类别",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c5dcd8",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_29",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "切换类别",
+            "kind": "panel",
+            "text": "",
+            "x": 0.795,
+            "y": 0.067,
+            "width": 0.14,
+            "height": 0.085
+          },
+          {
+            "id": "inventory_part_30",
+            "page": "custom",
+            "objectId": "inventory_part_29",
+            "tableControl": {
+              "ownerId": "inventory_part_8",
+              "role": "filter"
+            },
+            "name": "切换类别",
+            "kind": "button",
+            "text": "切换类别",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 21,
+              "textColor": "#edfffb",
+              "disabledTextColor": "#8dabaf",
+              "background": "#2b4d54",
+              "hoverBackground": "#406972",
+              "disabledBackground": "#1b3339",
+              "radius": 9,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_31",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "上一页",
+            "kind": "panel",
+            "text": "",
+            "x": 0.37,
+            "y": 0.84,
+            "width": 0.105,
+            "height": 0.085
+          },
+          {
+            "id": "inventory_part_32",
+            "page": "custom",
+            "objectId": "inventory_part_31",
+            "tableControl": {
+              "ownerId": "inventory_part_8",
+              "role": "previous"
+            },
+            "name": "上一页",
+            "kind": "button",
+            "text": "上一页",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 21,
+              "textColor": "#edfffb",
+              "disabledTextColor": "#8dabaf",
+              "background": "#2b4d54",
+              "hoverBackground": "#406972",
+              "disabledBackground": "#1b3339",
+              "radius": 9,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_33",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "显示范围",
+            "kind": "panel",
+            "text": "",
+            "x": 0.475,
+            "y": 0.84,
+            "width": 0.16,
+            "height": 0.085
+          },
+          {
+            "id": "inventory_part_34",
+            "page": "custom",
+            "objectId": "inventory_part_33",
+            "tableControl": {
+              "ownerId": "inventory_part_8",
+              "role": "range"
+            },
+            "name": "显示范围",
+            "kind": "text",
+            "text": "显示范围",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c5dcd8",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_35",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "下一页",
+            "kind": "panel",
+            "text": "",
+            "x": 0.635,
+            "y": 0.84,
+            "width": 0.105,
+            "height": 0.085
+          },
+          {
+            "id": "inventory_part_36",
+            "page": "custom",
+            "objectId": "inventory_part_35",
+            "tableControl": {
+              "ownerId": "inventory_part_8",
+              "role": "next"
+            },
+            "name": "下一页",
+            "kind": "button",
+            "text": "下一页",
+            "hoverSoundId": null,
+            "clickSoundId": null,
+            "style": {
+              "fontSize": 21,
+              "textColor": "#edfffb",
+              "disabledTextColor": "#8dabaf",
+              "background": "#2b4d54",
+              "hoverBackground": "#406972",
+              "disabledBackground": "#1b3339",
+              "radius": 9,
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          },
+          {
+            "id": "inventory_part_37",
+            "page": "custom",
+            "objectRoot": true,
+            "name": "空列表提示",
+            "kind": "panel",
+            "text": "",
+            "x": 0.065,
+            "y": 0.46,
+            "width": 0.87,
+            "height": 0.085
+          },
+          {
+            "id": "inventory_part_38",
+            "page": "custom",
+            "objectId": "inventory_part_37",
+            "tableControl": {
+              "ownerId": "inventory_part_8",
+              "role": "empty"
+            },
+            "name": "空列表提示",
+            "kind": "text",
+            "text": "此类别暂无物品",
+            "style": {
+              "fontSize": 21,
+              "textColor": "#c5dcd8",
+              "align": "center"
+            },
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 1
+          }
+        ],
+        "background": "#10262c",
+        "modal": true
+      }
+    ]
+  }
+}
