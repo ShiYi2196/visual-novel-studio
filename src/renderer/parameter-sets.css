@@ -89,8 +89,77 @@
 /* A set without selectable parameters (e.g. only built-in settings) uses the full width. */
 .parameter-set-body.parameter-set-body-single { grid-template-columns: minmax(0, 1fr); }
 .parameter-set-body-single .parameter-set-main { padding-inline: max(22px, calc((100% - 900px) / 2)); }
-.parameter-builtin-row em { margin-left: 8px; font-style: normal; font-size: 10px; color: var(--editor-muted, var(--muted)); }
-.parameter-builtin-row.is-hidden-setting > span:first-child { opacity: .65; }
+/* The row selection and menu visibility are independent keyboard targets. */
+.preference-table-header, .parameter-builtin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(80px, 29%, 148px) 68px;
+  align-items: center;
+  font-size: 12px;
+  min-height: 32px;
+}
+.preference-table-header { color: var(--muted); border-bottom: 1px solid var(--border); }
+.preference-table-header > :first-child { padding-left: 8px; }
+.preference-table-header > :last-child { text-align: center; }
+.preference-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 8px;
+  color: var(--editor-panel-text);
+  background: var(--editor-panel);
+  font-size: 12px;
+  font-weight: 600;
+}
+.preference-group h3 svg { color: var(--editor-muted); }
+.preference-group + header { margin-top: 12px; }
+.parameter-builtin-row { border-bottom: 1px solid var(--border); }
+.parameter-builtin-row > button {
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+}
+.parameter-builtin-row > [data-builtin-preference] {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  text-align: left;
+}
+.parameter-builtin-row > [data-builtin-preference] > span:first-child { padding: 5px 8px 5px 16px; }
+.parameter-builtin-row > [data-builtin-preference] > span:last-child { font-variant-numeric: tabular-nums; }
+.parameter-builtin-row:has(.selected) { background: var(--editor-selection); }
+.parameter-builtin-row > button.selected { box-shadow: inset 3px 0 var(--editor-accent); }
+.parameter-builtin-row .preference-visibility {
+  display: grid;
+  place-items: center;
+  color: var(--editor-muted);
+  cursor: pointer;
+}
+.parameter-builtin-row .preference-visibility[aria-pressed=false] { color: var(--editor-text); }
+.parameter-builtin-row .preference-visibility:hover { color: var(--editor-accent); }
+.parameter-builtin-row:has([aria-pressed=false].preference-visibility) > [data-builtin-preference]:not(.selected) { color: var(--editor-muted); }
+.preference-detail > header { flex-wrap: wrap; align-items: center; }
+.preference-detail > header > div { min-width: 0; flex: 1 1 15em; }
+.preference-detail > header > button { flex: none; }
+.preference-detail > .parameter-detail-section { padding-block: 16px; margin: 0; border-top: 1px solid var(--border); }
+.preference-detail .parameter-help { margin: 6px 0 0; overflow-wrap: anywhere; }
+.preference-detail .field { margin-bottom: 0; }
+.preference-detail .field-label { font-size: 12px; overflow-wrap: anywhere; }
+.preference-detail .parameter-default-control > select:only-child { grid-column: 1 / -1; max-width: 230px; }
+.preference-detail .parameter-default-control > small { font-size: 12px; color: var(--muted); }
+.preference-range-heading { display: flex; gap: 6px 16px; align-items: baseline; flex-wrap: wrap; margin-bottom: 12px; }
+.preference-range-heading h3 { margin: 0; }
+.preference-range-heading > span { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); overflow-wrap: anywhere; }
+.preference-display-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; }
+.preference-detail .parameter-range-fields { align-items: end; }
+.preference-detail .parameter-range-fields input { min-width: 0; }
+@media (max-width: 760px) {
+  .preference-table-header, .parameter-builtin-row { grid-template-columns: minmax(0, 1fr) 76px 56px; }
+  .parameter-builtin-row > [data-builtin-preference] > span:first-child { padding-left: 6px; }
+}
 .parameter-name-input { display: grid; gap: 5px; min-width: 0; }
 .parameter-name-input input { width: 100%; min-width: 0; }
 .parameter-name-input small { color: var(--danger, #d56a65); font-size: 11px; }
