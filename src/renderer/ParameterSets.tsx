@@ -1,8 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { ArrowLeft, ExternalLink, Eye, EyeOff, FolderCog, MessageSquare, Monitor, Plus, Search, SlidersHorizontal, Trash2, Volume2, X } from 'lucide-react';
-import type { Project, Variable } from '../core/model';
-import { convertPlayerSettingsToGameRuntime, gameRuntimeBuiltinFields, unboundPlayerPreferences } from '../core/game-runtime';
-import { addParameter, addParameterSet, builtinParameterSets, changeParameterSetDefaults, copyParameter, copyParameterSet, gameParametersId, moveParameter, parameterAssignment, parameterDisplayValue, parameterKindNames, parameterNameProblem, parameterValueText, parameterSetDefaults, parameterSetFor, parameterSets, parameterTypeName, pasteParameter, type ParameterKind, removeParameterSet, renameParameterSet, storyParametersId, type ParameterClipboard } from '../core/parameter-sets';
+import { ArrowLeft, ExternalLink, Eye, EyeOff, FolderCog, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { parameterAssetKinds, variableAssetKind, type Project, type Variable } from '../core/model';
+import { convertPlayerSettingsToGameRuntime, unboundPlayerPreferences } from '../core/game-runtime';
+import { addParameter, addParameterSet, builtinParameterSets, changeParameterSetDefaults, copyParameter, copyParameterSet, gameParametersId, moveParameter, parameterAssignment, parameterDisplayValue, parameterKindNames, parameterNameProblem, parameterValueText, parameterSetDefaults, parameterSetFor, parameterSets, parameterTypeNames, pasteParameter, type ParameterKind, removeParameterSet, renameParameterSet, scalarParameterTypes, storyParametersId, type ParameterClipboard } from '../core/parameter-sets';
 import { changeParameterKind, removeParameter, renameParameter, type ParameterUsage, type ParameterUsageEntry } from '../core/parameter-usages';
 import { sceneTriggerProtection } from '../core/scene-world';
 import { completionScore } from '../core/text-completion';
@@ -28,12 +28,6 @@ type Target = { kind: 'set' | 'variable'; id: string };
 type SceneTarget = { projectId: string; sceneId: string; objectId?: string; prefabId?: string };
 const SceneWorldDialog = lazyWorkspace('场景布置', () => import('./SceneWorldDialog').then(module => module.SceneWorldDialog), 'overlay', props => props.close());
 const noVariables: Variable[] = [];
-const preferenceGroups = [
-  { name: '对话与播放', Icon: MessageSquare, keys: gameRuntimeBuiltinFields.dialogueSettings },
-  { name: '音量', Icon: Volume2, keys: [...gameRuntimeBuiltinFields.audioSettings, ...gameRuntimeBuiltinFields.characterVolume] },
-  { name: '窗口', Icon: Monitor, keys: gameRuntimeBuiltinFields.windowSettings },
-];
-const preferenceOrder = preferenceGroups.flatMap(group => group.keys);
 let sharedClipboard: ParameterClipboard | undefined;
 
 export function ParameterSets({ project, commit, assetUrl, resource, select, openUi, onActiveSelection, initialSetId, locate: locateExternal }: { initialSetId?: string; project: Project; commit: Commit; assetUrl: AssetUrl; resource?: ResourceSelection; select: (resource: ResourceSelection) => void; openUi?: (id: string, pageId?: string) => void; onActiveSelection?: (selection?: { setId: string; variableId?: string }) => void; locate?: (usage: ParameterUsage) => void }) {
@@ -63,7 +57,7 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
   const [selectedPreference, setSelectedPreference] = useState<PlayerPreference>();
   const [focusedSetId, setFocusedSetId] = useState<string>();
   const [clipboard, setClipboard] = useState(sharedClipboard);
-  const [context, setContext] = useState<{ x: number; y: number; target?: Target; move?: boolean }>();
+  const [context, setContext] = useState<{ x: number; y: number; target?: Target; submenu?: 'move' | 'assets' }>();
   const [renaming, setRenaming] = useState<{ target: Target; name: string }>();
   const [changing, setChanging] = useState<ParameterChange>();
   const [sceneTarget, setSceneTarget] = useState<SceneTarget>();
@@ -105,7 +99,7 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
   const set = setId ? setsById.get(setId) : undefined, selected = selectedId ? byId.get(selectedId) : undefined;
   const filter = query.trim();
   const matches = (name: string) => !filter || completionScore(name, filter) > 0;
-  const preferenceKeys = useMemo(() => unboundPlayerPreferences(project, preferenceOrder), [project.gameRuntime, project.ui.customPages]);
+  const preferenceKeys = useMemo(() => unboundPlayerPreferences(project), [project.gameRuntime, project.ui.customPages]);
   const preferenceDetails = useMemo(() => new Map(preferenceKeys.map(key => [key, preferenceInfo(project, key)])), [preferenceKeys, project.playerDefaults, project.playerPreferenceSettings]);
   const matchingPreferences = useMemo(() => preferenceKeys.filter(key => {
     const name = preferenceDetails.get(key)!.name;
@@ -153,9 +147,9 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
       workspace.current?.querySelector<HTMLElement>('.parameter-table [data-parameter-id].selected')?.scrollIntoView({ block: 'nearest' });
     }
   }, [set?.id, selectedVariableId]);
-  const edit = (change: (variable: Variable) => void) => {
+  const edit = (change: (variable: Variable) => void, options?: Parameters<Commit>[2]) => {
     const id = displayedVariable?.id;
-    if (id) commit('编辑参数 ' + id, draft => { const variable = draft.variables.find(variable => variable.id === id); if (variable) change(variable); });
+    if (id) commit('编辑参数 ' + id, draft => { const variable = draft.variables.find(variable => variable.id === id); if (variable) change(variable); }, options);
   };
   const chooseVariable = (id: string) => {
     setSelectedPreference(undefined); setSelectedId(id);
@@ -201,7 +195,13 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
   }, []);
   // Built-in settings are rows of the game settings set, shown before its custom parameters.
   const preferenceText = (key: PlayerPreference) => { const info = preferenceDetails.get(key)!; return typeof info.initial === 'number' ? formatNumber(info.initial, info) : parameterValueText(info.initial); };
-  const add = (type: ParameterKind) => attempt(() => { if (!set) return; let id = ''; commit('添加参数', draft => { id = addParameter(draft, set.id, type); }); setQuery(''); chooseVariable(id); });
+  const add = (type: ParameterKind) => attempt(() => {
+    if (!set) return;
+    let id = '';
+    if (commit('添加参数', draft => { id = addParameter(draft, set.id, type); }, { separate: true }) === false) return;
+    setQuery('');
+    chooseVariable(id);
+  });
   const newSet = () => setCreating(true);
   const convertSettings = () => attempt(() => {
     if (commit('将游戏设置转为普通参数', draft => { convertPlayerSettingsToGameRuntime(draft); }, { separate: true }) === false) return;
@@ -296,7 +296,8 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
   const menuActions = (): ParameterMenuAction[] => {
     const target = context?.target;
     const variable = target?.kind === 'variable' ? byId.get(target.id) : undefined;
-    if (context?.move && variable) {
+    if (context?.submenu === 'assets') return parameterAssetKinds.map(kind => ({ label: parameterKindNames[kind], run: () => add(kind) }));
+    if (context?.submenu === 'move' && variable) {
       const currentId = parameterSetFor(project, variable).id;
       const boundToTrigger = !!sceneTriggerProtection(project, variable.id);
       return sets.map(destination => ({
@@ -313,11 +314,12 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
       if (target.kind === 'variable') actions.push({ label: '剪切', shortcut: 'Ctrl+X', separator: true, run: () => copy(target, true) });
       actions.push({ label: '复制', shortcut: 'Ctrl+C', separator: target.kind === 'set', disabled: gameValue, run: () => copy(target) });
     } else if (set) {
-      for (const type of ['number', 'boolean', 'string', 'image', 'audio', 'video'] as const) actions.push({ label: '新建' + parameterKindNames[type] + '参数', separator: type === 'image', run: () => add(type) });
+      for (const type of scalarParameterTypes) actions.push({ label: '新建' + parameterTypeNames[type] + '参数', run: () => add(type) });
+      actions.push({ label: '新建素材引用…', run: () => setContext({ ...context!, submenu: 'assets' }) });
     } else actions.push({ label: '新建参数集', run: () => newSet() });
     actions.push({ label: '粘贴', shortcut: 'Ctrl+V', disabled: !canPaste, run: () => paste() });
     if (target?.kind === 'variable') {
-      actions.push({ label: '移至参数集…', separator: true, run: () => setContext({ ...context!, move: true }) });
+      actions.push({ label: '移至参数集…', separator: true, run: () => setContext({ ...context!, submenu: 'move' }) });
       actions.push({ label: '复制文本引用', run: () => copyReference(target.id) });
     }
     if (target) actions.push({ label: target.kind === 'set' ? '移除分组（保留参数）' : '删除参数', shortcut: 'Delete', separator: true, danger: true, disabled: target.kind === 'set' && builtinParameterSets.some(set => set.id === target.id), run: () => remove(target) });
@@ -326,7 +328,12 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
   return <div className="parameter-sets-workspace" ref={workspace} tabIndex={-1} onKeyDown={shortcuts} inert={!!renaming || !!changing || creating}>
     <div className="workspace-toolbar">{set && <button className="small-button" onClick={() => setSetId(undefined)}><ArrowLeft size={14} />参数集</button>}<SlidersHorizontal size={15} /><strong>{set?.name ?? '参数集'}</strong>
       <div className="search library-search"><Search size={14} aria-hidden="true" /><input ref={search} aria-label="搜索参数集或参数" value={query} placeholder={set ? '搜索参数…' : '搜索参数集或参数…'} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && query && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); clearSearch(); } }} />{query && <IconButton title="清除搜索" onClick={clearSearch}><X size={13} /></IconButton>}</div><div className="spacer" />
-      {!set ? <button className="primary small-button" onClick={newSet}><Plus size={14} />新建参数集</button> : <div className="segmented parameter-add-kinds">{(['number', 'boolean', 'string'] as const).map(type => <button key={type} onClick={() => add(type)}><Plus size={12} />{parameterKindNames[type]}</button>)}<ToolbarMenu label="素材">{(['image', 'audio', 'video'] as const).map(type => <button key={type} type="button" onClick={() => add(type)}><Plus size={12} />{parameterKindNames[type]}</button>)}</ToolbarMenu></div>}
+      {!set ? <button className="primary small-button" onClick={newSet}><Plus size={14} />新建参数集</button> : <div className="segmented parameter-add-kinds">
+        {scalarParameterTypes.map(type => <button key={type} onClick={() => add(type)}><Plus size={12} />{parameterTypeNames[type]}</button>)}
+        <ToolbarMenu label={parameterTypeNames.asset}>
+          {parameterAssetKinds.map(kind => <button key={kind} type="button" onClick={() => add(kind)}><Plus size={12} />{parameterKindNames[kind]}</button>)}
+        </ToolbarMenu>
+      </div>}
     </div>
     {!set ? <div className="parameter-set-cards" onContextMenu={showContext}>{visibleSets.map(set => {
       const memberSearch = filter && !matches(set.name);
@@ -356,38 +363,38 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
           </div>}
         </section>
         {variables.length + preferences.length > 0 ? <div className="parameter-table">
-          {preferences.length > 0 && <div className="preference-table-header">
-            <span>内置设置</span><span>初始值</span><span title="是否显示在玩家的默认设置菜单中">菜单显示</span>
-          </div>}
-          {preferenceGroups.map(({ name, Icon, keys }) => {
-            const rows = keys.filter(key => preferences.includes(key));
-            if (!rows.length) return null;
-            return <section key={name} className="preference-group" aria-label={name}>
-              <h3><Icon size={14} aria-hidden="true" />{name}</h3>
-              {rows.map(key => {
-                const info = preferenceDetails.get(key)!;
-                const value = preferenceText(key);
-                const selected = shownPreference === key;
-                const VisibilityIcon = info.visible ? Eye : EyeOff;
-                return <div key={key} className="parameter-builtin-row" onFocus={() => choosePreference(key)}>
-                  <button type="button" data-builtin-preference={key} aria-pressed={selected}
-                    className={selected ? 'selected' : ''} onClick={() => choosePreference(key)}>
-                    <span title={info.name}>{info.name}{!info.visible && <span className="visually-hidden">不在菜单显示</span>}</span>
-                    <span title={value}>{value}</span>
-                  </button>
-                  <button type="button" className="preference-visibility" aria-label={'在默认菜单显示' + info.name}
-                    aria-pressed={info.visible} title={(info.visible ? '从默认设置菜单隐藏' : '在默认设置菜单显示') + '“' + info.name + '”'}
-                    onClick={() => setPreferenceMenuVisible(commit, key, !info.visible)}>
-                    <VisibilityIcon size={15} aria-hidden="true" />
-                  </button>
-                </div>;
-              })}
-            </section>;
+          {preferences.length > 0 && <header className="preference-table-header">
+            <span>内置设置</span><span>类型</span><span>初始值</span><span title="是否显示在玩家的默认设置菜单中">菜单显示</span>
+          </header>}
+          {preferences.map(key => {
+            const info = preferenceDetails.get(key)!;
+            const value = preferenceText(key);
+            const selected = shownPreference === key;
+            const VisibilityIcon = info.visible ? Eye : EyeOff;
+            return <div key={key} className="parameter-builtin-row" onFocus={() => choosePreference(key)}>
+              <button type="button" data-builtin-preference={key} aria-pressed={selected}
+                className={selected ? 'selected' : ''} onClick={() => choosePreference(key)}>
+                <span title={info.name}>{info.name}{!info.visible && <span className="visually-hidden">不在菜单显示</span>}</span>
+                <small>{parameterTypeNames[info.type]}</small>
+                <span title={value}>{value}</span>
+              </button>
+              <button type="button" className="preference-visibility" aria-label={'在默认菜单显示' + info.name}
+                aria-pressed={info.visible} title={(info.visible ? '从默认设置菜单隐藏' : '在默认设置菜单显示') + '“' + info.name + '”'}
+                onClick={() => setPreferenceMenuVisible(commit, key, !info.visible)}>
+                <VisibilityIcon size={15} aria-hidden="true" />
+              </button>
+            </div>;
           })}
           {variables.length > 0 && <header><span>{preferences.length ? '自定义参数' : '参数名称'}</span><span>类型</span><span>初始值</span><span>保存方式</span></header>}
           {variables.map(variable => {
             const value = parameterDisplayValue(project, variable);
-            return <button key={variable.id} data-parameter-id={variable.id} draggable onDragStart={event => dragProjectParameter(event, project, variable)} aria-pressed={displayedVariable?.id === variable.id} className={`${displayedVariable?.id === variable.id ? 'selected' : ''} ${clipboard?.kind === 'variable' && clipboard.cut && clipboard.variable.id === variable.id ? 'is-cut' : ''}`} onFocus={() => chooseVariable(variable.id)} onClick={() => chooseVariable(variable.id)}><span title={variable.name}>{variable.name}</span><small>{parameterTypeName(variable)}</small><span title={value}>{value}</span><small>{variable.source ? '游戏提供 · 只读' : variable.persistent ? '保存在本机' : '随存档保存'}</small></button>;
+            const asset = variableAssetKind(variable);
+            return <button key={variable.id} data-parameter-id={variable.id} draggable onDragStart={event => dragProjectParameter(event, project, variable)} aria-pressed={displayedVariable?.id === variable.id} className={`${displayedVariable?.id === variable.id ? 'selected' : ''} ${clipboard?.kind === 'variable' && clipboard.cut && clipboard.variable.id === variable.id ? 'is-cut' : ''}`} onFocus={() => chooseVariable(variable.id)} onClick={() => chooseVariable(variable.id)}>
+              <span title={variable.name}>{variable.name}</span>
+              <small className="parameter-row-type">{parameterTypeNames[variable.type]}{asset && <span>{parameterKindNames[asset]}</span>}</small>
+              <span title={value}>{value}</span>
+              <small>{variable.source ? '游戏提供 · 只读' : variable.persistent ? '保存在本机' : '随存档保存'}</small>
+            </button>;
           })}
         </div> : <Empty title={filter ? '没有匹配的参数' : managedPreferences.length ? '内置设置由常驻组件管理' : '这个参数集还没有参数'}>{filter ? <button type="button" className="small-button" onClick={clearSearch}>清除搜索</button> : <><p>添加数值、开关、文字或素材参数。当前台词等只读值可在属性来源和蓝图的“游戏数据”中直接选择。</p><button type="button" className="small-button" onClick={() => add('number')}>添加第一个数值参数</button></>}</Empty>}
         {!builtinParameterSets.some(item => item.id === set.id) && <button className="small-button danger-text" onClick={() => remove({ kind: 'set', id: set.id })}><Trash2 size={13} />移除分组并将参数移至故事状态</button>}
@@ -395,18 +402,19 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
       {shownPreference ? <PreferenceDetails key={shownPreference} project={project} preference={shownPreference} commit={commit} onNameChange={name => clearQueryIfPreferenceRenamedOut(shownPreference, name)} /> : displayedVariable ? <ParameterDetails key={displayedVariable.id} project={project} variable={displayedVariable} edit={edit} commit={commit} onRename={name => { commit('重命名参数', draft => renameParameter(draft, displayedVariable.id, name), { separate: true }); clearQueryIfRenamedOut({ kind: 'variable', id: displayedVariable.id }, name); }} move={next => move(displayedVariable.id, next)} remove={() => setChanging({ id: displayedVariable.id })} changeKind={kind => setChanging({ id: displayedVariable.id, kind })} openUi={openUi} locate={locate} copyReference={() => copyReference(displayedVariable.id)} /> : (hasVariables || preferences.length > 0) && <aside className="parameter-detail parameter-detail-empty"><SlidersHorizontal size={28} /><h2>选择一个参数</h2><p>参数的初始值、保存方式和引用位置会显示在这里。</p></aside>}
     </div>}
     <div className="parameter-status" role="status">{notice || (shownPreference ? '↑ ↓ 切换设置 · 点击眼睛切换默认菜单显示 · Ctrl+Z 撤销 · Ctrl+S 保存' : '右键打开操作菜单 · F2 重命名 · Ctrl+D 创建副本 · Ctrl+Z 撤销')}</div>
-    {context && <ParameterContextMenu key={`${context.x}:${context.y}:${!!context.move}`} x={context.x} y={context.y} actions={menuActions()} close={closeContext} />}
+    {context && <ParameterContextMenu key={`${context.x}:${context.y}:${context.submenu ?? ''}`} x={context.x} y={context.y} actions={menuActions()} close={closeContext}
+      label={context.submenu === 'assets' ? '素材种类' : undefined} />}
     {renaming && <ParameterRenameDialog title={'重命名' + (renaming.target.kind === 'set' ? '参数集' : '参数')} name={renaming.name} error={nameError} setName={name => { setRenaming({ ...renaming, name }); setNameError(''); }} close={() => setRenaming(undefined)} submit={submitName} />}
     {creating && <ParameterSetCreateDialog project={project} close={() => setCreating(false)} create={(name, defaults) => {
       let id = ''; commit('新建参数集', draft => { id = addParameterSet(draft, name, 'story', defaults); }, { separate: true });
       setCreating(false); openSet(id); setNotice('参数集已创建，可用 Ctrl+Z 撤销。');
     }} />}
-    {changing && <ParameterChangeDialog project={project} change={changing} close={() => setChanging(undefined)} locate={locate} restoreFocus={restoreDeletedFocus} apply={replacement => {
+    {changing && <ParameterChangeDialog project={project} change={changing} close={() => setChanging(undefined)} locate={locate} restoreFocus={restoreDeletedFocus} apply={({ kind, replacement }) => {
       const index = variables.findIndex(variable => variable.id === changing.id);
       const nextVariable = variables[index + 1] ?? variables[index - 1];
       const nextPreference = !nextVariable ? preferences.at(-1) : undefined;
-      const accepted = commit(changing.kind ? '更改参数类型' : replacement ? '替换引用并删除参数' : '删除参数', draft => {
-        if (changing.kind) changeParameterKind(draft, changing.id, changing.kind);
+      const accepted = commit(kind ? '更改参数类型' : replacement ? '替换引用并删除参数' : '删除参数', draft => {
+        if (kind) changeParameterKind(draft, changing.id, kind);
         else removeParameter(draft, changing.id, replacement);
       }, { separate: true });
       if (accepted === false) throw new Error('当前无法修改参数，请稍后重试。');

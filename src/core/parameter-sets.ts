@@ -48,9 +48,14 @@ export function parameterRange(variable: Variable) {
   const max = variable.setting?.max ?? Math.max(100, Number(variable.initial) || 0);
   return { min, max, step: variable.setting?.step ?? 1 };
 }
-/** One choice per author-facing parameter kind: scalar types plus media kinds. */
-export type ParameterKind = 'number' | 'boolean' | 'string' | ParameterAssetKind;
-export const parameterKindNames: Record<ParameterKind, string> = { number: '数值', boolean: '开关', string: '文字', image: '图片', audio: '音频', video: '视频' };
+export const scalarParameterTypes = ['number', 'boolean', 'string'] as const;
+export const parameterTypeNames: Record<Variable['type'], string> = { number: '数值', boolean: '开关', string: '文字', asset: '素材引用' };
+/** Creation and binding compatibility also need the media kind of an asset reference. */
+export type ParameterKind = typeof scalarParameterTypes[number] | ParameterAssetKind;
+export const parameterKindNames: Record<ParameterKind, string> = {
+  number: parameterTypeNames.number, boolean: parameterTypeNames.boolean, string: parameterTypeNames.string,
+  image: '图片', audio: '音频', video: '视频',
+};
 export function parameterKind(variable: Pick<Variable, 'type' | 'assetKind'>): ParameterKind {
   return variableAssetKind(variable) ?? variable.type as Exclude<Variable['type'], 'asset'>;
 }

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { Project } from '../core/model';
 import { displayScale, formatNumber, playerPreferences, preferenceInfo, preferenceInRange, preferenceRangeProblem, type PlayerPreference } from '../core/preferences';
-import { parameterKindNames } from '../core/parameter-sets';
+import { parameterTypeNames } from '../core/parameter-sets';
 import type { Commit } from './editor';
 import { Field } from './components';
 import { NumberInput } from './NumberInput';
 import { ParameterDefaultInput } from './ParameterDefaultInput';
+import { ParameterNumberDisplayFields } from './ParameterNumberDisplayFields';
 
 type Own = NonNullable<NonNullable<Project['playerPreferenceSettings']>[PlayerPreference]>;
 const shownNumber = (value: number) => +value.toFixed(6);
@@ -32,8 +33,8 @@ export function PreferenceDetails({ project, preference, commit, onNameChange }:
   const own = project.playerPreferenceSettings?.[preference];
   const [rangeError, setRangeError] = useState('');
   const scale = displayScale(info), number = base.type === 'number', unit = info.display === 'percent' ? '%' : info.unit;
-  const changeOwn = (label: string, change: (own: Own, draft: Project) => void) =>
-    commit(label, draft => updatePreference(draft, preference, change));
+  const changeOwn = (label: string, change: (own: Own, draft: Project) => void, options?: Parameters<Commit>[2]) =>
+    commit(label, draft => updatePreference(draft, preference, change), options);
   const setRange = (key: 'min' | 'max' | 'step', typed: number) => {
     if (!Number.isFinite(typed)) return;
     const value = typed / scale, range = { min: info.min, max: info.max, step: info.step, [key]: value };
@@ -65,7 +66,7 @@ export function PreferenceDetails({ project, preference, commit, onNameChange }:
   };
   return <aside className="parameter-detail preference-detail" aria-label="内置设置" data-preference={preference}>
     <header>
-      <div><small>内置游戏设置 · {parameterKindNames[base.type]} · 保存在本机</small><h2>{info.name}</h2></div>
+      <div><small>内置游戏设置 · {parameterTypeNames[base.type]} · 保存在本机</small><h2>{info.name}</h2></div>
       <button type="button" className="small-button" aria-label="恢复这一项的默认设置" title="恢复这项设置的初始值、名称、菜单显示和范围"
         disabled={!own && project.playerDefaults?.[preference] === undefined} onClick={reset}>
         <RotateCcw size={13} />恢复默认
@@ -77,6 +78,15 @@ export function PreferenceDetails({ project, preference, commit, onNameChange }:
           onChange={value => commit('游戏设置默认值 ' + base.name, draft => { draft.playerDefaults = { ...draft.playerDefaults, [preference]: value }; })} />
       </Field>
       {base.help && <p className="parameter-help">{preference === 'textSpeed' ? (info.min === 0 ? '每秒显示的字数，填 0 可立即显示整句。' : '每秒显示的字数。') : base.help}</p>}
+      {number && <div className="preference-number-display">
+        <ParameterNumberDisplayFields display={info.display} unit={info.unit}
+          onDisplayChange={display => changeOwn('游戏设置显示方式', next => {
+            next.display = display === (base.display ?? 'number') ? undefined : display;
+          }, { separate: true })}
+          onUnitChange={unit => changeOwn('游戏设置单位', next => {
+            next.unit = unit === (base.unit ?? '') ? undefined : unit;
+          })} />
+      </div>}
     </section>
     {number && <section className="parameter-detail-section">
       <div className="preference-range-heading">
@@ -96,27 +106,14 @@ export function PreferenceDetails({ project, preference, commit, onNameChange }:
       <p className="parameter-help">步长决定玩家每次调节的幅度。{preference === 'textSpeed' && info.min === 0 && '游戏内滑条最右端为立即显示。'}</p>
     </section>}
     <section className="parameter-detail-section">
-      <h3>菜单与显示</h3>
-      <div className="preference-display-fields">
-        <Field label="显示名称" hint={'用于设置菜单和蓝图。留空时显示“' + base.name + '”。'}>
-          <input aria-label="显示名称" maxLength={40} placeholder={base.name} value={own?.name ?? ''} onChange={event => {
-            const name = event.target.value;
-            changeOwn('游戏设置名称', next => { next.name = name.trim() ? name : undefined; });
-            onNameChange(name.trim() || base.name);
-          }} />
-        </Field>
-        {number && (base.limit?.max === 1 ? <Field label="显示方式">
-          <select aria-label="显示方式" value={info.display ?? 'number'} onChange={event => {
-            const display = event.target.value as 'number' | 'percent';
-            changeOwn('游戏设置显示方式', next => { next.display = display === base.display ? undefined : display; });
-          }}><option value="percent">百分比</option><option value="number">小数（0～1）</option></select>
-        </Field> : <Field label="单位">
-          <input aria-label="单位" maxLength={12} placeholder={base.unit} value={own?.unit ?? base.unit ?? ''} onChange={event => {
-            const typed = event.target.value;
-            changeOwn('游戏设置单位', next => { next.unit = typed === base.unit ? undefined : typed; });
-          }} />
-        </Field>)}
-      </div>
+      <h3>默认设置菜单</h3>
+      <Field label="显示名称" hint={'用于设置菜单和蓝图。留空时显示“' + base.name + '”。'}>
+        <input aria-label="显示名称" maxLength={40} placeholder={base.name} value={own?.name ?? ''} onChange={event => {
+          const name = event.target.value;
+          changeOwn('游戏设置名称', next => { next.name = name.trim() ? name : undefined; });
+          onNameChange(name.trim() || base.name);
+        }} />
+      </Field>
       <Field label="显示在默认设置菜单">
         <input type="checkbox" aria-label="显示在默认设置菜单" checked={info.visible}
           onChange={event => setPreferenceMenuVisible(commit, preference, event.target.checked)} />

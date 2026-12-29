@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Page } from '@playwright/test';
 import { createProject, projectSchema } from '../src/core/model';
 import { playerPreferenceKeys } from '../src/core/preferences';
+import { parseProject } from '../src/desktop/project-store';
 import { launchDesktopFixture } from './lib/desktop-fixture';
+import { readSavedProjectSource } from './lib/saved-project-data';
+import { saveWorkbenchProject } from './lib/ui-design-controls';
 import { cleanVerificationDirectories } from './lib/verification-cleanup';
 
 // All thirteen system preferences retain their setting semantics. Custom
@@ -24,7 +27,10 @@ const project = createProject('游戏设置编辑验收');
 let app: ElectronApplication | undefined, page: Page | undefined, phase = 'setup', failure: unknown;
 const errors: string[] = [], checks: string[] = [], processes: { pid?: number; exited: boolean; forced?: boolean }[] = [];
 const report: Record<string, unknown> = { status: 'running', renderer: 'compiled', checks, errors, processes, temporaryPaths: [path.dirname(projectFile), profile] };
-const read = async () => { await page!.getByRole('button', { name: '保存工程', exact: true }).click(); await expect(page!.locator('.dirty-dot')).toHaveCount(0); return projectSchema.parse(JSON.parse(await fs.readFile(projectFile, 'utf8'))); };
+async function read() {
+  await saveWorkbenchProject(page!);
+  return parseProject((await readSavedProjectSource(projectFile)).value).project;
+}
 const type = async (label: string, value: string) => { const field = page!.getByLabel(label, { exact: true }); await field.fill(value); await field.press('Tab'); };
 const row = (key: string) => page!.locator(`[data-builtin-preference="${key}"]`);
 async function close() {
@@ -121,7 +127,6 @@ try {
   phase = 'custom number display';
   await page.locator('.parameter-add-kinds').getByRole('button', { name: '数值', exact: true }).click();
   const detail = page.getByLabel('参数设置', { exact: true });
-  await detail.locator('summary').filter({ hasText: '界面控件' }).click();
   await detail.getByLabel('数值显示方式', { exact: true }).selectOption('percent');
   await type('初始值', '40');
   const added = page.locator('.parameter-table button.selected');

@@ -5,7 +5,7 @@ import { NumberInput } from './NumberInput';
 import { IconButton } from './IconButton';
 import { useUiPropertyControlField } from './UiPropertyControl';
 import type { UiProperty } from '../core/ui-properties';
-import { parameterKind, parameterKindNames, parameterSets, parameterSetFor, setParameterKind, type ParameterKind } from '../core/parameter-sets';
+import { parameterKindNames, parameterSets, parameterSetFor } from '../core/parameter-sets';
 import { parameterSuits } from '../core/game-data';
 import { AssetReferenceInput } from './AssetReferenceInput';
 import './field-number.css';
@@ -116,13 +116,6 @@ export function Empty({
       {children}
     </div>
   );
-}
-/** One select for every parameter kind; changing it restarts the initial value. */
-export function ParameterKindSelect({ variable, onChange, onKindChange, label = '参数类型' }: { variable: Variable; onChange?: (change: (variable: Variable) => void) => void; onKindChange?: (kind: ParameterKind) => void; label?: string }) {
-  return <select aria-label={label} value={parameterKind(variable)} onChange={event => { const kind = event.target.value as ParameterKind; if (onKindChange) onKindChange(kind); else onChange?.(v => setParameterKind(v, kind)); }}>
-    <optgroup label="基础">{(['number', 'boolean', 'string'] as const).map(kind => <option key={kind} value={kind}>{parameterKindNames[kind]}</option>)}</optgroup>
-    <optgroup label="素材">{(['image', 'audio', 'video'] as const).map(kind => <option key={kind} value={kind}>{parameterKindNames[kind]}</option>)}</optgroup>
-  </select>;
 }
 export function ValueInput({
   variable,

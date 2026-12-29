@@ -2,7 +2,7 @@ import { useContext, useId, useMemo, useState } from 'react';
 import { Gauge, LocateFixed, Monitor, Trash2 } from 'lucide-react';
 import { variableAssetKind, type Project, type Variable } from '../core/model';
 import { createParameterHud, createParameterProgress, parameterHudPlacement, parameterProgressProblem, parameterProgressRange, parameterProgressSettings, parameterProgressSource, updateParameterProgress, type ProgressRange } from '../core/parameter-hud';
-import { parameterKindNames, parameterNameProblem, parameterRange, parameterResetsWithSettings, parameterSets, parameterSetFor, type ParameterKind } from '../core/parameter-sets';
+import { parameterDisplayValue, parameterKindNames, parameterNameProblem, parameterRange, parameterResetsWithSettings, parameterSets, parameterSetFor } from '../core/parameter-sets';
 import { createParameterControl, parameterControlPageProblem, parameterControlPlacement } from '../core/ui-parameter-object-authoring';
 import { changeParameterStorage, parameterExtensionProtection, parameterUsages, type ParameterUsageEntry } from '../core/parameter-usages';
 import { gameDataEntry, gameListEntry } from '../core/game-data';
@@ -10,7 +10,7 @@ import { displayScale } from '../core/preferences';
 import { uiAuthoringPages as uiPages } from '../core/ui-page-authoring-visibility';
 import { formatUiText } from '../core/ui-text-format';
 import type { Commit } from './editor';
-import { Field, ParameterKindSelect, ValueInput } from './components';
+import { Field, ValueInput } from './components';
 import { GameRuntimeNavigation } from './game-runtime-navigation';
 import { NumberInput } from './NumberInput';
 import { ParameterNameInput } from './ParameterNameInput';
@@ -18,40 +18,37 @@ import { ParameterUsageList } from './ParameterUsageList';
 import { ParameterBehaviorFields } from './ParameterBehaviorFields';
 import { ParameterHudVisibility } from './ParameterHudVisibility';
 import { RuntimeParameterObservation } from './ParameterNavigation';
+import { ParameterTypeFields, type ParameterTypeChoice } from './ParameterTypeFields';
+import { ParameterNumberDisplayFields } from './ParameterNumberDisplayFields';
 
-type EditParameter = (change: (variable: Variable) => void) => void;
+type EditParameter = (change: (variable: Variable) => void, options?: Parameters<Commit>[2]) => void;
 
-/** Numeric presentation belongs to an explicitly placed control, independently of storage. */
+/** The range limits the slider independently of script and blueprint writes. */
 function ParameterNumberControlFields({ variable, edit }: { variable: Variable; edit: EditParameter }) {
   const scale = displayScale(variable.setting ?? {});
+  const unit = variable.setting?.display === 'percent' ? '%' : variable.setting?.unit;
+  const range = parameterRange(variable);
   return <>
     <h4>滑条范围</h4>
     <p className="parameter-help">限制玩家操作控件时的范围，剧情与蓝图仍可写入其他数值。步长是每次调整的间隔。</p>
-    <div className="field-row parameter-range-fields">{(['min', 'max', 'step'] as const).map(key => <Field key={key} label={{ min: '最小值', max: '最大值', step: '步长' }[key]}>
-      <NumberInput type="number" step="any" aria-label={{ min: '滑条最小值', max: '滑条最大值', step: '滑条步长' }[key]} value={+(parameterRange(variable)[key] * scale).toFixed(6)} onChange={event => {
-        const next = event.target.valueAsNumber / scale;
-        if (!Number.isFinite(next)) return;
-        edit(v => {
-          const range = parameterRange(v);
-          range[key] = key === 'step' ? Math.max(.0001, next) : next;
-          if (range.min >= range.max) { if (key === 'min') range.max = range.min + range.step; else range.min = range.max - range.step; }
-          v.setting = { ...v.setting, ...range };
-        });
-      }} />
-    </Field>)}</div>
-    <div className="parameter-inline-fields parameter-display-fields">
-      <Field label="显示方式" hint="百分比按 0～1 保存，在这里按 0～100% 显示和输入。"><select aria-label="数值显示方式" value={variable.setting?.display ?? 'number'} onChange={event => {
-        const display = event.target.value as 'number' | 'percent';
-        edit(v => {
-          const moved = display === 'percent' && !v.setting?.display && parameterRange(v).max > 1 && v.setting?.max === undefined;
-          v.setting = { ...v.setting, display: display === 'percent' ? display : undefined, ...(display === 'percent' ? { unit: undefined } : {}), ...(moved ? { min: 0, max: 1, step: .01 } : {}) };
-        });
-      }}><option value="number">数值</option><option value="percent">百分比</option></select></Field>
-      {variable.setting?.display !== 'percent' && <Field label="单位" hint="显示在数值后面，例如秒、点、字/秒。"><input aria-label="数值单位" maxLength={12} value={variable.setting?.unit ?? ''} onChange={event => {
-        const unit = event.target.value;
-        edit(v => { v.setting = { ...v.setting, unit: unit || undefined }; });
-      }} /></Field>}
-    </div>
+    <div className="field-row parameter-range-fields">{(['min', 'max', 'step'] as const).map(key => {
+      const label = { min: '最小值', max: '最大值', step: '步长' }[key];
+      return <Field key={key} label={label} labelContent={unit ? `${label}（${unit}）` : label}>
+        <NumberInput aria-label={'滑条' + label} value={+(range[key] * scale).toFixed(6)} onChange={event => {
+          const next = event.target.valueAsNumber / scale;
+          if (!Number.isFinite(next)) return;
+          edit(v => {
+            const range = parameterRange(v);
+            range[key] = key === 'step' ? Math.max(.0001, next) : next;
+            if (range.min >= range.max) {
+              if (key === 'min') range.max = range.min + range.step;
+              else range.min = range.max - range.step;
+            }
+            v.setting = { ...v.setting, ...range };
+          });
+        }} />
+      </Field>;
+    })}</div>
   </>;
 }
 
@@ -190,7 +187,7 @@ function ParameterControlPlacement({ project, variable, commit, openUi }: {
 export function ParameterDetails({ project, variable, edit, commit, onRename, move, remove, changeKind, openUi, locate, copyReference }: {
   project: Project; variable: Variable; edit: EditParameter; commit: Commit;
   onRename: (name: string) => void;
-  move: (setId: string) => void; remove: () => void; changeKind: (kind: ParameterKind) => void;
+  move: (setId: string) => void; remove: () => void; changeKind: (kind: ParameterTypeChoice) => void;
   openUi?: (id: string, pageId?: string) => void; locate?: (usage: ParameterUsageEntry) => void; copyReference: () => void;
 }) {
   const usages = useMemo(() => parameterUsages(project, variable.id), [project, variable.id]);
@@ -198,7 +195,7 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
   const observed = useContext(RuntimeParameterObservation);
   const observation = observed?.projectId === project.id ? observed : undefined;
   const runtimeValue = observation?.values && Object.hasOwn(observation.values, variable.id) ? observation.values[variable.id] : undefined;
-  const valueText = (value: typeof variable.initial | undefined) => value === undefined ? '尚无采样' : variable.type === 'asset' ? project.assets.find(asset => asset.id === value)?.name ?? (value || '无') : value === true ? '开启' : value === false ? '关闭' : value === '' ? '空文字' : String(value);
+  const valueText = (value: typeof variable.initial | undefined) => value === undefined ? '尚无采样' : value === '' && variable.type === 'string' ? '空文字' : parameterDisplayValue(project, variable, value);
   const sets = parameterSets(project), set = parameterSetFor(project, variable);
   const asset = variableAssetKind(variable);
   // The game supplies this value: only its name, group and design-time sample are the author's.
@@ -213,8 +210,7 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
     <section className="parameter-detail-section parameter-common-fields" aria-label="通用属性">
       {game && <p className="parameter-help parameter-game-data-note">由游戏提供：{game.description}只能读取，剧情、蓝图和控件都不能修改它。</p>}
       <Field label="参数名称"><ParameterNameInput label="参数名称" value={variable.name} problem={name => parameterNameProblem(project, name, variable.id)} onCommit={onRename} /></Field>
-      {game ? <Field label="参数类型" hint="游戏数据的类型由游戏决定。"><output aria-label="参数类型">{parameterKindNames[game.type]}</output></Field>
-        : <Field label="参数类型" hint="改变类型会重置初始值，并清除原来的控件范围或选项。"><ParameterKindSelect variable={variable} onKindChange={changeKind} /></Field>}
+      <ParameterTypeFields variable={variable} onChange={game ? undefined : changeKind} />
       <Field label={(game ? '示例值' : '初始值') + (unit ? `（${unit}）` : '')} hint={game ? '只在编辑器里设计界面时显示，游戏中显示实际内容。' : undefined}>
         {variable.type === 'number' && scale !== 1
           ? <NumberInput aria-label={game ? '示例值' : '初始值'} type="number" step="any" value={+(Number(variable.initial) * scale).toFixed(4)} onChange={event => {
@@ -223,6 +219,9 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
           }} />
           : <ValueInput label={game ? '示例值' : '初始值'} project={project} variable={variable} value={variable.initial} onChange={value => edit(v => { v.initial = value; })} />}
       </Field>
+      {!game && variable.type === 'number' && <ParameterNumberDisplayFields display={variable.setting?.display} unit={variable.setting?.unit}
+        onDisplayChange={display => edit(v => { v.setting = { ...v.setting, display }; }, { separate: true })}
+        onUnitChange={unit => edit(v => { v.setting = { ...v.setting, unit: unit || undefined }; })} />}
       {!game && <><ParameterBehaviorFields storageReadOnly={!!storageProtection} value={{ persistent: variable.persistent, resetWithSettings }} onChange={next => {
         commit('参数保存与恢复配置', draft => {
           changeParameterStorage(draft, variable.id, next.persistent);
@@ -254,9 +253,10 @@ export function ParameterDetails({ project, variable, edit, commit, onRename, mo
         <li>蓝图：用“读取状态”取出，再连到分支或其他节点。</li>
       </ul>}
     </section> : asset ? <section className="parameter-detail-section"><h3>如何使用</h3>
-      <p className="parameter-help">{{ image: '保存一张图片，例如玩家选择的头像或结局插图。', audio: '保存一段音频，例如当前主题曲。', video: '保存一段视频，例如解锁的过场动画。' }[asset]}</p>
+      <p className="parameter-help">{{ image: '指向一张图片，例如玩家选择的头像。', audio: '指向一段音频，例如当前播放的曲目。', video: '指向一段视频，例如解锁的过场。' }[asset]}</p>
       <ul className="parameter-usage">
-        {asset !== 'audio' && <li>界面中的{parameterKindNames[asset]}组件：把“{asset === 'video' ? '视频' : '图片'}来源”选为这个参数，参数改变时自动更新。</li>}
+        {asset === 'image' && <li>界面图片组件：右键「默认图片」，选择「关联参数…」，让图片跟随这个参数。</li>}
+        {asset === 'video' && <li>界面视频组件：将「视频来源」设为这个参数。</li>}
         <li>剧情中：<code>@设置：{variable.name}=素材名</code> 换成其他{parameterKindNames[asset]}，写“无”清空。</li>
         <li>蓝图中：用“读取状态”取出后连到{{ image: '显示背景、设置控件属性', audio: '播放音乐、播放音效（参数为空时不播放）', video: '设置控件属性' }[asset]}。</li>
       </ul>

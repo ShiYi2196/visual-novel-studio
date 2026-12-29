@@ -11,6 +11,7 @@ import { insertUiObject } from '../src/core/ui-objects';
 import type { DesktopAcceptanceModule } from './lib/modular-desktop-context';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { dialogueIndicatorEditorAcceptance } from './lib/game-runtime-indicator-editor';
+import { expectWorkbenchSaved } from './lib/ui-design-controls';
 
 const objectName = '主菜单常驻服务';
 const counterId = 'qa_game_counter';
@@ -183,10 +184,10 @@ const backgroundSettings: DesktopAcceptanceModule = {
     return project;
   },
   async run(context) {
-    const open = async () => {
+    const open = async (customCount = 0) => {
       await context.page.locator('[data-workspace-tab="variables"]').click();
       const card = context.page.locator('[data-parameter-set-id="parameters_game"]');
-      await expect(card).toContainText(playerPreferenceKeys.length + ' 个参数');
+      await expect(card).toContainText((playerPreferenceKeys.length + customCount) + ' 个参数');
       await card.click();
       await expect(context.page.locator('[data-builtin-preference]')).toHaveCount(playerPreferenceKeys.length);
     };
@@ -205,12 +206,15 @@ const backgroundSettings: DesktopAcceptanceModule = {
       await search.clear();
       await expect(music()).toContainText('42%');
       await context.capture('background-settings');
-      await expect(context.page.locator('.preference-group h3')).toHaveText(['对话与播放', '音量', '窗口']);
+      await expect(context.page.locator('.preference-table-header > span')).toHaveText(['内置设置', '类型', '初始值', '菜单显示']);
+      await expect(music().locator('small')).toHaveText('数值');
+      await expect(context.page.locator('[data-builtin-preference="fullscreen"] small')).toHaveText('开关');
+      await expect(context.page.locator('[data-builtin-preference="windowSize"] small')).toHaveText('文字');
       const saved = await context.save();
       assert.deepEqual(saved.playerDefaults, { textSpeed: 15, musicVolume: .42, voiceVolume: .75 });
       assert.equal(saved.variables.length, 0);
     });
-    await context.check('从列表和详情切换菜单显示，连续修改可逐项撤销，搜索只保留命中分组', async () => {
+    await context.check('从列表和详情切换菜单显示，连续修改可逐项撤销，搜索只保留命中设置', async () => {
       const page = context.page;
       const toggle = (name: string) => button(page, '在默认菜单显示' + name);
       const visible = page.getByLabel('显示在默认设置菜单', { exact: true });
@@ -229,8 +233,8 @@ const backgroundSettings: DesktopAcceptanceModule = {
       await expect(toggle('音乐音量')).toHaveAttribute('aria-pressed', 'true');
       const search = page.getByLabel('搜索参数集或参数');
       await search.fill('环境音量');
-      await expect(page.locator('.preference-group h3')).toHaveText(['音量']);
       await expect(page.locator('[data-builtin-preference]')).toHaveCount(1);
+      await expect(page.locator('[data-builtin-preference]')).toHaveAttribute('data-builtin-preference', 'ambientVolume');
       await expect(visible).not.toBeChecked();
       await search.clear();
       await context.setTheme('codexLight');
@@ -257,13 +261,13 @@ const backgroundSettings: DesktopAcceptanceModule = {
       await expect(settings.getByLabel('初始音乐音量', { exact: true })).toHaveValue('0.42');
       await button(settings, '关闭作品设置').click();
     });
-    await context.check('方向键跨分组和自定义参数移动，恢复单项后保存', async () => {
+    await context.check('方向键在内置设置和自定义参数间移动，恢复单项后保存', async () => {
       const page = context.page;
       const row = (key: string) => page.locator('[data-builtin-preference="' + key + '"]');
       await row('ambientVolume').click();
       await button(page, '恢复这一项的默认设置').click();
       await expect(button(page, '在默认菜单显示环境音量')).toHaveAttribute('aria-pressed', 'true');
-      await row('dialogueOpacity').press('ArrowDown');
+      await row('autoForwardTime').press('ArrowDown');
       await expect(row('masterVolume')).toBeFocused();
       await row('masterVolume').press('Home');
       await expect(row('textSpeed')).toBeFocused();
@@ -280,6 +284,63 @@ const backgroundSettings: DesktopAcceptanceModule = {
       assert.equal(saved.playerPreferenceSettings, undefined);
       assert.equal(saved.variables.length, 1);
       assert.equal(saved.playerDefaults?.musicVolume, .42);
+    });
+    await context.check('内置音量和自定义小数共用显示字段，切换格式保留初始值、范围和单位', async () => {
+      const page = context.page;
+      const field = (name: string) => page.getByLabel(name, { exact: true });
+      const format = field('数值显示方式');
+      const initialVolume = field('初始音乐音量');
+      const type = async (name: string, value: string) => {
+        await field(name).fill(value);
+        await field(name).press('Tab');
+      };
+      await music().click();
+      await type('滑条最大值', '80');
+      await format.selectOption('number');
+      await expect(initialVolume).toHaveValue('0.42');
+      await expect(field('滑条最大值')).toHaveValue('0.8');
+      await button(page, '撤销').click();
+      await expect(initialVolume).toHaveValue('42');
+      await button(page, '重做').click();
+      await expect(initialVolume).toHaveValue('0.42');
+
+      await button(page.locator('.parameter-add-kinds'), '数值').click();
+      await field('参数名称').fill('好感度');
+      await field('参数名称').press('Enter');
+      await type('初始值', '0.375');
+      await type('数值单位', '点');
+      const controls = page.locator('.parameter-detail summary').filter({ hasText: '界面控件' });
+      await controls.click();
+      await type('滑条最大值', '0.9');
+      await type('滑条步长', '0.025');
+      await format.selectOption('percent');
+      await expect(field('初始值')).toHaveValue('37.5');
+      await expect(field('滑条最大值')).toHaveValue('90');
+      await expect(field('滑条步长')).toHaveValue('2.5');
+      await expect(page.locator('[data-parameter-id].selected')).toContainText('37.5%');
+      await button(page, '撤销').click();
+      await expect(field('数值单位')).toHaveValue('点');
+      await expect(field('初始值')).toHaveValue('0.375');
+      await button(page, '重做').click();
+      await expect(field('初始值')).toHaveValue('37.5');
+      await controls.click();
+      await context.setTheme('codexDark');
+      await context.assertNoHorizontalOverflow('数值参数详情', page.locator('.parameter-detail:visible'));
+      await context.capture('shared-number-display');
+      await page.keyboard.press('Control+s');
+      await expectWorkbenchSaved(page);
+      const saved = await context.read();
+      const score = saved.variables.find(variable => variable.name === '好感度');
+      assert.equal(score?.initial, .375);
+      assert.deepEqual(score?.setting, { min: 0, max: .9, step: .025, unit: '点', display: 'percent' });
+      assert.equal(saved.playerDefaults?.musicVolume, .42);
+      assert.deepEqual(saved.playerPreferenceSettings?.musicVolume, { max: .8, display: 'number' });
+      await context.reopen();
+      await open(2);
+      await music().click();
+      await expect(context.page.getByLabel('初始音乐音量', { exact: true })).toHaveValue('0.42');
+      await context.page.locator('[data-parameter-id]').filter({ hasText: '好感度' }).click();
+      await expect(context.page.getByLabel('初始值', { exact: true })).toHaveValue('37.5');
     });
   },
 };

@@ -47,7 +47,6 @@ import {
   Field,
   IconButton,
   TargetSelect,
-  ParameterKindSelect,
   ValueInput,
 } from "./components";
 
@@ -59,7 +58,8 @@ import type { AssetUrl } from "./StageEditor";
 import { applyTextScript, projectToText, textCommandAction, textReference } from "../core/text-script";
 import { ParameterEditor } from "./ParameterEditor";
 import { changeParameterKind, changeParameterStorage, parameterExtensionProtection, removeParameter } from '../core/parameter-usages';
-import { parameterTypeName } from '../core/parameter-sets';
+import { ParameterTypeFields } from './ParameterTypeFields';
+import { ParameterChangeDialog, type ParameterChange } from './ParameterChangeDialog';
 import { assetCategories, assetCategoryNames, categoryAcceptsKind, categoryAssets, setAssetCategory } from '../core/asset-library';
 import { browserBridge } from './browserBridge';
 import { ActorTransitionFields, actorTransitionSources } from './ActorTransitionFields';
@@ -1055,6 +1055,7 @@ export function ResourceInspector({
   const expressionRemoval = useRef<HTMLDialogElement>(null);
   const [pendingExpression, setPendingExpression] = useState<string>();
   const [replacementExpression, setReplacementExpression] = useState('');
+  const [changingParameter, setChangingParameter] = useState<ParameterChange>();
   if (selection.kind === "asset") {
     const asset = project.assets.find((a) => a.id === selection.id);
     if (!asset) return <Empty title="素材不存在" />;
@@ -1338,9 +1339,7 @@ export function ResourceInspector({
           }
         />
       </Field>
-      <Field label="类型">
-        {protection || variable.source ? <output aria-label="状态类型">{parameterTypeName(variable)}</output> : <ParameterKindSelect label="状态类型" variable={variable} onKindChange={kind => commit('状态类型', draft => changeParameterKind(draft, variable.id, kind))} />}
-      </Field>
+      <ParameterTypeFields label="状态类型" variable={variable} onChange={protection || variable.source ? undefined : kind => setChangingParameter({ id: variable.id, kind })} />
       <Field label="初始值">
         <ValueInput
           project={project}
@@ -1382,6 +1381,11 @@ export function ResourceInspector({
           删除状态
         </button>
       </div>
+      {changingParameter?.id === variable.id && <ParameterChangeDialog project={project} change={changingParameter} close={() => setChangingParameter(undefined)} apply={({ kind }) => {
+        if (!kind) return;
+        if (commit('更改参数类型', draft => changeParameterKind(draft, variable.id, kind), { separate: true }) === false) throw new Error('当前无法修改参数。');
+        setChangingParameter(undefined);
+      }} />}
     </>
   );
 }
