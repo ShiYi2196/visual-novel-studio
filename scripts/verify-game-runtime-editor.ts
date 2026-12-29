@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createBlueprintGraph, synchronizeBlueprintSignatures } from '../src/core/blueprint';
+import { installDefaultBackgroundSource } from '../src/core/audio-source-defaults';
 import { gameRuntimeSlots } from '../src/core/game-runtime';
-import { createProject } from '../src/core/model';
+import { ensureGameRuntimeUiPage } from '../src/core/game-runtime-ui';
+import { createProject, makeId } from '../src/core/model';
+import { playerPreferenceKeys } from '../src/core/preferences';
 import { requireProjectFormat, componentV2ProjectFormat } from '../src/core/project-format';
+import { insertUiObject } from '../src/core/ui-objects';
 import type { DesktopAcceptanceModule } from './lib/modular-desktop-context';
 import { runDesktopAcceptance } from './lib/modular-desktop-runner';
 import { dialogueIndicatorEditorAcceptance } from './lib/game-runtime-indicator-editor';
@@ -22,7 +26,7 @@ const acceptance: DesktopAcceptanceModule = {
     project.parameterSets = [...project.parameterSets ?? [], { id: 'qa_runtime_extra', name: '作者参数', kind: 'story' }];
     project.variables.push({ id: voiceId, name: '备用音效等级', type: 'number', initial: .55, persistent: false });
     project.characters.push({ id: 'qa_runtime_actor', name: '引路人', color: '#ABCDEF', expressions: [] });
-    project.ui.components.push({ id: 'qa_runtime_window_choice', kind: 'preferenceChoice', page: 'preferences', text: '窗口模式', preference: 'fullscreen', selector: { options: [{ label: '全屏模式', value: true }, { label: '窗口模式', value: false }] }, x: .62, y: .14, width: .3, height: .08 });
+    insertUiObject(project, 'ui:preferences', 'preferenceChoice', { text: '窗口模式', preference: 'fullscreen', selector: { options: [{ label: '全屏模式', value: true }, { label: '窗口模式', value: false }] }, x: .62, y: .14, width: .3, height: .08 });
     const counter = createBlueprintGraph('function', graphName);
     counter.id = counterId;
     counter.exposedInputs = [{ id: 'amount', name: '初始次数', direction: 'input', dataType: 'number', required: false }];
@@ -61,10 +65,13 @@ const acceptance: DesktopAcceptanceModule = {
     };
 
     await context.check('旧作品显式创建并接续旧游戏设置，普通参数能直接定位和编辑', async () => {
-      await openRuntime();
-      await expect(button(editor(), '创建游戏运行时常驻对象')).toBeVisible();
       assert.equal((await context.read()).gameRuntime, undefined);
-      await button(editor(), '创建游戏运行时常驻对象').click();
+      await context.page.locator('[data-workspace-tab="variables"]').click();
+      await context.page.locator('[data-parameter-set-id="parameters_game"]').click();
+      await expect(parameters().locator('[data-builtin-preference]')).toHaveCount(playerPreferenceKeys.length);
+      await button(parameters(), '将游戏设置转为普通参数').click();
+      await expect(parameters().locator('[data-builtin-preference]')).toHaveCount(0);
+      await openRuntime();
       const source = inspector().getByLabel('音乐音量来源', { exact: true });
       await expect(source).toHaveValue(/^parameter:/u);
       const voices = inspector().locator('[data-runtime-field="musicVolume"]');
@@ -143,10 +150,11 @@ const acceptance: DesktopAcceptanceModule = {
     });
     await context.check('迁移后的下拉选项仍由组件编辑，并能切回普通参数输入', async () => {
       await context.design('preferences');
-      await context.selectObject('qa_runtime_window_choice');
+      const choice = (await context.read()).ui.components.find(component => component.kind === 'preferenceChoice')!;
+      await context.selectObject(choice.objectId!);
       const source = context.page.getByLabel('选项来源', { exact: true });
       await expect(source).toHaveValue('component');
-      const options = context.page.locator('details').filter({ has: context.page.locator(':scope > summary', { hasText: '下拉选项' }) });
+      const options = context.page.locator('[data-ui-inspector-group="control-choice-options"]');
       if (await options.getAttribute('open') === null) await options.locator(':scope > summary').click();
       await expect(options.getByLabel('选项 1 文字', { exact: true })).toHaveValue('全屏模式');
       await expect(options.getByLabel('选项 2 文字', { exact: true })).toHaveValue('窗口模式');
@@ -159,11 +167,60 @@ const acceptance: DesktopAcceptanceModule = {
       await button(context.page, '撤销').click();
       await expect(source).toHaveValue('component');
       const saved = await context.save();
-      const selector = saved.ui.components.find(component => component.id === 'qa_runtime_window_choice')!.selector!;
+      const selector = saved.ui.components.find(component => component.id === choice.id)!.selector!;
       assert.deepEqual(selector.options, [{ label: '全屏模式', value: true }, { label: '使用窗口', value: false }]);
       assert.equal(selector.optionsSource, 'component');
     });
   },
 };
 
-await runDesktopAcceptance({ artifactFolder: process.env.VNS_GAME_RUNTIME_EDITOR_ARTIFACT ?? 'game-runtime-object-name-2026-12-04', label: '游戏运行时常驻对象编辑', modules: { 'runtime-editor': acceptance, 'dialogue-indicator': dialogueIndicatorEditorAcceptance } });
+const backgroundSettings: DesktopAcceptanceModule = {
+  fixture: ({ name }) => {
+    const project = createProject(name);
+    project.playerDefaults = { textSpeed: 15, musicVolume: .5, voiceVolume: .75 };
+    ensureGameRuntimeUiPage(project);
+    installDefaultBackgroundSource(project, makeId);
+    return project;
+  },
+  async run(context) {
+    const open = async () => {
+      await context.page.locator('[data-workspace-tab="variables"]').click();
+      const card = context.page.locator('[data-parameter-set-id="parameters_game"]');
+      await expect(card).toContainText(playerPreferenceKeys.length + ' 个参数');
+      await card.click();
+      await expect(context.page.locator('[data-builtin-preference]')).toHaveCount(playerPreferenceKeys.length);
+    };
+    const music = () => context.page.locator('[data-builtin-preference="musicVolume"]');
+    await context.check('只有背景音乐常驻对象时，可查找和编辑全部内置游戏设置', async () => {
+      await open();
+      await expect(context.page.locator('[data-builtin-preference="textSpeed"]')).toContainText('15 字/秒');
+      await expect(context.page.locator('[data-builtin-preference="voiceVolume"]')).toContainText('75%');
+      const search = context.page.getByLabel('搜索参数集或参数');
+      await search.fill('音乐音量');
+      await expect(music()).toContainText('50%');
+      await music().click();
+      const field = context.page.getByLabel('初始音乐音量', { exact: true });
+      await field.fill('42');
+      await field.press('Tab');
+      await search.clear();
+      await expect(music()).toContainText('42%');
+      await context.capture('background-settings');
+      const saved = await context.save();
+      assert.deepEqual(saved.playerDefaults, { textSpeed: 15, musicVolume: .42, voiceVolume: .75 });
+      assert.equal(saved.variables.length, 0);
+    });
+    await context.check('重开工程后参数集与全局界面显示相同的玩家初始值', async () => {
+      await context.reopen();
+      await open();
+      await expect(music()).toContainText('42%');
+      await button(context.page, '作品设置').click();
+      const settings = context.page.getByRole('dialog', { name: '作品设置', exact: true });
+      await button(settings, '全局界面').click();
+      await settings.locator('summary').filter({ hasText: '玩家初始设置' }).click();
+      await expect(settings.getByLabel('初始音乐音量', { exact: true })).toHaveValue('0.42');
+      await button(settings, '关闭作品设置').click();
+    });
+  },
+};
+
+await runDesktopAcceptance({ artifactFolder: process.env.VNS_GAME_RUNTIME_EDITOR_ARTIFACT ?? 'game-runtime-object-name-2026-12-04', label: '游戏运行时常驻对象编辑', modules: { 'runtime-editor': acceptance, 'dialogue-indicator': dialogueIndicatorEditorAcceptance, 'background-settings': backgroundSettings } });
