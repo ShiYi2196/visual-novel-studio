@@ -1,9 +1,10 @@
 import { cloneData } from "./project-mutation";
 import { gameRuntimeDisplayName, gameRuntimeResourceName } from './game-runtime-schema';
+import { unboundPlayerPreferences } from './game-runtime';
 import { graphResourceKey, isTimelineResource, projectGraphs, withProjectGraphs, setProjectGraphs } from './project-resources';
 import { makeId, type Asset, type BlueprintGraph, type Project } from './model';
 import { blueprintKindNames } from './blueprint';
-import { builtinParameterSets, parameterSets, parameterSetFor, removeParameterSet, renameParameterSet } from './parameter-sets';
+import { builtinParameterSets, gameParametersId, parameterSets, parameterSetFor, removeParameterSet, renameParameterSet } from './parameter-sets';
 import { categoryAcceptsKind, folderCategory, projectAssetRootId } from './asset-library';
 import { blueprintCallName, renameBlueprint, blueprintCommandReference } from './blueprint-names';
 import { collectReferences, dataTableShape, projectIdentities, projectShape, referenceContext, rewriteReferences, type ReferenceKind, type ReferencePath } from './project-references';
@@ -35,7 +36,9 @@ export function graphContentItem(graph: BlueprintGraph, callers?: string[]): Con
 
 export function projectContent(project: Project): ContentItem[] {
   const sets = parameterSets(project), setIds = new Set(sets.map(set => set.id)), parameterCounts = new Map<string, number>();
+  parameterCounts.set(gameParametersId, unboundPlayerPreferences(project).length);
   for (const variable of project.variables) {
+    if (variable.source) continue;
     const id = variable.parameterSetId && setIds.has(variable.parameterSetId) ? variable.parameterSetId : builtinParameterSets[0].id;
     parameterCounts.set(id, (parameterCounts.get(id) ?? 0) + 1);
   }

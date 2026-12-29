@@ -6,7 +6,7 @@ import { changeUiControlBinding, uiControlBindingName, uiControlKindName } from 
 import { uiPropertyDefault } from '../core/ui-properties';
 import { uiPropertyControlFor } from '../core/ui-property-control';
 import { requireProjectFormat, uiControllerProjectFormat } from '../core/project-format';
-import { gameRuntimeSlots } from '../core/game-runtime';
+import { gameRuntimeSlots, unboundPlayerPreferences } from '../core/game-runtime';
 import { NumberInput } from './NumberInput';
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
@@ -69,8 +69,9 @@ export function UiPreferenceFields({ project, component, edit, assetUrl, section
   const options = component.selector?.options ?? (preference && info ? playerPreferenceOptions(preference, project) : []);
   const componentOptions = component.selector?.optionsSource === 'component';
   const nativeChoice = !!control?.choice && (!component.parameterId || componentOptions);
-  const builtins = project.gameRuntime && !settingAction ? [] : component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys;
-  const legacyPreference = project.gameRuntime && !settingAction && !component.parameterId && preference && info;
+  const choices = component.kind === 'preference' ? sliderPreferences : playerPreferenceKeys;
+  const builtins = settingAction ? choices : unboundPlayerPreferences(project, choices);
+  const legacyPreference = project.gameRuntime && !settingAction && !component.parameterId && preference && !builtins.includes(preference) && info;
   const runtimeSlot = openGameRuntime && bindingVisible && !controllerDriven ? gameRuntimeSlots(project).find(slot => component.parameterId
     ? slot.binding.source === 'parameter' && slot.binding.parameterId === component.parameterId
     : !!preference && slot.key === preference && (preference !== 'characterVolume' || slot.characterId === component.preferenceCharacterId)) : undefined;
@@ -198,15 +199,21 @@ function UiChoiceStateImages({ project, component, edit, assetUrl, options }: { 
 }
 
 export function PlayerDefaultsFields({ project, commit }: { project: Project; commit: Commit }) {
-  if (project.gameRuntime) return null;
+  const keys = unboundPlayerPreferences(project);
+  if (!keys.length) return null;
+  const canReset = keys.some(key => project.playerDefaults?.[key] !== undefined);
   return <details className="ui-property-group compact-parameters"><summary>玩家初始设置</summary>
     <p className="muted ui-field-help">用于第一次启动和“恢复初始设置”。玩家以后调整的设置会保留，读取剧情存档不会覆盖它们。</p>
     <div className="compact-parameter-grid player-default-parameters">
-    {playerPreferenceKeys.map(key => <Field key={key} label={`初始${preferenceInfo(project, key).name}`} layout="inline" hint={key === 'textSpeed' ? '每秒字数，0 表示立即显示。' : key === 'characterVolume' ? '所有角色的初始音量。' : undefined}>
+    {keys.map(key => <Field key={key} label={`初始${preferenceInfo(project, key).name}`} layout="inline" hint={key === 'textSpeed' ? '每秒字数，0 表示立即显示。' : key === 'characterVolume' ? '所有角色的初始音量。' : undefined}>
       <PreferenceValueInput project={project} label={`初始${preferenceInfo(project, key).name}`} preference={key} value={project.playerDefaults?.[key]} onChange={value => commit('玩家初始设置', draft => { draft.playerDefaults = { ...draft.playerDefaults, [key]: value }; })} />
     </Field>)}
     </div>
-    <button className="text-button" disabled={!project.playerDefaults} onClick={() => commit('恢复玩家初始设置', draft => { draft.playerDefaults = undefined; })}>恢复默认初始值</button>
+    <button className="text-button" disabled={!canReset} onClick={() => commit('恢复玩家初始设置', draft => {
+      if (!draft.playerDefaults) return;
+      for (const key of keys) delete draft.playerDefaults[key];
+      if (!Object.keys(draft.playerDefaults).length) delete draft.playerDefaults;
+    })}>恢复默认初始值</button>
   </details>;
 }
 

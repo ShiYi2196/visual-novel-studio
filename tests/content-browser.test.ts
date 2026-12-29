@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProject, projectSchema } from '../src/core/model';
+import { addGameRuntimeBuiltin, unboundPlayerPreferences } from '../src/core/game-runtime';
+import { addGameRuntimeUiObject } from '../src/core/game-runtime-ui';
+import { playerPreferenceKeys } from '../src/core/preferences';
 import { blueprintNodeDefaults, createBlueprintGraph } from '../src/core/blueprint';
 import { contentKindNames, contentRemovalSelection, contentState, createContentFolder, folderTrail, moveContent, moveContentFolder, moveContentSelection, projectContent, removeContentFolder, removeContentSelection, renameContent, uiPageContentKey } from '../src/core/content-browser';
 import { queryContent } from '../src/core/content-query';
@@ -22,6 +25,27 @@ test('资源列表仅列参数集，参数数量和内置组完整，旧单参�
   assert.match(items.find(item => item.key === 'parameterSet:parameters_story')!.detail, /^1 项参数/);
   assert.deepEqual(queryContent(project, items, { kinds: [], scope: 'favorites', query: '' }).visible.map(item => item.key), ['parameterSet:audio_group']);
   assert.deepEqual(project, before);
+});
+
+test('游戏设置计数包含未被常驻组件接管的内置项，普通参数只计一次', () => {
+  const project = createProject();
+  const count = () => projectContent(project).find(item => item.key === 'parameterSet:parameters_game')!.detail;
+  const all = playerPreferenceKeys.length;
+  assert.equal(count(), all + ' 项参数 · 游戏设置');
+  addGameRuntimeUiObject(project, '背景音乐');
+  assert.equal(count(), all + ' 项参数 · 游戏设置');
+
+  const { object, root } = addGameRuntimeUiObject(project, '声音');
+  const component = addGameRuntimeBuiltin(project, object.id, 'audioSettings');
+  component.builtin!.fields = { musicVolume: { source: 'parameter', parameterId: 'music' }, soundVolume: { source: 'constant', value: .6 } };
+  project.variables.push({ id: 'music', name: '配乐', type: 'number', initial: .5, persistent: true, parameterSetId: 'parameters_game' });
+  assert.equal(count(), (all - 1) + ' 项参数 · 游戏设置');
+  assert.deepEqual(unboundPlayerPreferences(project, ['musicVolume', 'soundVolume', 'voiceVolume']), ['voiceVolume']);
+  component.enabled = false;
+  assert.equal(count(), (all + 1) + ' 项参数 · 游戏设置');
+  component.enabled = true;
+  root.active = false;
+  assert.deepEqual(unboundPlayerPreferences(project), playerPreferenceKeys);
 });
 
 test('删除参数集或归档目录保留成员及剧情引用，并保留旧恢复设置行为', () => {

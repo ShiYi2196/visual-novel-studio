@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { ArrowLeft, FolderCog, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type { Project, Variable } from '../core/model';
-import { convertPlayerSettingsToGameRuntime } from '../core/game-runtime';
+import { convertPlayerSettingsToGameRuntime, unboundPlayerPreferences } from '../core/game-runtime';
 import { addParameter, addParameterSet, builtinParameterSets, changeParameterSetDefaults, copyParameter, copyParameterSet, gameParametersId, moveParameter, parameterAssignment, parameterDisplayValue, parameterKindNames, parameterNameProblem, parameterValueText, parameterSetDefaults, parameterSetFor, parameterSets, parameterTypeName, pasteParameter, type ParameterKind, removeParameterSet, renameParameterSet, storyParametersId, type ParameterClipboard } from '../core/parameter-sets';
 import { changeParameterKind, removeParameter, renameParameter, type ParameterUsage, type ParameterUsageEntry } from '../core/parameter-usages';
 import { sceneTriggerProtection } from '../core/scene-world';
 import { completionScore } from '../core/text-completion';
-import { formatNumber, playerPreferenceKeys, preferenceInfo, type PlayerPreference } from '../core/preferences';
+import { formatNumber, preferenceInfo, type PlayerPreference } from '../core/preferences';
 import { PreferenceDetails } from './PreferenceDetails';
 import { Empty, IconButton, ToolbarMenu } from './components';
 import type { Commit } from './editor';
@@ -27,7 +27,6 @@ type Target = { kind: 'set' | 'variable'; id: string };
 type SceneTarget = { projectId: string; sceneId: string; objectId?: string; prefabId?: string };
 const SceneWorldDialog = lazyWorkspace('场景布置', () => import('./SceneWorldDialog').then(module => module.SceneWorldDialog), 'overlay', props => props.close());
 const noVariables: Variable[] = [];
-const noPreferences: PlayerPreference[] = [];
 let sharedClipboard: ParameterClipboard | undefined;
 
 export function ParameterSets({ project, commit, assetUrl, resource, select, openUi, onActiveSelection, initialSetId, locate: locateExternal }: { initialSetId?: string; project: Project; commit: Commit; assetUrl: AssetUrl; resource?: ResourceSelection; select: (resource: ResourceSelection) => void; openUi?: (id: string, pageId?: string) => void; onActiveSelection?: (selection?: { setId: string; variableId?: string }) => void; locate?: (usage: ParameterUsage) => void }) {
@@ -98,7 +97,7 @@ export function ParameterSets({ project, commit, assetUrl, resource, select, ope
   const set = setId ? setsById.get(setId) : undefined, selected = selectedId ? byId.get(selectedId) : undefined;
   const filter = query.trim();
   const matches = (name: string) => !filter || completionScore(name, filter) > 0;
-  const preferenceKeys = project.gameRuntime ? noPreferences : playerPreferenceKeys;
+  const preferenceKeys = useMemo(() => unboundPlayerPreferences(project), [project.gameRuntime, project.ui.customPages]);
   const preferenceDetails = useMemo(() => new Map(preferenceKeys.map(key => [key, preferenceInfo(project, key)])), [preferenceKeys, project.playerDefaults, project.playerPreferenceSettings]);
   const matchingPreferences = useMemo(() => preferenceKeys.filter(key => !filter || completionScore(preferenceDetails.get(key)!.name, filter) > 0), [filter, preferenceKeys, preferenceDetails]);
   const memberMatches = useMemo(() => {

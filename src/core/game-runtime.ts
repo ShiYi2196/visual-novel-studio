@@ -1,7 +1,7 @@
 import type { BlueprintGraph, Project, UiComponent, VariableValue } from './model';
 import type { GameRuntime, GameRuntimeBinding, GameRuntimeBuiltinType, GameRuntimeComponent, GameRuntimeObject } from './game-runtime-schema';
 import { gameRuntimeResourceName } from './game-runtime-schema';
-import { playerPreferences, playerPreferenceOptions, preferenceInfo, validPlayerPreference, type PlayerPreference } from './preferences';
+import { playerPreferenceKeys, playerPreferences, playerPreferenceOptions, preferenceInfo, validPlayerPreference, type PlayerPreference } from './preferences';
 import type { UiControllerSlotSource } from './ui-controller-schema';
 import { gameRuntimeComponentBindings } from './game-runtime-bindings';
 
@@ -44,6 +44,21 @@ export function gameRuntimeSlots(project: Pick<Project, 'gameRuntime'>, includeD
 }
 
 export function gameRuntimeSlotId(key: PlayerPreference, characterId?: string) { return key + (key === 'characterVolume' ? ':' + (characterId ?? '') : ''); }
+
+/** A persistent canvas can contain only visuals or audio sources. Only bound fields replace the built-in editors. */
+export function unboundPlayerPreferences(project: Pick<Project, 'gameRuntime' | 'ui'>, keys: readonly PlayerPreference[] = playerPreferenceKeys) {
+  const slots = gameRuntimeSlots(project);
+  if (!slots.length) return keys;
+  const inactiveRoots = new Set(gameRuntimeVisualPage(project)?.components
+    .filter(root => root.objectRoot && root.active === false && !root.propertyControls?.active)
+    .map(root => root.id));
+  const bound = new Set<PlayerPreference>();
+  for (const { key, object } of slots) {
+    if (object.uiObjectId && inactiveRoots.has(object.uiObjectId)) continue;
+    bound.add(key);
+  }
+  return keys.filter(key => !bound.has(key));
+}
 
 export function validGameRuntimeValue(key: PlayerPreference, value: unknown) {
   if (key !== 'windowSize') return validPlayerPreference(key, value);
